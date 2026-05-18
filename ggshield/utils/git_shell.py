@@ -351,7 +351,7 @@ def is_valid_git_commit_ref(ref: str, wd: Optional[Union[str, Path]] = None) -> 
         wd = Path.cwd()
 
     ref += "^{commit}"
-    cmd = ["cat-file", "-e", ref]
+    cmd = ["cat-file", "-e", "--end-of-options", ref]
 
     try:
         git(cmd, cwd=wd)
@@ -381,14 +381,13 @@ def get_list_commit_SHA(
     returns the *end* of the list, so max_count=3 returns [HEAD~2, HEAD~1, HEAD].
     """
 
-    cmd = ["rev-list", "--reverse", *commit_range.split()]
-    if max_count is not None:
-        cmd.extend(["--max-count", str(max_count)])
-    # Makes rev-list print "bad revision" instead of telling the range is ambiguous
-    cmd.append("--")
+    options = [] if max_count is None else ["--max-count", str(max_count)]
+    # The range may come from CI environment variables: pass it after
+    # --end-of-options so a value starting with `-` cannot be read as an option.
+    revisions = ["--end-of-options", *commit_range.split()]
 
     try:
-        commit_list = git(cmd).split("\n")
+        commit_list = _rev_list(options + revisions)
     except subprocess.CalledProcessError as e:
         if b"bad revision" in e.stderr and "~1.." in commit_range:
             # We got asked to list commits for A~1...B. If A~1 does not exist, but A
@@ -400,6 +399,24 @@ def get_list_commit_SHA(
                 commit_range = a_ref + remaining
                 return [a_ref] + get_list_commit_SHA(commit_range)
         return []
+
+    return commit_list
+
+
+def get_list_all_commit_SHA() -> List[str]:
+    """
+    Retrieve the list of SHA of all commits reachable from any ref, oldest first.
+    """
+    try:
+        return _rev_list(["--all"])
+    except subprocess.CalledProcessError:
+        return []
+
+
+def _rev_list(args: List[str]) -> List[str]:
+    # The trailing "--" makes rev-list print "bad revision" instead of telling the
+    # range is ambiguous
+    commit_list = git(["rev-list", "--reverse", *args, "--"]).split("\n")
 
     if "" in commit_list:
         commit_list.remove("")
@@ -463,7 +480,8 @@ def get_filepaths_from_ref(
     check_git_ref(ref, wd)
 
     filepaths = git(
-        ["ls-tree", "--name-only", "--full-name", "-r", ref], cwd=wd
+        ["ls-tree", "--name-only", "--full-name", "-r", "--end-of-options", ref],
+        cwd=wd,
     ).splitlines()
     return [Path(path_str) for path_str in filepaths]
 
@@ -483,7 +501,7 @@ def get_staged_filepaths(wd: Optional[Union[str, Path]] = None) -> List[Path]:
 @lru_cache(None)
 def read_git_file(ref: str, path: Path, wd: Optional[Union[str, Path]] = None) -> str:
     # Use as_posix to handle git and Windows
-    return git(["show", f"{ref}:{path.as_posix()}"], cwd=wd)
+    return git(["show", "--end-of-options", f"{ref}:{path.as_posix()}"], cwd=wd)
 
 
 def get_remotes(wd: Optional[Union[str, Path]] = None) -> List[str]:
@@ -512,7 +530,9 @@ def get_default_branch(wd: Optional[Union[str, Path]] = None) -> str:
 
     default_branch = None
     if remote is not None:
-        for line in git(["remote", "show", remote], cwd=wd).splitlines():
+        for line in git(
+            ["remote", "show", "--end-of-options", remote], cwd=wd
+        ).splitlines():
             line = line.strip()
             if line.startswith("HEAD branch: "):
                 default_branch = remote + "/" + line[len("HEAD branch: ") :]
