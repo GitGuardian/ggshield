@@ -2,9 +2,11 @@
 
 ``GGSHIELD_BUILD_RUST=1`` (set by the wheel CI matrix) selects the release
 build. Otherwise a build from the source distribution compiles the dispatcher
-for the host, and a build from a git checkout has no dispatcher. The wheel
-installs both ``ggshield`` (the dispatcher) and ``ggshield-py`` (the Python
-entry point), the layout the dispatcher expects to exec its sibling from.
+for the host, and a build from a git checkout downloads the released one and
+compiles it when the download is not possible. Only an editable install has no
+dispatcher. The wheel installs both ``ggshield`` (the dispatcher) and
+``ggshield-py`` (the Python entry point), the layout the dispatcher expects to
+exec its sibling from.
 """
 
 import os
@@ -12,6 +14,7 @@ import shutil
 import subprocess
 import sys
 import sysconfig
+import zipfile
 from pathlib import Path
 
 from hatchling.builders.hooks.plugin.interface import BuildHookInterface
@@ -45,17 +48,25 @@ class RustBuildError(Exception):
     pass
 
 
+class ReleasedExecutableError(Exception):
+    pass
+
+
 class RustDispatcherBuildHook(BuildHookInterface):
     PLUGIN_NAME = "ggshield-rust"
 
     def dependencies(self):
-        if (
-            os.environ.get("GGSHIELD_BUILD_RUST") != "1"
-            and built_from_sdist(self.root)
-            and shutil.which("cargo") is None
-        ):
-            return ["puccinialin==0.1.14"]
-        return []
+        if os.environ.get("GGSHIELD_BUILD_RUST") == "1":
+            return []
+        requirements = []
+        if not built_from_sdist(self.root):
+            requirements += [
+                "unearth==0.19.0; python_version >= '3.10'",
+                "unearth==0.18.3; python_version < '3.10'",
+            ]
+        if shutil.which("cargo") is None:
+            requirements.append("puccinialin==0.1.14")
+        return requirements
 
     def initialize(self, version, build_data):
         crate = Path(self.root) / "rust"
@@ -69,11 +80,25 @@ class RustDispatcherBuildHook(BuildHookInterface):
             # nearly free when the artifact is already current.
             self._build(crate, binary)
             platform_tag = self._platform_tag(binary)
-        elif version == "editable" or not built_from_sdist(self.root):
+        elif version == "editable":
             return
         else:
-            self._build_for_host(crate, binary)
-            platform_tag = sysconfig.get_platform().replace("-", "_").replace(".", "_")
+            released = None
+            if not built_from_sdist(self.root):
+                try:
+                    released = self._released_executable(crate, name)
+                except Exception as error:
+                    self.app.display_warning(
+                        "Downloading the released ggshield executable failed, so the "
+                        f"build compiles it. Cause: {error}"
+                    )
+            if released is None:
+                self._build_for_host(crate, binary)
+                platform_tag = (
+                    sysconfig.get_platform().replace("-", "_").replace(".", "_")
+                )
+            else:
+                binary, platform_tag = released
 
         scripts = self.metadata.core.scripts
         scripts["ggshield-py"] = scripts.pop("ggshield")
@@ -212,6 +237,52 @@ class RustDispatcherBuildHook(BuildHookInterface):
                 f"{argv[0]} exited {signer.returncode}\n{signer.stdout}{signer.stderr}"
             )
 
+    def _released_executable(self, crate: Path, name: str) -> tuple[Path, str]:
+        from packaging.utils import parse_wheel_filename
+        from unearth import PackageFinder
+        from unearth.auth import MultiDomainBasicAuth
+        from unearth.fetchers.sync import PyPIClient
+
+        version = self.metadata.version
+        index_urls = [
+            os.environ.get("PIP_INDEX_URL")
+            or os.environ.get("UV_DEFAULT_INDEX")
+            or os.environ.get("UV_INDEX_URL")
+            or "https://pypi.org/simple/",
+            *os.environ.get("PIP_EXTRA_INDEX_URL", "").split(),
+        ]
+        with PyPIClient(
+            follow_redirects=True, auth=MultiDomainBasicAuth(index_urls=index_urls)
+        ) as session:
+            finder = PackageFinder(
+                session=session, index_urls=index_urls, only_binary=["ggshield"]
+            )
+            best = finder.find_best_match(f"ggshield=={version}").best
+            if best is None:
+                raise ReleasedExecutableError(
+                    f"the package index has no wheel of ggshield {version} for this "
+                    "machine"
+                )
+            link = best.link
+            tags = parse_wheel_filename(link.filename)[3]
+            if any(tag.platform == "any" for tag in tags):
+                raise ReleasedExecutableError(f"{link.filename} holds no executable")
+            if "sha256" not in (link.hash_option or {}):
+                raise ReleasedExecutableError(
+                    f"the index gives no SHA-256 checksum for {link.filename}"
+                )
+            target = crate / "target" / "pypi"
+            shutil.rmtree(target, ignore_errors=True)
+            target.mkdir(parents=True)
+            wheel = finder.download_and_unpack(link, target, download_dir=target)
+        executable = target / name
+        with zipfile.ZipFile(wheel) as archive:
+            executable.write_bytes(
+                archive.read(f"ggshield-{version}.data/scripts/{name}")
+            )
+        executable.chmod(0o755)
+        return executable, link.filename[: -len(".whl")].split("-")[-1]
+
     def _build_for_host(self, crate: Path, binary: Path) -> None:
         env = dict(os.environ)
         try:
@@ -241,8 +312,10 @@ class RustDispatcherBuildHook(BuildHookInterface):
                 )
         except Exception as error:
             raise RustBuildError(
-                "Building the ggshield executable failed. This build needs a Rust "
-                f"toolchain and a C compiler. Cause: {error}"
+                "Building the ggshield executable failed. This build needs Rust "
+                "1.89 or later (run `rustup update` if an older Rust is installed), "
+                "a C compiler, and access to crates.io or to a crates.io mirror set "
+                f"in the cargo configuration. Cause: {error}"
             ) from error
 
     def _build(self, crate: Path, binary: Path) -> None:
