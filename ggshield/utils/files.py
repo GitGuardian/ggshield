@@ -134,6 +134,66 @@ def is_path_binary(path: Union[str, Path]) -> bool:
     return ext[1:] in BINARY_EXTENSIONS
 
 
+# Number of bytes of a file `is_content_binary()` needs to see. It must be large enough
+# to include the PE header, whose offset is stored in the DOS header (usually below 512).
+BINARY_HEAD_SIZE = 1024
+
+# Magic numbers of executable and object formats. All of them start with bytes which
+# are not valid at the start of a UTF-8, UTF-16 or UTF-32 text, so text cannot match.
+_BINARY_MAGIC_NUMBERS = (
+    b"\x7fELF",  # ELF (Linux, BSD...)
+    b"\xfe\xed\xfa\xce",  # Mach-O 32-bit, big-endian
+    b"\xfe\xed\xfa\xcf",  # Mach-O 64-bit, big-endian
+    b"\xce\xfa\xed\xfe",  # Mach-O 32-bit, little-endian
+    b"\xcf\xfa\xed\xfe",  # Mach-O 64-bit, little-endian
+    b"\xca\xfe\xba\xbe",  # Mach-O universal binary (also Java class files)
+    b"\xbe\xba\xfe\xca",  # Mach-O universal binary, little-endian
+    b"\x00asm",  # WebAssembly
+)
+
+
+def is_content_binary(head: bytes) -> bool:
+    """
+    Return True if `head`, the first `BINARY_HEAD_SIZE` bytes of a file, shows that the
+    file is an executable or object file.
+
+    This catches the binaries `is_path_binary()` misses because their name has no
+    telling suffix (`python3.12`, `libfoo.so.1`, a program without extension...).
+
+    It does not try to guess whether arbitrary content is binary: text in UTF-16 or
+    UTF-32, or with a few NUL bytes, is scanned today and must stay so.
+    """
+    if head.startswith(_BINARY_MAGIC_NUMBERS):
+        return True
+
+    # PE (Windows executables and DLLs): the "MZ" DOS header stores the offset of the
+    # "PE\0\0" signature at 0x3c. Checking the signature avoids mistaking a text file
+    # starting with "MZ" for an executable.
+    if head.startswith(b"MZ") and len(head) >= 0x40:
+        pe_offset = int.from_bytes(head[0x3C:0x40], "little")
+        return head[pe_offset : pe_offset + 4] == b"PE\0\0"
+
+    return False
+
+
+def is_file_binary(path: Path) -> bool:
+    """
+    Return True if `path` is a file known to be binary, either from its suffix or from
+    the beginning of its content. Only the beginning of the file is read.
+    """
+    if is_path_binary(path):
+        return True
+    try:
+        # Check is_file() first: opening a FIFO would block
+        if not path.is_file():
+            return False
+        with path.open("rb") as fp:
+            return is_content_binary(fp.read(BINARY_HEAD_SIZE))
+    except OSError:
+        # Let the code which reads the file report the problem
+        return False
+
+
 def url_for_path(path: PurePath) -> str:
     if not path.is_absolute():
         return quote(path.as_posix())

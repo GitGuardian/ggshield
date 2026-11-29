@@ -8,6 +8,7 @@ import pytest
 from ggshield.core.errors import UnexpectedError
 from ggshield.core.scan import DecodeError, File
 from ggshield.core.scan.file import create_files_from_paths
+from ggshield.utils.files import ListFilesMode
 from tests.conftest import is_windows
 
 
@@ -248,3 +249,36 @@ def test_create_files_from_paths(
     assert file.content == expected_content
 
     assert len(files) == 1
+
+
+def test_create_files_from_paths_skips_binaries_without_binary_suffix(tmp_path):
+    """
+    GIVEN executables whose names do not tell they are binaries
+    AND text files, including UTF-16 and UTF-32 ones, and a file containing a NUL byte
+    WHEN calling create_files_from_paths() on them
+    THEN only the executables are returned as binary paths
+    AND the other files are returned as Files and can be read
+    """
+    binaries = {
+        "python3.12": b"\x7fELF\x02\x01\x01" + b"\0" * 100,
+        "no-extension": b"\xcf\xfa\xed\xfe" + b"\0" * 100,
+        "libfoo.so.1": b"\x7fELF\x02\x01\x01" + b"\0" * 100,
+    }
+    texts = {
+        "plain.conf": "key = value".encode(),
+        "utf16.conf": "key = value".encode("utf-16-le"),
+        "utf32.conf": "key = value".encode("utf-32-le"),
+        "nul.conf": b"key\0value",
+    }
+    for name, content in {**binaries, **texts}.items():
+        (tmp_path / name).write_bytes(content)
+
+    files, binary_paths = create_files_from_paths(
+        [tmp_path], exclusion_regexes=set(), list_files_mode=ListFilesMode.ALL
+    )
+
+    assert {x.name for x in binary_paths} == set(binaries)
+    assert {x.path.name for x in files} == set(texts)
+    for file in files:
+        # Check content can be decoded, so no DecodeError would make the scan skip it
+        assert file.content

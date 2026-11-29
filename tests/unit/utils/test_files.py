@@ -8,7 +8,10 @@ import pytest
 
 from ggshield.core.tar_utils import get_empty_tar
 from ggshield.utils.files import (
+    BINARY_HEAD_SIZE,
     ListFilesMode,
+    is_content_binary,
+    is_file_binary,
     is_path_excluded,
     list_files,
     url_for_path,
@@ -160,3 +163,104 @@ def test_get_gitignored_files(tmp_path):
     )
 
     assert file_paths == set()
+
+
+def make_pe_header(pe_offset: int = 0x80) -> bytes:
+    """Return the beginning of a minimal PE file: a DOS header and a PE signature"""
+    dos_header = b"MZ" + b"\0" * 0x3A + pe_offset.to_bytes(4, "little")
+    return dos_header.ljust(pe_offset, b"\0") + b"PE\0\0" + b"\0" * 100
+
+
+@pytest.mark.parametrize(
+    ["head", "expected"],
+    [
+        pytest.param(b"\x7fELF\x02\x01\x01" + b"\0" * 100, True, id="elf"),
+        pytest.param(b"\xcf\xfa\xed\xfe\x07\0\0\x01", True, id="macho-64-le"),
+        pytest.param(b"\xce\xfa\xed\xfe\x07\0\0\x01", True, id="macho-32-le"),
+        pytest.param(b"\xfe\xed\xfa\xcf\x01\0\0\x07", True, id="macho-64-be"),
+        pytest.param(b"\xfe\xed\xfa\xce\x01\0\0\x07", True, id="macho-32-be"),
+        pytest.param(b"\xca\xfe\xba\xbe\0\0\0\x02", True, id="macho-universal"),
+        pytest.param(b"\x00asm\x01\0\0\0", True, id="wasm"),
+        pytest.param(make_pe_header(), True, id="pe"),
+        pytest.param(make_pe_header(pe_offset=0x200), True, id="pe-far-signature"),
+        # Not binaries
+        pytest.param(b"", False, id="empty"),
+        pytest.param(b"#!/bin/sh\necho hello\n", False, id="shell-script"),
+        pytest.param(b"ELF is a format", False, id="text-mentioning-elf"),
+        pytest.param(
+            b"MZ-1234: fix the thing\n" * 10, False, id="text-starting-with-mz"
+        ),
+        pytest.param(b"MZ", False, id="mz-only"),
+        pytest.param(b"Zero\0byte", False, id="text-with-nul"),
+        pytest.param("secret = 'x'".encode("utf-16-le"), False, id="utf-16-le"),
+        pytest.param("secret = 'x'".encode("utf-16-be"), False, id="utf-16-be"),
+        pytest.param("secret = 'x'".encode("utf-32-le"), False, id="utf-32-le"),
+        pytest.param(
+            b"\xff\xfe" + "secret".encode("utf-16-le"), False, id="utf-16-bom"
+        ),
+        pytest.param(
+            make_pe_header(pe_offset=BINARY_HEAD_SIZE + 10)[:BINARY_HEAD_SIZE],
+            False,
+            id="pe-signature-out-of-head",
+        ),
+    ],
+)
+def test_is_content_binary(head: bytes, expected: bool):
+    """
+    GIVEN the beginning of a file
+    WHEN is_content_binary() is called on it
+    THEN it returns True only for executable and object files
+    AND text files, including UTF-16 and UTF-32 ones, are not mistaken for binaries
+    """
+    assert is_content_binary(head) == expected
+
+
+@pytest.mark.parametrize(
+    ["filename", "content", "expected"],
+    [
+        # These have no known binary suffix, they can only be recognized from content
+        ("python3.12", b"\x7fELF" + b"\0" * 100, True),
+        ("libfoo.so.1", b"\x7fELF" + b"\0" * 100, True),
+        ("some-program", b"\xcf\xfa\xed\xfe" + b"\0" * 100, True),
+        ("tool", make_pe_header(), True),
+        # Known binary suffix: recognized without looking at the content
+        ("image.png", b"not really a png", True),
+        # Text files
+        ("script", b"#!/usr/bin/env python3\nprint('hello')\n", False),
+        ("empty", b"", False),
+        ("config.conf", "secret = 'x'".encode("utf-16"), False),
+    ],
+)
+def test_is_file_binary(tmp_path: Path, filename: str, content: bytes, expected: bool):
+    """
+    GIVEN a file
+    WHEN is_file_binary() is called on it
+    THEN it detects binaries from their suffix or from the beginning of their content
+    """
+    path = tmp_path / filename
+    path.write_bytes(content)
+    assert is_file_binary(path) == expected
+
+
+def test_is_file_binary_large_files(tmp_path: Path):
+    """
+    GIVEN a large text file and a large executable
+    WHEN is_file_binary() is called on them
+    THEN it tells them apart from the beginning of their content
+    """
+    path = tmp_path / "big"
+    path.write_bytes(b"a" * (BINARY_HEAD_SIZE * 100))
+    assert not is_file_binary(path)
+
+    path.write_bytes(b"\x7fELF" + b"a" * (BINARY_HEAD_SIZE * 100))
+    assert is_file_binary(path)
+
+
+def test_is_file_binary_ignores_unreadable_paths(tmp_path: Path):
+    """
+    GIVEN a path which does not exist, and a directory
+    WHEN is_file_binary() is called on them
+    THEN it returns False and does not raise
+    """
+    assert not is_file_binary(tmp_path / "missing")
+    assert not is_file_binary(tmp_path)

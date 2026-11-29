@@ -1,6 +1,8 @@
 import re
 import subprocess
 import sys
+import tarfile
+from io import BytesIO
 from pathlib import Path
 from typing import Dict, List
 from unittest.mock import patch
@@ -14,6 +16,7 @@ from ggshield.verticals.secret.docker import (
     DockerImage,
     InvalidDockerArchiveException,
     LayerInfo,
+    _is_tar_member_binary,
     docker_pull_image,
     docker_save_to_tmp,
 )
@@ -113,6 +116,35 @@ class TestDockerScan:
             ):
                 content_dict = {x.path.as_posix(): x.content for x in files}
                 assert content_dict == expected_content_dict
+
+    def test_is_tar_member_binary(self):
+        """
+        GIVEN a layer archive containing an executable and text files, all with names
+        that do not tell whether they are binaries
+        WHEN _is_tar_member_binary() is called on each member
+        THEN it returns True only for the executable
+        """
+        members = {
+            "app/python3.12": b"\x7fELF\x02\x01\x01" + b"\0" * 100,
+            "app/run": b"#!/bin/sh\necho hello\n",
+            "app/utf16.conf": "key = value".encode("utf-16-le"),
+        }
+        buffer = BytesIO()
+        with tarfile.open(fileobj=buffer, mode="w") as tar:
+            for name, content in members.items():
+                info = tarfile.TarInfo(name)
+                info.size = len(content)
+                tar.addfile(info, BytesIO(content))
+        buffer.seek(0)
+
+        with tarfile.open(fileobj=buffer, mode="r") as tar:
+            result = {x.name: _is_tar_member_binary(tar, x) for x in tar}
+
+        assert result == {
+            "app/python3.12": True,
+            "app/run": False,
+            "app/utf16.conf": False,
+        }
 
 
 DOCKER_TIMEOUT = 12

@@ -18,7 +18,7 @@ from ggshield.core.errors import UnexpectedError
 from ggshield.core.scan import Scannable, StringScannable
 from ggshield.core.scan.id_cache import IDCache
 from ggshield.core.scanner_ui import create_scanner_ui
-from ggshield.utils.files import is_path_binary
+from ggshield.utils.files import BINARY_HEAD_SIZE, is_content_binary, is_path_binary
 
 from .secret_scan_collection import SecretScanCollection
 from .secret_scanner import SecretScanner
@@ -260,6 +260,9 @@ class DockerImage:
             ):
                 continue
 
+            if _is_tar_member_binary(layer_archive, file_info):
+                continue
+
             yield DockerContentScannable(layer_id, layer_archive, file_info)
 
 
@@ -276,6 +279,18 @@ def _validate_filepath(
     if is_path_binary(filepath):
         return False
     return True
+
+
+def _is_tar_member_binary(tar_file: tarfile.TarFile, tar_info: tarfile.TarInfo) -> bool:
+    """
+    Return True if the beginning of the content of `tar_info` shows it is a binary file
+    which `is_path_binary()` could not recognize from its name.
+    """
+    fp = tar_file.extractfile(tar_info)
+    if fp is None:
+        return False
+    with fp:
+        return is_content_binary(fp.read(BINARY_HEAD_SIZE))
 
 
 def _get_layer_id_cache(secrets_engine_version: str) -> IDCache:
