@@ -59,6 +59,7 @@ ignore_imports =
 	ggshield.cmd.install.** -> ggshield.verticals.install.**
 	ggshield.cmd.machine.** -> ggshield.verticals.ai.agents
 	ggshield.cmd.machine.** -> ggshield.verticals.ai.installation
+	ggshield.cmd.machine.** -> ggshield.verticals.ai.probe
 	ggshield.cmd.machine.** -> ggshield.verticals.ai.verify
 	ggshield.cmd.machine.** -> ggshield.verticals.honeytoken.targets
 	ggshield.cmd.machine.** -> ggshield.verticals.machine
@@ -70,6 +71,7 @@ ignore_imports =
 	ggshield.cmd.secret.** -> ggshield.verticals.secret
 	ggshield.cmd.secret.** -> ggshield.verticals.secret.**
 	ggshield.cmd.secret.scan.ai_hook -> ggshield.verticals.ai.hooks
+	ggshield.cmd.secret.scan.ai_hook -> ggshield.verticals.ai.probe
 	ggshield.cmd.status.** -> ggshield.verticals.status
 	ggshield.cmd.status.** -> ggshield.verticals.status.**
 	ggshield.cmd.utils.** -> ggshield.verticals.utils

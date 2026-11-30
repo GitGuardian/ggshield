@@ -231,6 +231,66 @@ class TestAiHookCmd:
         mock_client.assert_called_once()
         mock_hook_scanner.assert_not_called()
 
+    @patch("ggshield.cmd.secret.scan.ai_hook.AIHookScanner")
+    @patch("ggshield.cmd.secret.scan.ai_hook.SecretScanner")
+    @patch("ggshield.cmd.secret.scan.ai_hook.create_client_from_config")
+    def test_a_probe_reports_each_step(
+        self,
+        mock_client: MagicMock,
+        mock_scanner_cls: MagicMock,
+        mock_hook_scanner: MagicMock,
+        monkeypatch,
+    ):
+        """
+        GIVEN the hook runs under `machine doctor --probe` with an env token
+        WHEN the scan succeeds
+        THEN it reports started, the token source and scanned, under the probe id
+        """
+        monkeypatch.setenv("GGSHIELD_AI_HOOK_PROBE", "abc")
+        monkeypatch.setenv("GITGUARDIAN_API_KEY", "not-a-real-token")
+        mock_hook_scanner.return_value.scan.return_value = 0
+
+        result = CliRunner().invoke(
+            cli, ["secret", "scan", "ai-hook"], input=CLAUDE_PRE_TOOL_USE_PAYLOAD
+        )
+
+        assert result.exit_code == 0
+        steps = [
+            json.loads(line[len("ggshield-probe:") :])
+            # click < 8.2 merges stderr into `output`, later versions show both.
+            for line in result.output.splitlines()
+            if line.startswith("ggshield-probe:")
+        ]
+        assert [step["step"] for step in steps] == ["started", "token", "scanned"]
+        assert {step["id"] for step in steps} == {"abc"}
+        assert steps[0]["implementation"] == "python"
+        assert steps[1]["source"] == "environment variable"
+
+    @patch(
+        "ggshield.cmd.secret.scan.ai_hook.create_client_from_config",
+        side_effect=MissingTokenError(instance="https://dashboard.gitguardian.com"),
+    )
+    def test_a_probe_reports_the_failure(self, mock_client: MagicMock, monkeypatch):
+        """
+        GIVEN the hook runs under `machine doctor --probe` with no token
+        WHEN it fails to read one
+        THEN it reports started then the exact failure, and nothing in between
+        """
+        monkeypatch.setenv("GGSHIELD_AI_HOOK_PROBE", "abc")
+
+        result = CliRunner().invoke(
+            cli, ["secret", "scan", "ai-hook"], input=CLAUDE_PRE_TOOL_USE_PAYLOAD
+        )
+
+        steps = [
+            json.loads(line[len("ggshield-probe:") :])
+            # click < 8.2 merges stderr into `output`, later versions show both.
+            for line in result.output.splitlines()
+            if line.startswith("ggshield-probe:")
+        ]
+        assert [step["step"] for step in steps] == ["started", "failed"]
+        assert "ggshield auth login" in steps[1]["error"]
+
     @pytest.mark.parametrize(("allowed", "guarded"), [("1", False), (None, True)])
     def test_keychain_dialogs_follow_the_warm_up_variable(
         self, monkeypatch, allowed, guarded

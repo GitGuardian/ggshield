@@ -1,6 +1,7 @@
 import json
 import os
 import re
+import sys
 import tempfile
 import threading
 import time
@@ -715,3 +716,171 @@ class TestCheckGitHooksPrecedence:
         assert check.ok is False
         # Use the rendered path (backslashes on Windows) so the assertion is portable.
         assert str(shadow) in check.detail
+
+
+PROBE = "ggshield.verticals.ai.probe"
+
+# Stands in for an installed hook: reports what it is told to on stderr.
+_FAKE_HOOK = """
+import json, os, sys
+event = json.load(sys.stdin)
+for step in json.loads(os.environ["FAKE_STEPS"]):
+    step["id"] = os.environ["GGSHIELD_AI_HOOK_PROBE"]
+    print("ggshield-probe: " + json.dumps(step), file=sys.stderr)
+"""
+
+
+class TestProbe:
+    @pytest.mark.parametrize("agent", ["claude-code", "codex", "copilot", "cursor"])
+    def test_the_probe_event_is_a_prompt_of_its_agent(self, agent, tmp_path):
+        """Each agent's probe event is detected as that agent and scanned as a prompt."""
+        from ggshield.verticals.ai.hooks import parse_hook_input
+        from ggshield.verticals.ai.models import EventType
+        from ggshield.verticals.ai.probe import probe_event
+
+        payload = parse_hook_input(json.dumps(probe_event(agent, str(tmp_path))))[-1]
+        assert payload.agent.name == agent
+        assert payload.event_type == EventType.USER_PROMPT
+        assert "ggshield machine doctor" in payload.content
+
+    def test_the_vibe_probe_event_is_a_shell_command(self, tmp_path):
+        from ggshield.verticals.ai.hooks import parse_hook_input
+        from ggshield.verticals.ai.probe import probe_event
+
+        payload = parse_hook_input(json.dumps(probe_event("vibe", str(tmp_path))))[-1]
+        assert payload.agent.name == "vibe"
+        assert "ggshield machine doctor" in payload.content
+
+    def _probe(self, monkeypatch, tmp_path, cli_fs_runner, steps):
+        script = tmp_path / "hook.py"
+        script.write_text(_FAKE_HOOK)
+        monkeypatch.setenv("FAKE_STEPS", json.dumps(steps))
+        command = f'"{sys.executable}" "{script}"'
+        with patch(
+            f"{PROBE}.are_hooks_installed_globally", return_value=(True, command)
+        ), patch(f"{PROBE}.is_root", return_value=False):
+            return cli_fs_runner.invoke(
+                cli, ["machine", "doctor", "--probe", "claude-code"]
+            )
+
+    def test_a_healthy_hook_passes_every_step(
+        self, monkeypatch, tmp_path, cli_fs_runner: CliRunner
+    ):
+        result = self._probe(
+            monkeypatch,
+            tmp_path,
+            cli_fs_runner,
+            [
+                {"step": "started", "implementation": "native", "version": "1.2.3"},
+                {"step": "token", "source": "keyring"},
+                {"step": "scanned"},
+            ],
+        )
+        assert result.exit_code == 0, result.output
+        assert "✓ Hook started: native hook, ggshield 1.2.3" in result.output
+        assert "✓ Token read: from keyring" in result.output
+        assert "✓ GitGuardian API reached and scanned the test event" in result.output
+        assert "not that Claude Code runs it" in result.output
+
+    def test_a_failure_stops_at_its_step(
+        self, monkeypatch, tmp_path, cli_fs_runner: CliRunner
+    ):
+        result = self._probe(
+            monkeypatch,
+            tmp_path,
+            cli_fs_runner,
+            [
+                {"step": "started", "implementation": "python", "version": "1.2.3"},
+                {"step": "token", "source": "environment variable"},
+                {"step": "failed", "error": "Invalid API key."},
+            ],
+        )
+        assert result.exit_code == 1
+        assert (
+            "✗ GitGuardian API reached and scanned the test event: Invalid API key."
+            in result.output
+        )
+
+    def test_a_hook_without_probe_support_says_so(
+        self, monkeypatch, tmp_path, cli_fs_runner: CliRunner
+    ):
+        result = self._probe(monkeypatch, tmp_path, cli_fs_runner, [])
+        assert result.exit_code == 1
+        assert "✗ Hook started: the hook ran but reported no step" in result.output
+        assert "without --probe support" in result.output
+
+    def test_a_hook_failing_before_any_step_shows_its_error(
+        self, tmp_path, cli_fs_runner: CliRunner
+    ):
+        """A config error stops the Python hook before it reports anything."""
+        script = tmp_path / "hook.py"
+        script.write_text("import sys; sys.exit('Error: invalid config.yaml')")
+        with patch(
+            f"{PROBE}.are_hooks_installed_globally",
+            return_value=(True, f'"{sys.executable}" "{script}"'),
+        ), patch(f"{PROBE}.is_root", return_value=False):
+            result = cli_fs_runner.invoke(
+                cli, ["machine", "doctor", "--probe", "cursor"]
+            )
+        assert result.exit_code == 1
+        assert (
+            "✗ Hook started: failed with exit code 1: Error: invalid config.yaml"
+            in result.output
+        )
+        assert "machine setup" not in result.output
+
+    @pytest.mark.skipif(os.name == "nt", reason="POSIX process group")
+    def test_a_hanging_hook_is_killed_with_its_children(
+        self, tmp_path, monkeypatch, cli_fs_runner: CliRunner
+    ):
+        """The timeout kills the whole group, so doctor returns instead of waiting
+        on a child that still holds the pipes."""
+        monkeypatch.setattr(f"{PROBE}.TIMEOUT_SECONDS", 1)
+        with patch(
+            f"{PROBE}.are_hooks_installed_globally",
+            return_value=(True, "sleep 30 & sleep 30"),
+        ), patch(f"{PROBE}.is_root", return_value=False):
+            result = cli_fs_runner.invoke(
+                cli, ["machine", "doctor", "--probe", "cursor"]
+            )
+        assert result.exit_code == 1
+        assert "no answer within 1 s" in result.output
+
+    def test_a_missing_hook_points_to_setup(self, cli_fs_runner: CliRunner):
+        with patch(
+            f"{PROBE}.are_hooks_installed_globally", return_value=(False, None)
+        ), patch(f"{PROBE}.is_root", return_value=False):
+            result = cli_fs_runner.invoke(
+                cli, ["machine", "doctor", "--probe", "cursor"]
+            )
+        assert result.exit_code == 1
+        assert "No ggshield hook in Cursor's settings" in result.output
+        assert "ggshield machine setup" in result.output
+
+    def test_probe_and_verify_together_are_refused(self, cli_fs_runner: CliRunner):
+        with patch("ggshield.cmd.machine.doctor.run_probe") as run_probe, patch(
+            "ggshield.cmd.machine.doctor.run_verify"
+        ) as run_verify:
+            result = cli_fs_runner.invoke(
+                cli, ["machine", "doctor", "--probe", "cursor", "--verify", "cursor"]
+            )
+        assert result.exit_code == 2
+        assert "Use --verify or --probe, not both." in result.output
+        run_probe.assert_not_called()
+        run_verify.assert_not_called()
+
+    def test_root_is_told_it_probes_its_own_hook(
+        self, monkeypatch, tmp_path, cli_fs_runner: CliRunner
+    ):
+        script = tmp_path / "hook.py"
+        script.write_text(_FAKE_HOOK)
+        monkeypatch.setenv("FAKE_STEPS", json.dumps([{"step": "scanned"}]))
+        with patch(
+            f"{PROBE}.are_hooks_installed_globally",
+            return_value=(True, f'"{sys.executable}" "{script}"'),
+        ), patch(f"{PROBE}.is_root", return_value=True):
+            result = cli_fs_runner.invoke(
+                cli, ["machine", "doctor", "--probe", "cursor"]
+            )
+        assert "this probes root's own hook" in result.output
+        assert "Run it as each user" in result.output

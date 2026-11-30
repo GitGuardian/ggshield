@@ -24,6 +24,7 @@ mod message;
 mod notify;
 mod output;
 mod payload;
+mod probe;
 mod secure_file;
 pub mod user_config;
 mod verdict_cache;
@@ -144,6 +145,7 @@ pub fn warm_notifier() -> i32 {
 
 /// The failure modes of `ai_hook_cmd`.
 fn handle_error(stdin_content: &str, err: Error) -> i32 {
+    probe::report("failed", &[("error", &error::warning(&err))]);
     let fail = match exit_code(&err, ai_hook_failure_policy()) {
         ExitCode::Success => false,
         ExitCode::HookBlock => true,
@@ -243,6 +245,13 @@ fn run(stdin_content: &str) -> Result<i32, Error> {
     // Config before the debounce, as in Python: a broken config must fail open
     // even for a duplicate payload. The credential-store read is deferred, see
     // `Config::token`.
+    probe::report(
+        "started",
+        &[
+            ("implementation", "native"),
+            ("version", env!("GGSHIELD_VERSION")),
+        ],
+    );
     let config = config::resolve()?;
     warn_if_insecure(&config);
     // Reading the token was the whole point: no agent ran this, nothing to scan.
@@ -250,8 +259,13 @@ fn run(stdin_content: &str) -> Result<i32, Error> {
         config.token()?;
         return Ok(0);
     }
+    if probe::is_probing() {
+        config.token()?;
+        probe::report("token", &[("source", config.token_source())]);
+    }
     let exit_zero = config.user.exit_zero;
     let emission = scan(&config, stdin_content)?;
+    probe::report("scanned", &[]);
     Ok(apply_exit_zero(output::emit(emission), exit_zero))
 }
 
@@ -282,7 +296,8 @@ fn apply_exit_zero(code: i32, exit_zero: bool) -> i32 {
 /// Decide what this event is answered with. The caller emits it, once.
 fn scan(config: &config::Config, stdin_content: &str) -> Result<Emission, Error> {
     // An empty stdin has no verdict to share: it is rejected below.
-    let debounce_hash = (!stdin_content.is_empty()).then(|| debounce::hash(stdin_content));
+    let debounce_hash =
+        (!stdin_content.is_empty() && !probe::is_probing()).then(|| debounce::hash(stdin_content));
     if let Some(hash) = &debounce_hash
         && let Some(emission) = debounce::replay(hash)
     {
@@ -393,7 +408,8 @@ fn scan_payloads(
         // hooks.py keys the cache on empty content past
         // `DOCUMENT_SIZE_THRESHOLD_BYTES`, so a document over 1 MiB is scanned but
         // never cached, and the instance ceiling must not change that.
-        let key = if content.len() <= config::MAXIMUM_DOCUMENT_SIZE {
+        // A probe must reach the API every time.
+        let key = if content.len() <= config::MAXIMUM_DOCUMENT_SIZE && !probe::is_probing() {
             Some(verdict_cache::key(
                 &config.api_url,
                 config.token()?,
