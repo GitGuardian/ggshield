@@ -5,6 +5,7 @@ import sys
 import tempfile
 import threading
 import time
+from datetime import datetime
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -17,6 +18,7 @@ from pygitguardian.models import APITokensResponse, HealthCheckResponse
 from ggshield.__main__ import cli
 from ggshield.cmd.machine.doctor import (
     Check,
+    _check_ai_hook_activity,
     _check_ai_hooks,
     _check_auth_and_scopes,
     _check_git_hooks,
@@ -27,11 +29,12 @@ from ggshield.cmd.machine.doctor import (
 )
 from ggshield.core.dirs import get_cache_dir
 from ggshield.core.errors import GIT_INSTALL_HINT
-from ggshield.verticals.ai.agents import Cursor, Vibe
+from ggshield.verticals.ai.agents import AGENTS, Cursor, Vibe
 from ggshield.verticals.ai.cache import write_private_json
 from ggshield.verticals.ai.hooks import AIHookScanner
 from ggshield.verticals.ai.installation import install_hooks
 from ggshield.verticals.ai.models import EventType, HookPayload, Tool
+from ggshield.verticals.ai.status import describe, read_status, record_run
 from ggshield.verticals.ai.verify import (
     LOCK_FILENAME,
     PENDING_FILENAME,
@@ -58,6 +61,9 @@ class TestDoctorCommand:
             f"{BASE}._check_auth_and_scopes", return_value=(["scan"], auth)
         ), patch(f"{BASE}._is_plugin_installed", return_value=plugin_installed), patch(
             f"{BASE}._check_ai_hooks", return_value=Check("AI hooks", ai_ok)
+        ), patch(
+            f"{BASE}._check_ai_hook_activity",
+            return_value=Check("AI hook activity", True),
         ), patch(
             f"{BASE}._check_git_hooks", return_value=Check("Git hooks", git_ok)
         ), patch(
@@ -87,6 +93,9 @@ class TestDoctorCommand:
             f"{BASE}._check_auth_and_scopes", return_value=(["scan"], auth)
         ), patch(f"{BASE}._is_plugin_installed", return_value=False), patch(
             f"{BASE}._check_ai_hooks", return_value=Check("AI hooks", True)
+        ), patch(
+            f"{BASE}._check_ai_hook_activity",
+            return_value=Check("AI hook activity", True),
         ), patch(
             f"{BASE}._check_scopes", return_value=[Check("Scope", True)]
         ):
@@ -524,6 +533,143 @@ class TestCheckAiHooksAsRoot:
 
 def _raise(error: Exception):
     raise error
+
+
+CLAUDE_EVENT = json.dumps(
+    {
+        "session_id": "s",
+        "transcript_path": "/home/u/.claude/projects/p/x.jsonl",
+        "hook_event_name": "PreToolUse",
+        "tool_name": "Bash",
+        "tool_input": {"command": "ls"},
+    }
+)
+
+
+class TestCheckAiHookActivity:
+    """What each agent's hook last did, from the status it keeps on this machine."""
+
+    NOW = 1_800_000_000
+
+    @pytest.mark.parametrize(
+        ("status", "expected"),
+        [
+            (None, (True, "no data")),
+            ({"version": 1, "configured_at": 1}, (True, "configured, never ran")),
+            (
+                {"version": 1, "last_run": NOW - 60, "last_outcome": "skipped"},
+                (True, "ran 1m ago, nothing to scan yet"),
+            ),
+            (
+                {"version": 1, "last_run": NOW, "last_scan": NOW - 2 * 3600},
+                (True, "last scan 2h ago"),
+            ),
+            (
+                {
+                    "version": 1,
+                    "last_run": NOW,
+                    "last_outcome": "failed",
+                    "last_error": "token unreadable",
+                },
+                (False, "runs but never scanned: token unreadable"),
+            ),
+        ],
+        ids=["no_file", "configured", "skipped", "scanned", "failed_never_scanned"],
+    )
+    def test_each_state_reads_as_one_phrase(self, status, expected):
+        assert describe(status, self.NOW) == expected
+
+    def test_a_hook_that_stopped_scanning_says_since_when(self):
+        last_scan = self.NOW - 3 * 86400
+        status = {
+            "version": 1,
+            "last_run": self.NOW,
+            "last_scan": last_scan,
+            "last_outcome": "failed",
+            "last_error": "token unreadable",
+        }
+        since = datetime.fromtimestamp(last_scan).strftime("%a %d %b %H:%M")
+        assert describe(status, self.NOW) == (
+            False,
+            f"runs but not scanning since {since}: token unreadable",
+        )
+
+    def test_a_timestamp_out_of_range_does_not_crash(self):
+        status = {
+            "version": 1,
+            "last_run": 1,
+            "last_scan": 10**20,
+            "last_outcome": "failed",
+            "last_error": "boom",
+        }
+        assert describe(status, self.NOW) == (
+            False,
+            f"runs but not scanning since {10**20}: boom",
+        )
+
+    def test_a_torn_write_keeps_the_previous_status(self, monkeypatch):
+        """
+        GIVEN a status on disk, and a write that fails half way
+        WHEN a run is recorded
+        THEN the previous status stays in place
+        """
+        record_run(CLAUDE_EVENT, "scanned")
+        before = read_status("claude-code")
+        monkeypatch.setattr(
+            "ggshield.verticals.ai.status.write_private_json",
+            lambda path, data: path.write_text('{"version": 1, "last'),
+        )
+        record_run(CLAUDE_EVENT, "failed", "boom")
+        assert read_status("claude-code") == before
+
+    @pytest.fixture
+    def present(self, monkeypatch):
+        """Claude Code and Cursor are on this machine, nothing else."""
+        agents = {name: AGENTS[name] for name in ("claude-code", "cursor")}
+        monkeypatch.setattr(f"{BASE}.AGENTS", agents)
+        for agent in agents.values():
+            monkeypatch.setattr(agent, "is_present", lambda: True)
+
+    def test_setup_then_a_failed_run(self, present, monkeypatch):
+        """
+        GIVEN `machine setup` configured Claude Code, and Cursor has no status file
+        WHEN doctor runs, then again once a Claude Code run could not scan
+        THEN Claude Code reads "configured, never ran" then fails the check with
+             the error, and Cursor reads "no data", never "never ran"
+        """
+        monkeypatch.setattr(f"{BASE}.is_root", lambda: False)
+        install_hooks("claude-code", mode="global")
+
+        check = _check_ai_hook_activity()
+        assert check.ok is True
+        assert check.lines == [
+            "Claude Code: configured, never ran",
+            "Cursor: no data",
+        ]
+
+        record_run(CLAUDE_EVENT, "failed", "token unreadable")
+        check = _check_ai_hook_activity()
+        assert check.ok is False
+        assert check.lines[0] == "Claude Code: runs but never scanned: token unreadable"
+        assert "--probe" in check.fix
+
+    @pytest.mark.skipif(not hasattr(os, "fork"), reason="the root fan-out forks")
+    def test_as_root_each_user_is_reported(self, present, tmp_path, monkeypatch):
+        me = os.getuid()
+        alice = Target(username="alice", home=tmp_path / "alice", uid=me + 1)
+        bob = Target(username="bob", home=tmp_path / "bob", uid=me + 2)
+        fake_root(monkeypatch, BASE, [alice, bob])
+        record_run(CLAUDE_EVENT, "scanned")
+
+        check = _check_ai_hook_activity()
+
+        assert check.ok is True
+        assert check.lines == [
+            "alice: Claude Code: last scan just now",
+            "alice: Cursor: no data",
+            "bob: Claude Code: last scan just now",
+            "bob: Cursor: no data",
+        ]
 
 
 class TestCheckGitHooks:

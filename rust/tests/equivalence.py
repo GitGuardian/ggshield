@@ -36,6 +36,8 @@ Sixteen matrices:
            that both sides write the same one
   probe    `machine doctor --probe`: no replay, no cache, no marker, each step
            reported, and every agent's probe event scanned by the native hook
+  status   the per-agent status `machine doctor` reads: one format, whichever
+           side wrote it
   extra    fail-open, and the unrecognized-agent case
   on_error `secret.ai_hook_failure_policy` x {allow, block}: a missing token
            and an unreachable API for every agent, an unrecognized agent, and
@@ -2002,6 +2004,45 @@ def compare_probe(tmp):
     return failures
 
 
+def compare_status(tmp):
+    """Both sides keep the agent status `machine doctor` reads, in one format.
+
+    A scan, then a run with no token: the status keeps the last scan across the
+    failure and names the failure, never the event's content.
+    """
+    failures = []
+    print("\nHook status: the per-agent file machine doctor reads")
+    log = tmp / "requests-status.jsonl"
+    mock, port = start_mock("clean", log)
+    payloads = agent_payloads()["claude"]
+    files = {}
+    try:
+        for side, cmd in (("python", PY_CMD), ("rust", RS_CMD)):
+            workdir = make_workdir(tmp, f"status-{side}")
+            run(cmd, payloads["pre_bash"], port, workdir)
+            run(cmd, payloads["user_prompt"], port, workdir, NO_TOKEN)
+            path = workdir / "cache" / "ai_hook_status_claude-code.json"
+            status = json.loads(path.read_text()) if path.exists() else {}
+            # Timestamps differ between the sides; their presence must not.
+            files[side] = {
+                key: type(value).__name__ if key == "last_run" else value
+                for key, value in status.items()
+                if key != "last_scan"
+            } | {"has_last_scan": isinstance(status.get("last_scan"), int)}
+    finally:
+        mock.kill()
+    ok = (
+        files["python"] == files["rust"]
+        and files["rust"].get("last_outcome") == "failed"
+        and files["rust"]["has_last_scan"]
+    )
+    print(f"  {'OK ' if ok else 'BAD'} status/scan_then_no_token")
+    if not ok:
+        failures.append("status/scan_then_no_token")
+        print(f"        python: {files['python']}\n        rust:   {files['rust']}")
+    return failures
+
+
 def compare_exclusions(tmp):
     """The default ignored-path wildcards: a vendored name vs. a vendored file."""
     failures = []
@@ -3122,6 +3163,7 @@ def main():
         failures += compare_machine_identity(tmp)
         failures += compare_hook_context(tmp)
         failures += compare_probe(tmp)
+        failures += compare_status(tmp)
         failures += compare_exclusions(tmp)
         failures += compare_verify(tmp)
         failures += extra_cases(tmp)
