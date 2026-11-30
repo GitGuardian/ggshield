@@ -32,7 +32,7 @@ _GIT_HOOK_TYPES = ("pre-commit", "pre-push")
 
 # Scopes the configured protections need.
 _SCAN_SCOPE = "scan"  # the AI and git hooks run `ggshield secret scan`
-_HONEYTOKEN_SCOPE = "honeytokens:write"  # plant honeytokens (granted only to Business)
+_HONEYTOKEN_SCOPE = "honeytokens:write"  # plant honeytokens (Manager role on a PAT)
 _ENDPOINT_SCOPE = "endpoints:send"  # the machine_scan plugin uploads endpoint data
 _AI_DISCOVER_SCOPE = "ai-discover:send"  # `ai discover` uploads AI agent discovery
 
@@ -84,10 +84,11 @@ def doctor_cmd(ctx: click.Context, **kwargs: Any) -> int:
     installed, that no higher-precedence
     `core.hooksPath` override (e.g. Husky or lefthook) shadows ggshield's git hook
     in the current context, that the GitGuardian token is reachable and carries the
-    scopes the configured protections need (including `honeytokens:write` and
-    `ai-discover:send`, granted only on Business or Enterprise plans), and — when
-    the `machine_scan` plugin is installed — that the token has the endpoint scope
-    (also Business/Enterprise-only) and the native scanner loads.
+    scopes the configured protections need (including `honeytokens:write`, which
+    needs the honeytoken product and, on a personal access token, the Manager role,
+    and `ai-discover:send`, available on every plan), and, when the `machine_scan`
+    plugin is installed, that the token has the endpoint scope (Growth or Enterprise
+    plans, or a trial) and the native scanner loads.
 
     This is read-only: it never installs, scans, or changes anything. Each failed
     check prints how to fix it (hooks via `ggshield machine setup` — except a
@@ -286,15 +287,15 @@ def _check_scopes(scopes: Optional[List[str]], plugin_installed: bool) -> List[C
             )
         ]
 
-    # Scopes are a property of the token, not of `machine setup` — fixing them means
+    # Scopes are a property of the token, not of `machine setup`: fixing them means
     # using a token that carries them (re-auth or a service-account token), not
-    # re-running setup. honeytokens:write and endpoints:send are additionally gated
-    # server-side on a paid plan (Business or Enterprise).
-    def _scope_fix(scope: str, *, paid_plan: bool = False) -> str:
-        account = " from a Business or Enterprise account" if paid_plan else ""
+    # re-running setup. The server grants some scopes only to some plans or roles.
+    # `auth login` keeps a still-valid token, hence the logout first.
+    def _scope_fix(scope: str, *, account: str = "", login_args: str = "") -> str:
         return (
-            f"use a token{account} that has the `{scope}` scope "
-            f"(re-run `ggshield auth login` or create a service-account token)"
+            f"use a token{account} that has the `{scope}` scope (run "
+            f"`ggshield auth logout` then `ggshield auth login{login_args}`, "
+            f"or create a service-account token)"
         )
 
     checks = [
@@ -307,14 +308,18 @@ def _check_scopes(scopes: Optional[List[str]], plugin_installed: bool) -> List[C
         Check(
             f"Scope `{_HONEYTOKEN_SCOPE}`",
             _HONEYTOKEN_SCOPE in scopes,
-            "honeytoken protection — Business or Enterprise plans only",
-            fix=_scope_fix(_HONEYTOKEN_SCOPE, paid_plan=True),
+            "honeytoken protection: needs the honeytoken product, and the Manager "
+            "role for a personal access token",
+            fix="on a workspace with the honeytoken product, as a Manager: "
+            + _scope_fix(
+                _HONEYTOKEN_SCOPE, login_args=f" --scopes {_HONEYTOKEN_SCOPE}"
+            ),
         ),
         Check(
             f"Scope `{_AI_DISCOVER_SCOPE}`",
             _AI_DISCOVER_SCOPE in scopes,
-            "AI agent discovery upload — Business or Enterprise plans only",
-            fix=_scope_fix(_AI_DISCOVER_SCOPE, paid_plan=True),
+            "AI agent discovery upload: available on every plan",
+            fix=_scope_fix(_AI_DISCOVER_SCOPE),
         ),
     ]
     if plugin_installed:
@@ -322,8 +327,11 @@ def _check_scopes(scopes: Optional[List[str]], plugin_installed: bool) -> List[C
             Check(
                 f"Scope `{_ENDPOINT_SCOPE}`",
                 _ENDPOINT_SCOPE in scopes,
-                "machine_scan plugin — Business or Enterprise plans only",
-                fix=_scope_fix(_ENDPOINT_SCOPE, paid_plan=True),
+                "machine_scan plugin: Growth or Enterprise plans, or a trial",
+                fix=_scope_fix(
+                    _ENDPOINT_SCOPE,
+                    account=" from a Growth or Enterprise workspace (or a trial)",
+                ),
             )
         )
     return checks
