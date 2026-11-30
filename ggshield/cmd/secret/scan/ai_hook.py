@@ -22,6 +22,7 @@ from ggshield.verticals.ai.hooks import (
     UnrecognizedAgentError,
     build_agent_headers,
     emit_cannot_scan_response,
+    is_setup_warm_up,
     resolve_ai_hook_failure_policy,
 )
 from ggshield.verticals.secret import SecretScanner
@@ -78,6 +79,9 @@ def ai_hook_cmd(
         config = ctx_obj.config
         with _keychain_dialogs():
             ctx_obj.client = create_client_from_config(config)
+        # Reading the token was the whole point: no agent ran this, nothing to scan.
+        if is_setup_warm_up(stdin_content):
+            return 0
         scanner = SecretScanner(
             client=ctx_obj.client,
             cache=ctx_obj.cache,

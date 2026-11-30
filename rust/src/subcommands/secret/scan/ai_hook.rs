@@ -14,6 +14,7 @@
 mod api;
 mod binary_extensions;
 pub mod config;
+mod context;
 mod debounce;
 pub mod error;
 mod exclusion;
@@ -228,6 +229,11 @@ fn run(stdin_content: &str) -> Result<i32, Error> {
     // `Config::token`.
     let config = config::resolve()?;
     warn_if_insecure(&config);
+    // Reading the token was the whole point: no agent ran this, nothing to scan.
+    if serde_json::from_str(stdin_content).is_ok_and(|raw| context::is_setup_warm_up(&raw)) {
+        config.token()?;
+        return Ok(0);
+    }
     let exit_zero = config.user.exit_zero;
     let emission = scan(&config, stdin_content)?;
     Ok(apply_exit_zero(output::emit(emission), exit_zero))
@@ -407,11 +413,15 @@ fn scan_payloads(
     if pending.is_empty() {
         return Ok((0, Vec::new(), false));
     }
-    // Only once a request is certain: the machine id lookup can be slow.
-    let identity = if payloads.iter().any(|p| machine::is_setup_warm_up(&p.raw)) {
-        Vec::new()
+    // Only once a request is certain: the machine id lookup can be slow. The
+    // event itself is the last payload; the others are synthesised from it.
+    let event = &payloads[payloads.len() - 1];
+    let extra_headers = if context::is_agent_invoked(&event.raw) {
+        let mut headers = machine::headers(config.user.endpoint_registration_opt_out);
+        headers.extend(context::headers(&event.raw, event.tool));
+        headers
     } else {
-        machine::headers(config.user.endpoint_registration_opt_out)
+        Vec::new()
     };
 
     let mut found: Option<(usize, Vec<api::Secret>)> = None;
@@ -426,7 +436,7 @@ fn scan_payloads(
         let results = match api::multiscan(
             config,
             agent,
-            &identity,
+            &extra_headers,
             chunk.iter().map(|item| &item.document),
         ) {
             Ok(results) => results,
@@ -785,11 +795,11 @@ mod tests {
         }
     }
 
-    /// Every multiscan batch's filenames and whether it carried a machine id,
-    /// plus the `/v1/metadata` fetch count.
+    /// Every multiscan batch's filenames and whether it carried a machine id and
+    /// the agent marker, plus the `/v1/metadata` fetch count.
     struct Recorded {
         batches: Mutex<Vec<Vec<String>>>,
-        identified: Mutex<Vec<bool>>,
+        identified: Mutex<Vec<(bool, bool)>>,
         metadata_hits: AtomicUsize,
     }
 
@@ -819,7 +829,7 @@ mod tests {
         let mut request_line = String::new();
         reader.read_line(&mut request_line).expect("request line");
         let mut length = 0usize;
-        let mut identified = false;
+        let mut identified = (false, false);
         loop {
             // Bytes, not a String: a latin-1 username is not UTF-8.
             let mut raw = Vec::new();
@@ -830,7 +840,8 @@ mod tests {
             if let Some(value) = header.strip_prefix("content-length:") {
                 length = value.trim().parse().unwrap_or(0);
             }
-            identified |= header.starts_with("ggshield-machine-id:");
+            identified.0 |= header.starts_with("ggshield-machine-id:");
+            identified.1 |= header == "ggshield-hook-origin: agent\r\n";
         }
 
         let body = if request_line.starts_with("GET") {
@@ -1313,10 +1324,10 @@ mod tests {
 
     /// GIVEN `machine setup`'s warm-up event, then a Claude Code prompt
     /// WHEN each is scanned
-    /// THEN only the Claude Code prompt carries the machine identity, so the
-    /// warm-up cannot mark Claude Code's hooks as installed.
+    /// THEN only the Claude Code prompt carries the machine identity and the
+    /// agent marker, so the warm-up cannot count as Claude Code activity.
     #[test]
-    fn the_setup_warm_up_sends_no_machine_identity() {
+    fn the_setup_warm_up_sends_no_machine_identity_nor_marker() {
         let (_guard, _dir) = verdict_cache::with_cache_dir();
         let (url, recorded) = mock_api(MockLimits::default());
         let config = test_config(url);
@@ -1333,7 +1344,10 @@ mod tests {
         scan(&config, &event("ggshield-machine-setup", "warm-up")).expect("warm-up");
         scan(&config, &event("abc", "a real prompt")).expect("real event");
 
-        assert_eq!(*recorded.identified.lock().expect("lock"), [false, true]);
+        assert_eq!(
+            *recorded.identified.lock().expect("lock"),
+            [(false, false), (true, true)]
+        );
     }
 
     /// GIVEN a prompt already scanned clean

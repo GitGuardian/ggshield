@@ -31,6 +31,7 @@ from ggshield.core.errors import UnexpectedError
 from ggshield.core.text_utils import pluralize
 
 from .agents import AGENTS, Agent
+from .models import SETUP_WARM_UP_SESSION_ID
 
 
 @dataclass
@@ -555,12 +556,11 @@ def check_ai_hook_authentication(config: Config) -> None:
     _warm_hook_credential_store(config)
 
 
-# An event the hook answers by scanning the prompt and nothing else: no file is
-# named, so it reads its token, asks the API about this one line, and exits.
+# An event the hook answers by reading its token and exiting, without a scan.
 _WARM_UP_EVENT = json.dumps(
     {
         "hook_event_name": "UserPromptSubmit",
-        "session_id": "ggshield-machine-setup",
+        "session_id": SETUP_WARM_UP_SESSION_ID,
         "transcript_path": "ggshield-machine-setup/claude-code.jsonl",
         "prompt": "ggshield setup: checking the AI hook can read its token.",
     }
