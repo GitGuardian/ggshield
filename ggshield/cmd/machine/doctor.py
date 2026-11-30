@@ -1,4 +1,5 @@
-from dataclasses import dataclass
+import time
+from dataclasses import dataclass, field
 from importlib import import_module
 from typing import Any, List, Optional, Tuple
 
@@ -23,6 +24,7 @@ from ggshield.utils.os import is_root, run_as_user
 from ggshield.verticals.ai.agents import AGENTS
 from ggshield.verticals.ai.installation import ai_hook_posture
 from ggshield.verticals.ai.probe import run_probe
+from ggshield.verticals.ai.status import describe, read_status
 from ggshield.verticals.honeytoken.targets import resolve_targets
 
 
@@ -50,12 +52,15 @@ class Check:
     ``ok`` is None for a check that could not run on this machine, such as the git
     hooks when git is not installed (see `skip`). It is reported with its ``fix`` but
     never counts as a failure.
+
+    ``lines`` are printed under the check, one per item it covers.
     """
 
     name: str
     ok: Optional[bool]
     detail: str = ""
     fix: str = ""
+    lines: List[str] = field(default_factory=list)
 
     @classmethod
     def skip(cls, name: str, reason: str, fix: str) -> "Check":
@@ -116,6 +121,7 @@ def doctor_cmd(ctx: click.Context, probe_agent: Optional[str], **kwargs: Any) ->
 
     checks: List[Check] = [auth_check]
     checks.append(_check_ai_hooks())
+    checks.append(_check_ai_hook_activity())
     checks.append(_check_git_hooks())
     checks.append(_check_git_hooks_precedence())
     checks.extend(_check_scopes(scopes, plugin_installed))
@@ -216,6 +222,51 @@ def _check_ai_hooks_for_each_user() -> Check:
             fix="run `ggshield machine setup` as root",
         )
     return Check("AI hooks", True, ". ".join(details))
+
+
+def _hook_activity() -> List[Tuple[bool, str]]:
+    now = int(time.time())
+    return [
+        (ok, f"{agent.display_name}: {text}")
+        for agent in AGENTS.values()
+        if agent.is_present()
+        for ok, text in [describe(read_status(agent.name), now)]
+    ]
+
+
+def _check_ai_hook_activity() -> Check:
+    """What each detected assistant's hook last did, as this machine recorded it.
+
+    Offline machines and failed scans never reach GitGuardian, so only this file
+    can tell a hook that runs but does not scan. As root, each user's is read as
+    that user, as in `_check_ai_hooks_for_each_user`.
+    """
+    name = "AI hook activity"
+    if not is_root():
+        activity = _hook_activity()
+    else:
+        try:
+            targets = resolve_targets(None, None)
+        except Exception as exc:  # e.g. an unreadable passwd database
+            return Check(name, False, f"could not list the users: {exc}")
+        activity = []
+        for target in targets:
+            try:
+                rows = run_as_user(target.uid, target.home, _hook_activity)
+            except Exception as exc:  # one user must not hide the others
+                activity.append((False, f"{target.username}: could not check ({exc})"))
+                continue
+            activity.extend((ok, f"{target.username}: {line}") for ok, line in rows)
+    if not activity:
+        return Check(name, True, "no AI coding assistants detected")
+    return Check(
+        name,
+        all(ok for ok, _ in activity),
+        "what each hook last did on this machine",
+        fix="run `ggshield machine doctor --probe <agent>` to see where it stops;"
+        " the row updates on the agent's next run",
+        lines=[line for _, line in activity],
+    )
 
 
 def _check_git_hooks() -> Check:
@@ -383,6 +434,8 @@ def _render(checks: List[Check]) -> None:
             mark = click.style("✗", fg="red")
         detail = f" — {check.detail}" if check.detail else ""
         click.echo(f"  {mark} {check.name}{detail}")
+        for line in check.lines:
+            click.echo(f"      {line}")
         if (check.failed or check.skipped) and check.fix:
             click.echo(f"      {click.style('↳ fix:', fg='yellow')} {check.fix}")
     failed = [check for check in checks if check.failed]

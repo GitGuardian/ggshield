@@ -352,11 +352,20 @@ def emit_cannot_scan_response(stdin_content: str, error: Exception, fail: bool) 
 
 
 def _cannot_scan_warning(error: Exception) -> str:
+    reason, remediation = _cannot_scan_reason_and_remediation(error)
+    return f"{reason} — this action was NOT scanned for secrets. {remediation}"
+
+
+def cannot_scan_reason(error: Exception) -> str:
+    """Why an event went unscanned, without the remediation."""
+    return _cannot_scan_reason_and_remediation(error)[0]
+
+
+def _cannot_scan_reason_and_remediation(error: Exception) -> Tuple[str, str]:
     if isinstance(error, UnrecognizedAgentError):
         return (
-            "ggshield does not recognize the AI agent that called it — this action "
-            "was NOT scanned for secrets. Update ggshield, as this agent may need a "
-            "newer version."
+            "ggshield does not recognize the AI agent that called it",
+            "Update ggshield, as this agent may need a newer version.",
         )
     cause = error.__cause__ if isinstance(error, AuthError) else None
     failure = cause.failure if isinstance(cause, KeystoreError) else None
@@ -390,7 +399,7 @@ def _cannot_scan_warning(error: Exception) -> str:
         detail = str(error).splitlines()[0] if str(error) else error.__class__.__name__
         reason = f"ggshield could not scan ({detail})"
         remediation = "Run 'ggshield api-status' to diagnose."
-    return f"{reason} — this action was NOT scanned for secrets. {remediation}"
+    return reason, remediation
 
 
 def _parse_tool(data: Dict[str, Any]) -> Tool:
@@ -880,6 +889,8 @@ class AIHookScanner:
     ):
         self.scanner = scanner
         self.exclusion_regexes = exclusion_regexes or set()
+        # How the last scan() ended, for the hook status.
+        self.outcome = "skipped"
 
     def _is_excluded(self, payload: HookPayload) -> bool:
         """Whether `secret.ignored_paths` covers what this payload would scan.
@@ -895,6 +906,7 @@ class AIHookScanner:
     def scan(self, content: str) -> int:
         """Scan the content, print the result and return the exit code."""
         if content.strip() and not is_probing() and has_already_been_seen(content):
+            self.outcome = "replayed"
             return 0
 
         try:
@@ -1037,12 +1049,14 @@ class AIHookScanner:
             # catch that pair, as it debounces on the raw stdin payload, which differs
             # between the two events.
             if key and has_clean_verdict(key):
+                self.outcome = "scanned"
                 continue
 
             to_scan.append((index, scannable, key))
 
         if not to_scan:
             return results
+        self.outcome = "scanned"
 
         # A batch is looked up by url, so each url must appear at most once per round;
         # a repeat waits for the next round. Today's parsers never repeat a url (BASH:
