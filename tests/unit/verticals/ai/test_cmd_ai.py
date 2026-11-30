@@ -1,5 +1,7 @@
 import contextlib
 import json
+import os
+from pathlib import Path
 from typing import Any, Dict, List, Optional
 from unittest.mock import MagicMock, patch
 
@@ -23,6 +25,7 @@ from ggshield.core.config.token_store import ALLOW_KEYCHAIN_DIALOG_ENV_VAR
 from ggshield.core.errors import APIKeyCheckError, MissingTokenError
 from ggshield.verticals.ai.agent_activity.orchestrator import AgentActivityReport
 from ggshield.verticals.ai.history import BackfillReport
+from ggshield.verticals.ai.installation import HookFileStatus
 from ggshield.verticals.ai.models import Scope, Transport
 
 
@@ -674,7 +677,82 @@ class TestDiscoverCmd:
         result = runner.invoke(cli, ["ai", "discover"])
 
         assert result.exit_code == 0
-        assert "Skipping upload" in result.output or "warning" in result.output.lower()
+        assert "Upload to GitGuardian: skipped: no key" in result.output
+
+    @patch(
+        "ggshield.cmd.ai.discover.discover_ai_configuration",
+        return_value=_discovery(
+            agents=[AgentInfo(name="cursor", hooks_installed=False)]
+        ),
+    )
+    @patch(
+        "ggshield.cmd.ai.discover.create_client_from_config",
+        side_effect=APIKeyCheckError("https://api.gitguardian.com", "no key"),
+    )
+    def test_offline_discovery_without_servers_reports_hooks(
+        self, mock_client: MagicMock, mock_discover: MagicMock
+    ):
+        """GIVEN no credentials and no MCP server
+        WHEN discovering
+        THEN each agent's hook status is still printed, then the upload outcome."""
+        result = CliRunner().invoke(cli, ["ai", "discover"])
+
+        assert result.exit_code == 0
+        assert result.output.splitlines()[1:] == [
+            "Agents discovered: 1 agent",
+            "  ✗ Cursor  hook not configured",
+            "  Run `ggshield machine doctor` for details.",
+            "No MCP servers discovered",
+            "Upload to GitGuardian: skipped: no key "
+            "Authenticate with `ggshield auth login` to enable it.",
+        ]
+
+    @patch(
+        "ggshield.cmd.ai.discover.discover_ai_configuration",
+        return_value=_discovery(
+            agents=[AgentInfo(name="claude-code", hooks_installed=True)]
+        ),
+    )
+    @patch(
+        "ggshield.cmd.ai.discover.create_client_from_config",
+        side_effect=APIKeyCheckError("https://api.gitguardian.com", "no key"),
+    )
+    def test_user_disabling_hooks_is_reported(
+        self, mock_client: MagicMock, mock_discover: MagicMock
+    ):
+        settings = Path(os.environ["GG_USER_HOME_DIR"], ".claude", "settings.json")
+        settings.parent.mkdir(parents=True, exist_ok=True)
+        settings.write_text('{"disableAllHooks": true}')
+
+        result = CliRunner().invoke(cli, ["ai", "discover", "--json"])
+
+        assert result.exit_code == 0
+        (agent,) = json.loads(result.stdout)["agents"]
+        assert agent["hook_status"] == "disabled"
+
+    @patch(
+        "ggshield.cmd.ai.discover.discover_ai_configuration",
+        return_value=_discovery(),
+    )
+    @patch("ggshield.cmd.ai.discover.create_client_from_config")
+    @patch(
+        "ggshield.cmd.ai.discover.submit_ai_discovery",
+        return_value=_discovery(),
+    )
+    @patch("ggshield.cmd.ai.discover.save_discovery_cache")
+    @patch(
+        "ggshield.cmd.ai.discover.backfill_mcp_history",
+        side_effect=RuntimeError("history error"),
+    )
+    def test_backfill_failure_after_upload_says_it_was_sent(
+        self, mock_backfill, mock_save, mock_submit, mock_client, mock_discover
+    ):
+        result = CliRunner().invoke(cli, ["ai", "discover", "--history"])
+
+        assert result.exit_code == 0
+        assert (
+            "Upload to GitGuardian: sent, then failed: history error" in result.output
+        )
 
     @patch(
         "ggshield.cmd.ai.discover.discover_ai_configuration",
@@ -692,7 +770,7 @@ class TestDiscoverCmd:
         result = runner.invoke(cli, ["ai", "discover"])
 
         assert result.exit_code == 0
-        assert "Could not upload" in result.output or "warning" in result.output.lower()
+        assert "Upload to GitGuardian: failed: API error" in result.output
 
     @patch(
         "ggshield.cmd.ai.discover.discover_ai_configuration",
@@ -764,8 +842,13 @@ class TestDiscoverCmd:
         "ggshield.cmd.ai.discover.submit_ai_discovery",
     )
     @patch("ggshield.cmd.ai.discover.save_discovery_cache")
+    @patch(
+        "ggshield.cmd.ai.discover.hook_file_status",
+        return_value=HookFileStatus("hooks.json", "configured"),
+    )
     def test_json_output_with_servers(
         self,
+        mock_hook_status: MagicMock,
         mock_save: MagicMock,
         mock_submit: MagicMock,
         mock_client: MagicMock,
@@ -792,7 +875,10 @@ class TestDiscoverCmd:
 
         assert result.exit_code == 0
         parsed = json.loads(result.stdout)
-        assert parsed["agents"] == [{"name": "Cursor", "hooks_installed": True}]
+        assert parsed["agents"] == [
+            {"name": "Cursor", "hooks_installed": True, "hook_status": "configured"}
+        ]
+        assert parsed["upload"] == "sent"
         assert len(parsed["servers"]) == 1
         assert parsed["servers"][0]["name"] == "My MCP"
         assert parsed["servers"][0]["installed_globally"] is True
@@ -983,9 +1069,18 @@ class TestPrintSummary:
             )
         assert "No MCP servers discovered" in result.output
 
+    def test_agents_are_listed_without_servers(self):
+        summary: Dict[str, Any] = {
+            "agents": [{"name": "Cursor", "hook_status": "configured"}],
+            "servers": [],
+        }
+        result = CliRunner().invoke(_echo_summary_cmd, input=json.dumps(summary))
+        assert "✓ Cursor  hook configured" in result.output
+        assert "No MCP servers discovered" in result.output
+
     def test_single_global_server(self):
         summary: Dict[str, Any] = {
-            "agents": [{"name": "Cursor", "hooks_installed": True}],
+            "agents": [{"name": "Cursor", "hook_status": "configured"}],
             "servers": [
                 {
                     "name": "my-server",
@@ -1003,11 +1098,12 @@ class TestPrintSummary:
         assert "1 agent" in result.output
         assert "my-server" in result.output
         assert "Scope: user" in result.output
-        assert "hooks installed" in result.output
+        assert "✓ Cursor  hook configured" in result.output
+        assert "machine doctor" not in result.output
 
-    def test_agent_without_hooks_shows_no_hooks(self):
+    def test_partial_hook_points_to_doctor(self):
         summary: Dict[str, Any] = {
-            "agents": [{"name": "Cursor", "hooks_installed": False}],
+            "agents": [{"name": "Cursor", "hook_status": "partial"}],
             "servers": [
                 {
                     "name": "my-server",
@@ -1021,7 +1117,8 @@ class TestPrintSummary:
             result = runner.invoke(
                 _echo_summary_cmd, args=[], input=json.dumps(summary)
             )
-        assert "no hooks" in result.output
+        assert "! Cursor  hook partial" in result.output
+        assert "Run `ggshield machine doctor` for details." in result.output
 
     def test_multiple_servers_with_projects(self):
         summary: Dict[str, Any] = {

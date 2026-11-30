@@ -241,6 +241,21 @@ class Claude(Agent):
     def settings_path(self, mode: Literal["local", "global"]) -> Path:
         return Path(".claude") / "settings.json"
 
+    def hooks_disabled_reason(self, project: Optional[Path]) -> Optional[str]:
+        # The most specific file that sets the key wins. Claude Code reads project
+        # settings from its launch directory only, never from a parent.
+        paths = [self.config_folder / "settings.json"]
+        if project is not None:
+            paths[:0] = [
+                project / ".claude" / "settings.local.json",
+                project / ".claude" / "settings.json",
+            ]
+        for path in paths:
+            value = (self._load_file(path) or {}).get("disableAllHooks")
+            if isinstance(value, bool):
+                return f"{path} sets disableAllHooks" if value else None
+        return None
+
     @property
     def user_mcp_file(self) -> Path:
         return get_user_home_dir() / ".claude.json"

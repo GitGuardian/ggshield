@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 from unittest.mock import patch
 
+import click
 import pytest
 
 
@@ -25,6 +26,8 @@ from ggshield.verticals.ai.installation import (
     ai_hook_posture,
     are_hooks_installed_globally,
     build_hook_command,
+    format_hook_status,
+    hook_file_status,
     install_hooks,
 )
 
@@ -103,7 +106,7 @@ class TestFillDict:
             config, template, COMMAND, overwrite=False, stats=stats, locator=_locator
         )
         assert config == expected
-        assert stats == InstallationStats(added=1, already_present=0)
+        assert stats == InstallationStats(added=1, already_present=0, missing=[""])
 
     def test_overwrite_false_leaves_existing_scalar(self):
         """When overwrite is False, existing scalar value is left unchanged."""
@@ -139,7 +142,7 @@ class TestFillDict:
             config, template, COMMAND, overwrite=False, stats=stats, locator=_locator
         )
         assert config == expected
-        assert stats == InstallationStats(added=1, already_present=0)
+        assert stats == InstallationStats(added=1, already_present=0, missing=["hooks"])
 
     def test_list_match_found_updates_existing_object_overwrite_true(self):
         """When locator finds a match in list, that object is updated (overwrite True)."""
@@ -152,7 +155,7 @@ class TestFillDict:
         )
         assert config == expected
         assert stats == InstallationStats(
-            added=1, already_present=1, command="ggshield already"
+            added=1, already_present=1, command="ggshield already", configured=["hooks"]
         )
 
     def test_list_match_found_leaves_existing_object_overwrite_false(self):
@@ -166,7 +169,7 @@ class TestFillDict:
         )
         assert config == expected
         assert stats == InstallationStats(
-            added=0, already_present=1, command="ggshield already"
+            added=0, already_present=1, command="ggshield already", configured=["hooks"]
         )
 
     def test_multiple_lists(self):
@@ -197,7 +200,11 @@ class TestFillDict:
         )
         assert config == expected
         assert stats == InstallationStats(
-            added=2, already_present=1, command="ggshield already"
+            added=2,
+            already_present=1,
+            command="ggshield already",
+            configured=["hook1"],
+            missing=["hook2", "hook3"],
         )
 
     def test_vanished_ggshield_command_is_repointed(self, tmp_path: Path):
@@ -215,7 +222,10 @@ class TestFillDict:
             locator=_locator,
         )
         assert config == {"hooks": [{"command": COMMAND}]}
-        assert stats == InstallationStats(added=1, already_present=1, command=stale)
+        # The dead command scanned nothing: its event was unprotected.
+        assert stats == InstallationStats(
+            added=1, already_present=1, command=stale, missing=["hooks"]
+        )
 
     @pytest.mark.skipif(os.name == "nt", reason="creates a symlink")
     def test_versioned_path_to_the_same_binary_is_repointed(self, tmp_path: Path):
@@ -240,7 +250,7 @@ class TestFillDict:
         )
         assert config == {"hooks": [{"command": command}]}
         assert stats == InstallationStats(
-            added=1, already_present=1, repointed_live=1, command=versioned
+            added=1, already_present=1, command=versioned, configured=["hooks"]
         )
 
     def test_another_tool_command_is_left_alone(self, tmp_path: Path):
@@ -291,7 +301,7 @@ class TestFillDict:
         )
 
         assert config == {"hooks": [{"name": "ggshield-pre-tool", "command": COMMAND}]}
-        assert stats == InstallationStats(added=1, already_present=0)
+        assert stats == InstallationStats(added=1, already_present=0, missing=["hooks"])
 
     def test_non_object_entries_are_ignored(self):
         """Settings files are hand-editable: a stray scalar in a hook list must not
@@ -353,7 +363,9 @@ class TestFillDict:
                 {"name": "post", "command": COMMAND},
             ]
         }
-        assert stats == InstallationStats(added=2, already_present=0)
+        assert stats == InstallationStats(
+            added=2, already_present=0, missing=["hooks", "hooks"]
+        )
 
 
 class TestFlavorSettingsProperties:
@@ -1135,42 +1147,228 @@ class TestBuildHookCommand:
             assert build_hook_command() == f'"{exe}" secret scan ai-hook'
 
 
-class _FakeAgent:
-    """Minimal stand-in for an Agent for posture tests."""
-
-    def __init__(self, name: str, display_name: str, present: bool):
-        self.name = name
-        self.display_name = display_name
-        self._present = present
-
-    def is_present(self) -> bool:
-        return self._present
+_KIRO_TRIGGERS = ["UserPromptSubmit", "PreToolUse", "PostToolUse"]
 
 
+@pytest.fixture
+def home() -> Path:
+    home = Path(os.environ["GG_USER_HOME_DIR"])
+    home.mkdir(parents=True, exist_ok=True)
+    return home
+
+
+@pytest.fixture
+def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    project = tmp_path / "project"
+    project.mkdir()
+    monkeypatch.chdir(project)
+    return project
+
+
+@patch("ggshield.verticals.ai.installation.build_hook_command", return_value=COMMAND)
 class TestAiHookPosture:
-    AGENTS_PATH = "ggshield.verticals.ai.installation.AGENTS"
-    HOOKS_PATH = "ggshield.verticals.ai.installation.are_hooks_installed_globally"
+    @staticmethod
+    def _status(name: str) -> AgentHookStatus:
+        return next(status for status in ai_hook_posture() if status.name == name)
 
-    def test_reports_only_present_agents(self):
-        fakes = {
-            "a": _FakeAgent("a", "Agent A", present=True),
-            "b": _FakeAgent("b", "Agent B", present=False),
+    @pytest.mark.parametrize(
+        "agent, events",
+        [
+            ("claude-code", ["PreToolUse", "PostToolUse", "UserPromptSubmit"]),
+            ("codex", ["PreToolUse", "PostToolUse", "UserPromptSubmit"]),
+            ("copilot", ["PreToolUse", "PostToolUse", "UserPromptSubmit"]),
+            ("cursor", ["beforeSubmitPrompt", "preToolUse", "postToolUse"]),
+            ("junie", ["UserPromptSubmit", "PreToolUse"]),
+            ("kiro", _KIRO_TRIGGERS),
+            ("vibe", ["pre_tool", "post_tool"]),
+            ("vscode", ["PreToolUse", "PostToolUse", "UserPromptSubmit"]),
+        ],
+    )
+    def test_names_each_expected_event(self, _cmd: Any, home: Path, agent, events):
+        status = hook_file_status(agent, "global")
+        assert (status.state, status.missing) == ("not configured", events)
+
+        install_hooks(agent, mode="global")
+        assert hook_file_status(agent, "global").state == "configured"
+
+    def test_only_present_agents_are_reported(self, _cmd: Any, home: Path, project):
+        assert ai_hook_posture() == []
+        install_hooks("cursor", mode="global")
+        assert [status.name for status in ai_hook_posture()] == ["cursor"]
+
+    def test_missing_event_is_partial(self, _cmd: Any, home: Path, project: Path):
+        install_hooks("cursor", mode="global")
+        settings = home / ".cursor" / "hooks.json"
+        config = json.loads(settings.read_text())
+        del config["hooks"]["beforeSubmitPrompt"]
+        settings.write_text(json.dumps(config))
+
+        status = self._status("cursor")
+
+        assert (status.user.state, status.user.missing) == (
+            "partial",
+            ["beforeSubmitPrompt"],
+        )
+        assert not status.ok
+
+    def test_foreign_commands_in_kiro_slots_are_not_configured(
+        self, _cmd: Any, home: Path, project: Path, capsys: pytest.CaptureFixture
+    ):
+        """GIVEN Kiro's three hook slots, each holding another tool's command
+        WHEN the status is read, then setup runs
+        THEN it is not configured, and setup leaves those commands in place."""
+        settings = home / ".kiro" / "hooks" / "ggshield.json"
+        settings.parent.mkdir(parents=True)
+        foreign = {
+            "version": "v1",
+            "hooks": [
+                {"trigger": trigger, "action": {"type": "command", "command": "lint"}}
+                for trigger in _KIRO_TRIGGERS
+            ],
         }
-        with patch.dict(self.AGENTS_PATH, fakes, clear=True), patch(
-            self.HOOKS_PATH, return_value=(True, "cmd")
-        ):
-            statuses = ai_hook_posture()
-        assert statuses == [AgentHookStatus(display_name="Agent A", installed=True)]
+        settings.write_text(json.dumps(foreign))
 
-    def test_reports_installed_flag(self):
-        fakes = {"a": _FakeAgent("a", "Agent A", present=True)}
-        with patch.dict(self.AGENTS_PATH, fakes, clear=True), patch(
-            self.HOOKS_PATH, return_value=(False, None)
-        ):
-            statuses = ai_hook_posture()
-        assert statuses == [AgentHookStatus(display_name="Agent A", installed=False)]
+        status = self._status("kiro")
+        assert (status.user.state, status.user.foreign) == (
+            "not configured",
+            _KIRO_TRIGGERS,
+        )
 
-    def test_empty_when_no_agents_present(self):
-        fakes = {"a": _FakeAgent("a", "Agent A", present=False)}
-        with patch.dict(self.AGENTS_PATH, fakes, clear=True), patch(self.HOOKS_PATH):
-            assert ai_hook_posture() == []
+        assert install_hooks("kiro", mode="global") == 0
+        hooks = json.loads(settings.read_text())["hooks"]
+        assert [hook["action"]["command"] for hook in hooks] == ["lint"] * 3
+        assert "Another command holds the Kiro hook slot" in capsys.readouterr().err
+
+    def test_force_replaces_a_foreign_command(
+        self, _cmd: Any, home: Path, project: Path, capsys: pytest.CaptureFixture
+    ):
+        settings = home / ".kiro" / "hooks" / "ggshield.json"
+        settings.parent.mkdir(parents=True)
+        settings.write_text(
+            json.dumps(
+                {"hooks": [{"trigger": "PreToolUse", "action": {"command": "lint"}}]}
+            )
+        )
+
+        assert install_hooks("kiro", mode="global", force=True) == 0
+        assert "Another command" not in capsys.readouterr().err
+        assert self._status("kiro").user.state == "configured"
+
+    def test_foreign_and_missing_events_are_both_named(
+        self, _cmd: Any, home: Path, project: Path
+    ):
+        settings = home / ".kiro" / "hooks" / "ggshield.json"
+        settings.parent.mkdir(parents=True)
+        settings.write_text(
+            json.dumps(
+                {"hooks": [{"trigger": "PreToolUse", "action": {"command": "lint"}}]}
+            )
+        )
+
+        (line,) = format_hook_status(self._status("kiro"))
+
+        assert "UserPromptSubmit, PostToolUse missing" in click.unstyle(line)
+        assert "another command holds the hook slot (PreToolUse)" in line
+
+    @pytest.mark.parametrize(
+        "content",
+        [
+            '{"hooks": []}',
+            "[]",
+            '{"hooks": {"PreToolUse": [{"matcher": ".*", "hooks": [{"command": 5}]}]}}',
+        ],
+    )
+    def test_unexpected_shape_in_the_project_is_unreadable(
+        self, _cmd: Any, home: Path, project: Path, content: str
+    ):
+        """A cloned repository's settings must not crash doctor."""
+        install_hooks("claude-code", mode="global")
+        (project / ".claude").mkdir()
+        (project / ".claude" / "settings.json").write_text(content)
+
+        status = self._status("claude-code")
+
+        assert status.project is not None
+        assert status.project.state == "unreadable"
+
+    def test_unparsable_settings_are_unreadable(
+        self, _cmd: Any, home: Path, project: Path
+    ):
+        settings = home / ".cursor" / "hooks.json"
+        settings.parent.mkdir(parents=True)
+        settings.write_text("{")
+
+        status = self._status("cursor")
+
+        assert status.user.state == "unreadable"
+        assert str(settings) in status.user.error
+
+    def test_project_only_install_is_reported(
+        self, _cmd: Any, home: Path, project: Path
+    ):
+        (home / ".claude").mkdir()
+        install_hooks("claude-code", mode="local")
+
+        status = self._status("claude-code")
+
+        assert status.user.state == "not configured"
+        assert status.project is not None
+        assert status.project.state == "configured"
+
+    def test_project_settings_without_our_hook_are_not_reported(
+        self, _cmd: Any, home: Path, project: Path
+    ):
+        install_hooks("claude-code", mode="global")
+        (project / ".claude").mkdir()
+        (project / ".claude" / "settings.json").write_text('{"model": "opus"}')
+
+        assert self._status("claude-code").project is None
+
+    def test_project_disabling_hooks_is_reported(
+        self, _cmd: Any, home: Path, project: Path
+    ):
+        install_hooks("claude-code", mode="global")
+        (project / ".claude").mkdir()
+        (project / ".claude" / "settings.json").write_text('{"disableAllHooks": true}')
+
+        status = self._status("claude-code")
+
+        assert status.user.state == "configured"
+        assert status.disabled_reason == (
+            f"{Path('.claude') / 'settings.json'} sets disableAllHooks"
+        )
+        assert not status.ok
+
+    def test_local_settings_take_precedence_over_the_project(
+        self, _cmd: Any, home: Path, project: Path
+    ):
+        install_hooks("claude-code", mode="global")
+        (project / ".claude").mkdir()
+        (project / ".claude" / "settings.json").write_text('{"disableAllHooks": true}')
+        (project / ".claude" / "settings.local.json").write_text(
+            '{"disableAllHooks": false}'
+        )
+
+        assert self._status("claude-code").ok
+
+    def test_project_check_can_be_skipped(self, _cmd: Any, home: Path, project: Path):
+        (home / ".claude").mkdir()
+        install_hooks("claude-code", mode="local")
+        (project / ".claude" / "settings.json").write_text('{"disableAllHooks": true}')
+
+        (status,) = ai_hook_posture(project=False)
+
+        assert (status.project, status.disabled_reason) == (None, None)
+
+    def test_user_disabling_hooks_is_reported_without_a_project(
+        self, _cmd: Any, home: Path, project: Path
+    ):
+        install_hooks("claude-code", mode="global")
+        settings = home / ".claude" / "settings.json"
+        config = json.loads(settings.read_text())
+        settings.write_text(json.dumps({**config, "disableAllHooks": True}))
+
+        (without_project,) = ai_hook_posture(project=False)
+        for status in (self._status("claude-code"), without_project):
+            assert status.disabled_reason == f"{settings} sets disableAllHooks"
+            assert not status.ok
