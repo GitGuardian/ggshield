@@ -22,11 +22,13 @@ from ggshield.verticals.ai.hooks import (
     AIHookScanner,
     UnrecognizedAgentError,
     build_agent_headers,
+    cannot_scan_reason,
     emit_cannot_scan_response,
     is_setup_warm_up,
     resolve_ai_hook_failure_policy,
 )
 from ggshield.verticals.ai.probe import is_probing, report_step
+from ggshield.verticals.ai.status import record_run
 from ggshield.verticals.secret import SecretScanner
 
 
@@ -36,6 +38,16 @@ MAX_READ_SIZE = 1024 * 1024 * 10  # We restrict stdin read to 10MB
 def _fail(ctx_obj: ContextObj) -> bool:
     policy = ctx_obj.config.user_config.secret.ai_hook_failure_policy
     return resolve_ai_hook_failure_policy(policy) == "block"
+
+
+def _record_run(stdin_content: str, outcome: str, error: str = "") -> None:
+    """Record a run the agent made: doctor's probe and setup's warm-up are not."""
+    if is_probing() or is_setup_warm_up(stdin_content):
+        return
+    try:
+        record_run(stdin_content, outcome, error)
+    except Exception:  # noqa: BLE001 - the status must never change the hook's answer
+        pass
 
 
 def _keychain_dialogs() -> ContextManager[None]:
@@ -101,9 +113,9 @@ def ai_hook_cmd(
             # `all_secrets`. Other commands keep it.
             secret_config=replace(config.user_config.secret, source_uuid=None),
         )
-        exit_code = AIHookScanner(scanner, ctx_obj.exclusion_regexes).scan(
-            stdin_content
-        )
+        hook_scanner = AIHookScanner(scanner, ctx_obj.exclusion_regexes)
+        exit_code = hook_scanner.scan(stdin_content)
+        _record_run(stdin_content, hook_scanner.outcome)
         report_step("scanned")
         return exit_code
     except UnrecognizedAgentError as e:
@@ -111,9 +123,11 @@ def ai_hook_cmd(
         return emit_cannot_scan_response(stdin_content, e, _fail(ctx_obj))
     except ValueError as e:
         report_step("failed", error=str(e.args[0]))
+        _record_run(stdin_content, "failed", str(e.args[0]))
         ui.display_error(str(e.args[0]))
         return 1
     except Exception as e:
         report_step("failed", error=str(e))
+        _record_run(stdin_content, "failed", cannot_scan_reason(e))
         # Auth, network or any unexpected failure: the event was not scanned.
         return emit_cannot_scan_response(stdin_content, e, _fail(ctx_obj))

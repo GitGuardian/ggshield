@@ -3766,3 +3766,56 @@ class TestCannotScanWarning:
         warning = _cannot_scan_warning(self._token_read_error(KeystoreFailure.DISABLED))
 
         assert warning.startswith("ggshield could not authenticate to GitGuardian")
+
+
+class TestScanOutcome:
+    """How a run ended, which the hook status records."""
+
+    @staticmethod
+    def _prompt(prompt: str) -> str:
+        return json.dumps(
+            {
+                "hook_event_name": "beforeSubmitPrompt",
+                "prompt": prompt,
+                "cursor_version": "1.2.3",
+            }
+        )
+
+    def test_a_scan_then_its_duplicate(self):
+        """
+        GIVEN a prompt, then the same event from a second hook
+        WHEN each is scanned
+        THEN the first one scanned and the second one replayed
+        """
+        first, second = AIHookScanner(_mock_scanner([])), AIHookScanner(
+            _mock_scanner([])
+        )
+        first.scan(self._prompt("hello"))
+        second.scan(self._prompt("hello"))
+        assert (first.outcome, second.outcome) == ("scanned", "replayed")
+
+    def test_an_answer_from_the_verdict_cache_is_a_scan(self):
+        """
+        GIVEN a document scanned clean
+        WHEN another event holds it
+        THEN that event counts as scanned, though the API is not called
+        """
+        payload = TestVerdictCacheShortCircuit._payload()
+        AIHookScanner(_mock_scanner([]))._scan_content(payload)
+        mock_scanner = _mock_scanner([])
+        hook_scanner = AIHookScanner(mock_scanner)
+        hook_scanner._scan_content(payload)
+        mock_scanner.scan.assert_not_called()
+        assert hook_scanner.outcome == "scanned"
+
+    def test_an_event_with_nothing_to_scan_is_skipped(self):
+        """
+        GIVEN an empty prompt
+        WHEN it is scanned
+        THEN nothing is sent and the run is skipped
+        """
+        mock_scanner = _mock_scanner([])
+        hook_scanner = AIHookScanner(mock_scanner)
+        hook_scanner.scan(self._prompt(""))
+        mock_scanner.scan.assert_not_called()
+        assert hook_scanner.outcome == "skipped"
