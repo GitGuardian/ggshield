@@ -45,7 +45,7 @@ pub fn headers(raw: &Value, tool: Option<Tool>) -> Vec<Header> {
         ),
         ("GGShield-Tool-Name", tool_name),
         ("GGShield-Tool-Class", tool_class(tool, tool_name)),
-        ("GGShield-MCP-Server", mcp_server(tool_name)),
+        ("GGShield-MCP-Server", &mcp_server(tool_name)),
         // Cursor names its session a conversation.
         (
             "GGShield-Session-Id",
@@ -81,14 +81,15 @@ fn first_str<'a>(raw: &'a Value, keys: &[&str]) -> &'a str {
 }
 
 /// The MCP server a tool name spells out, or "" when only discovery could tell.
-fn mcp_server(tool_name: &str) -> &str {
-    if let Some(rest) = tool_name.strip_prefix("mcp__") {
-        // `mcp__{server}__{tool}`, the server itself possibly holding "__".
-        return rest.rsplit_once("__").map_or("", |(server, _)| server);
+fn mcp_server(tool_name: &str) -> String {
+    if tool_name.starts_with("mcp__") {
+        // `mcp__{server}__{tool}`, split as `parse_mcp_activity()` splits it.
+        let parts: Vec<&str> = tool_name.split("__").collect();
+        return parts[1..parts.len() - 1].join("__");
     }
     match tool_name.strip_prefix('@') {
-        Some(rest) => rest.split_once('/').map_or("", |(server, _)| server),
-        None => "",
+        Some(rest) => rest.split_once('/').map_or("", |(server, _)| server).into(),
+        None => String::new(),
     }
 }
 
@@ -166,6 +167,8 @@ mod tests {
             "claude_ai_Linear"
         );
         assert_eq!(mcp_server("@github/create_issue"), "github");
+        // An odd run of underscores splits as Python splits it.
+        assert_eq!(mcp_server("mcp__foo___tool"), "foo");
         for ambiguous in [
             "mcp__tool",
             "mcp_github_create",

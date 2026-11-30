@@ -46,6 +46,7 @@ from ggshield.verticals.ai.hooks import (
     UnrecognizedAgentError,
     _cannot_scan_warning,
     _false_positive_block,
+    _mcp_server,
     _send_desktop_notification,
     build_agent_headers,
     find_filepaths,
@@ -1082,6 +1083,19 @@ class TestBuildAgentHeaders:
         assert headers["MCP-Server"] == "github"
         assert headers["Model"] == "gpt-5.4"
         assert "not in a header" not in headers.values()
+
+    @pytest.mark.parametrize(
+        ("tool_name", "server"),
+        [
+            ("mcp__git__hub__create", "git__hub"),
+            ("mcp__foo___tool", "foo"),
+            ("@github/create_issue", "github"),
+            ("mcp__tool", ""),
+            ("github-create", ""),
+        ],
+    )
+    def test_the_mcp_server_is_split_like_the_native_hook(self, tool_name, server):
+        assert _mcp_server(tool_name) == server
 
     def test_cursor_sends_its_conversation_as_the_session(self):
         data = {

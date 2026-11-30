@@ -1807,6 +1807,18 @@ def compare_hook_context(tmp):
                 "ggshield-session-id": agent_bases()["claude"]["session_id"],
             },
         ),
+        # Both sides must split an odd run of underscores the same way.
+        "claude_mcp_odd_underscores": (
+            {**mcp_call, "tool_name": "mcp__foo___tool"},
+            {
+                "ggshield-hook-origin": "agent",
+                "ggshield-hook-event": "PostToolUse",
+                "ggshield-tool-name": "mcp__foo___tool",
+                "ggshield-tool-class": "mcp",
+                "ggshield-mcp-server": "foo",
+                "ggshield-session-id": agent_bases()["claude"]["session_id"],
+            },
+        ),
         "codex_bash": (
             payloads["codex"]["pre_bash"],
             {

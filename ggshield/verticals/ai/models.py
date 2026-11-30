@@ -138,10 +138,10 @@ class HookResult:
         )
 
 
-#: NAME_MAX and PATH_MAX. Nothing over them can name an existing file.
 # The `session_id` of the event `machine setup` sends to warm up the credential store.
 SETUP_WARM_UP_SESSION_ID = "ggshield-machine-setup"
 
+#: NAME_MAX and PATH_MAX. Nothing over them can name an existing file.
 _NAME_MAX = 255
 _PATH_MAX = 4096
 
