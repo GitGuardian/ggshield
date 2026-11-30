@@ -1031,16 +1031,21 @@ class TestAIHookScannerScan:
 
 
 class TestBuildAgentHeaders:
-    """``build_agent_headers`` names the calling AI agent via GGShield-Agent-Name.
+    """``build_agent_headers`` names the calling AI agent and, when an agent ran
+    the hook, marks the scan and sends the event context.
 
     Machine identity (Machine-Id / Machine-Username) is sent on every scan by
-    ``ScanContext.get_http_headers`` — only the agent name is hook-specific.
+    ``ScanContext.get_http_headers``.
     """
 
     AGENT_HEADER = "GGShield-Agent-Name"
 
-    def test_returns_only_the_agent_name(self):
-        """Just the unprefixed Agent-Name; machine identity is not the hook's job."""
+    def test_an_agent_event_sends_the_marker_and_its_context(self):
+        """
+        GIVEN a Claude Code tool event, which carries no model
+        WHEN its headers are built
+        THEN the marker, event, tool and session are sent, and no model
+        """
         data = {
             "hook_event_name": "PreToolUse",
             "tool_name": "Write",
@@ -1049,7 +1054,69 @@ class TestBuildAgentHeaders:
             "transcript_path": "/home/user/.claude/projects/foo/session.jsonl",
             "session_id": "427ae0c5-0862-4e14-aa2c-12fad909c323",
         }
-        assert build_agent_headers(json.dumps(data)) == {"Agent-Name": "claude-code"}
+        assert build_agent_headers(json.dumps(data)) == {
+            "Agent-Name": "claude-code",
+            "Hook-Origin": "agent",
+            "Hook-Event": "PreToolUse",
+            "Tool-Name": "Write",
+            "Session-Id": "427ae0c5-0862-4e14-aa2c-12fad909c323",
+        }
+
+    def test_an_mcp_call_names_its_server_and_model(self):
+        """
+        GIVEN a Codex call to an MCP tool, which carries a model
+        WHEN its headers are built
+        THEN the server is split out of the tool name and the model is sent
+        """
+        data = {
+            "session_id": "s1",
+            "turn_id": "t1",
+            "hook_event_name": "PostToolUse",
+            "tool_name": "mcp__github__create_issue",
+            "tool_input": {"token": "not in a header"},
+            "model": "gpt-5.4",
+        }
+        headers = build_agent_headers(json.dumps(data))
+        assert headers["MCP-Server"] == "github"
+        assert headers["Model"] == "gpt-5.4"
+        assert "not in a header" not in headers.values()
+
+    def test_cursor_sends_its_conversation_as_the_session(self):
+        data = {
+            "conversation_id": "c1",
+            "cursor_version": "2.5.25",
+            "hook_event_name": "beforeSubmitPrompt",
+            "model": "default",
+            "prompt": "hello",
+        }
+        headers = build_agent_headers(json.dumps(data))
+        assert headers["Session-Id"] == "c1"
+        assert headers["Model"] == "default"
+        assert "Tool-Name" not in headers
+
+    def test_values_not_sendable_as_is_are_left_out(self):
+        data = {
+            "transcript_path": "/home/user/.claude/projects/foo/session.jsonl",
+            "hook_event_name": "PreToolUse",
+            "tool_name": "Bash\n",
+            "session_id": " s1",
+            "model": "模型",
+        }
+        assert set(build_agent_headers(json.dumps(data))) == {
+            "Agent-Name",
+            "Hook-Origin",
+            "Hook-Event",
+        }
+
+    def test_the_setup_warm_up_sends_no_marker(self):
+        """
+        GIVEN the event `machine setup` sends, as an older setup still pipes it
+        WHEN its headers are built
+        THEN only the agent name is sent: no marker, no context
+        """
+        from ggshield.verticals.ai.installation import _WARM_UP_EVENT
+
+        assert build_agent_headers(_WARM_UP_EVENT) == {"Agent-Name": "claude-code"}
 
     def test_agent_name_flows_through_scan_context(self):
         """Fed into ScanContext, the agent name becomes a prefixed header beside mode."""

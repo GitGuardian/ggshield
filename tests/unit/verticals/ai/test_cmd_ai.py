@@ -207,6 +207,27 @@ class TestAiHookCmd:
         assert "NOT scanned" in response["systemMessage"]
         assert "ggshield auth login" in response["systemMessage"]
 
+    @patch("ggshield.cmd.secret.scan.ai_hook.AIHookScanner")
+    @patch("ggshield.cmd.secret.scan.ai_hook.create_client_from_config")
+    def test_the_setup_warm_up_reads_the_token_and_scans_nothing(
+        self, mock_client: MagicMock, mock_hook_scanner: MagicMock
+    ):
+        """
+        GIVEN the event `machine setup` sends to warm up the credential store
+        WHEN the hook runs
+        THEN it reads the token, scans nothing and answers nothing
+        """
+        from ggshield.verticals.ai.installation import _WARM_UP_EVENT
+
+        result = CliRunner().invoke(
+            cli, ["secret", "scan", "ai-hook"], input=_WARM_UP_EVENT
+        )
+
+        assert result.exit_code == 0
+        assert result.stdout == ""
+        mock_client.assert_called_once()
+        mock_hook_scanner.assert_not_called()
+
     @pytest.mark.parametrize(("allowed", "guarded"), [("1", False), (None, True)])
     def test_keychain_dialogs_follow_the_warm_up_variable(
         self, monkeypatch, allowed, guarded
