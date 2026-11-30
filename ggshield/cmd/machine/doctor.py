@@ -20,7 +20,9 @@ from ggshield.core.errors import GIT_INSTALL_HINT
 from ggshield.core.plugin.hooks import load_plugin_registry
 from ggshield.utils.git_shell import git_unavailable_reason
 from ggshield.utils.os import is_root, run_as_user
+from ggshield.verticals.ai.agents import AGENTS
 from ggshield.verticals.ai.installation import ai_hook_posture
+from ggshield.verticals.ai.probe import run_probe
 from ggshield.verticals.honeytoken.targets import resolve_targets
 
 
@@ -74,9 +76,17 @@ class Check:
     "the exit code.",
 )
 @click.command(name="doctor")
+@click.option(
+    "--probe",
+    "probe_agent",
+    type=click.Choice(sorted(AGENTS)),
+    help="Instead of the checks, run this agent's installed ggshield hook once on a"
+    " test event and report each step: started, token read, API reached, scanned."
+    " The agent is not needed.",
+)
 @add_common_options()
 @click.pass_context
-def doctor_cmd(ctx: click.Context, **kwargs: Any) -> int:
+def doctor_cmd(ctx: click.Context, probe_agent: Optional[str], **kwargs: Any) -> int:
     """
     Check that this machine's ggshield protections are correctly set up.
 
@@ -89,13 +99,16 @@ def doctor_cmd(ctx: click.Context, **kwargs: Any) -> int:
     the `machine_scan` plugin is installed — that the token has the endpoint scope
     (also Business/Enterprise-only) and the native scanner loads.
 
-    This is read-only: it never installs, scans, or changes anything. Each failed
+    The checks are read-only: they never install, scan, or change anything
+    (`--probe` sends one test scan). Each failed
     check prints how to fix it (hooks via `ggshield machine setup` — except a
     shadowing `core.hooksPath`, which git precedence means must be integrated into
     that hook manager or unset; scopes via a token that carries them; the plugin via
     `ggshield plugin install`). Exits non-zero if any check fails, so it can gate an
     MDM rollout.
     """
+    if probe_agent:
+        return run_probe(probe_agent)
     config = ContextObj.get(ctx).config
 
     scopes, auth_check = _check_auth_and_scopes(config)
