@@ -1,7 +1,9 @@
+import json
 import os
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+import click
 import pytest
 from click.testing import CliRunner
 from pygitguardian.models import APITokensResponse, HealthCheckResponse
@@ -18,7 +20,7 @@ from ggshield.cmd.machine.doctor import (
     _is_plugin_installed,
 )
 from ggshield.core.errors import GIT_INSTALL_HINT
-from ggshield.verticals.ai.installation import AgentHookStatus, install_hooks
+from ggshield.verticals.ai.installation import install_hooks
 from ggshield.verticals.honeytoken.targets import Target
 from tests.unit.cmd.machine.test_setup import _current_hook, _legacy_hook, fake_root
 from tests.unit.conftest import assert_invoke_ok
@@ -163,29 +165,101 @@ class TestCheckAuthAndScopes:
         assert scopes is None
 
 
+def _lines(check: Check) -> list:
+    return [click.unstyle(line) for line in check.lines]
+
+
+@pytest.fixture(autouse=True)
+def hook_command(monkeypatch) -> None:
+    # The real one derives from argv[0], which names pytest, not ggshield.
+    monkeypatch.setattr(
+        "ggshield.verticals.ai.installation.build_hook_command",
+        lambda: "ggshield secret scan ai-hook",
+    )
+
+
+@pytest.fixture
+def home(monkeypatch, tmp_path) -> Path:
+    monkeypatch.setattr(f"{BASE}.is_root", lambda: False)
+    monkeypatch.delenv("VIBE_HOME", raising=False)
+    home = Path(os.environ["GG_USER_HOME_DIR"])
+    home.mkdir(parents=True, exist_ok=True)
+    (project := tmp_path / "project").mkdir()
+    monkeypatch.chdir(project)
+    return home
+
+
 class TestCheckAiHooks:
-    def test_all_installed(self):
-        with patch(
-            f"{BASE}.ai_hook_posture",
-            return_value=[AgentHookStatus("Claude Code", True)],
-        ):
-            assert _check_ai_hooks().ok is True
+    def test_none_detected_is_ok(self, home):
+        check = _check_ai_hooks()
+        assert (check.ok, check.detail) == (True, "no AI coding assistants detected")
 
-    def test_some_missing(self):
-        with patch(
-            f"{BASE}.ai_hook_posture",
-            return_value=[
-                AgentHookStatus("Claude Code", True),
-                AgentHookStatus("Cursor", False),
-            ],
-        ):
-            check = _check_ai_hooks()
+    def test_all_configured_is_ok(self, home):
+        install_hooks("claude-code", mode="global")
+
+        check = _check_ai_hooks()
+
+        assert check.ok is True
+        assert "--verify <agent>` proves it runs" in check.detail
+        assert _lines(check) == ["✓ Claude Code  configured"]
+
+    def test_each_agent_gets_its_own_line(self, home):
+        install_hooks("claude-code", mode="global")
+        install_hooks("cursor", mode="global")
+        cursor = home / ".cursor" / "hooks.json"
+        config = json.loads(cursor.read_text())
+        del config["hooks"]["beforeSubmitPrompt"]
+        cursor.write_text(json.dumps(config))
+        kiro = home / ".kiro" / "hooks" / "ggshield.json"
+        kiro.parent.mkdir(parents=True)
+        kiro.write_text(
+            json.dumps(
+                {
+                    "hooks": [
+                        {"trigger": t, "action": {"command": "lint"}}
+                        for t in ("UserPromptSubmit", "PreToolUse", "PostToolUse")
+                    ]
+                }
+            )
+        )
+
+        check = _check_ai_hooks()
+
         assert check.ok is False
-        assert "Cursor" in check.detail
+        assert _lines(check) == [
+            "✓ Claude Code  configured",
+            "! Cursor  partial: beforeSubmitPrompt missing. "
+            "Run: ggshield machine setup",
+            "✗ Kiro  not configured: another command holds the hook slot "
+            f"(UserPromptSubmit, PreToolUse, PostToolUse) in {kiro}, remove it. "
+            "Run: ggshield machine setup",
+        ]
 
-    def test_none_detected_is_ok(self):
-        with patch(f"{BASE}.ai_hook_posture", return_value=[]):
-            assert _check_ai_hooks().ok is True
+    def test_project_that_disables_hooks_fails(self, home):
+        install_hooks("claude-code", mode="global")
+        Path(".claude").mkdir()
+        Path(".claude", "settings.json").write_text('{"disableAllHooks": true}')
+
+        check = _check_ai_hooks()
+
+        assert check.ok is False
+        assert _lines(check) == [
+            "✓ Claude Code  configured",
+            "!   hooks do not run here: "
+            f"{Path('.claude', 'settings.json')} sets disableAllHooks",
+        ]
+
+    def test_project_only_install_is_reported(self, home):
+        (home / ".claude").mkdir()
+        install_hooks("claude-code", mode="local")
+
+        check = _check_ai_hooks()
+
+        assert check.ok is False
+        assert _lines(check) == [
+            "✗ Claude Code  not configured. Run: ggshield machine setup",
+            f"✓   this project ({Path('.claude', 'settings.json')}): configured",
+        ]
 
 
 @pytest.mark.skipif(not hasattr(os, "fork"), reason="the root fan-out forks")
@@ -209,9 +283,12 @@ class TestCheckAiHooksAsRoot:
         check = _check_ai_hooks()
 
         assert check.ok is False
-        assert check.detail == (
-            "installed for: alice (Claude Code). not installed for: bob (Codex)"
-        )
+        assert _lines(check) == [
+            "alice:",
+            "  ✓ Claude Code  configured",
+            "bob:",
+            "  ✗ Codex  not configured",
+        ]
         assert "as root" in check.fix
 
     def test_ok_when_every_user_is_covered(self, tmp_path, monkeypatch):
@@ -223,7 +300,7 @@ class TestCheckAiHooksAsRoot:
         check = _check_ai_hooks()
 
         assert check.ok is True
-        assert check.detail == "installed for: alice (Claude Code)"
+        assert _lines(check) == ["alice:", "  ✓ Claude Code  configured"]
 
     def test_a_user_that_cannot_be_read_fails_the_check(self, tmp_path, monkeypatch):
         me = os.getuid()
@@ -237,8 +314,8 @@ class TestCheckAiHooksAsRoot:
         check = _check_ai_hooks()
 
         assert check.ok is False
-        assert check.detail.startswith("installed for: alice (Claude Code). ")
-        assert "could not check: carol (" in check.detail
+        assert _lines(check)[:2] == ["alice:", "  ✓ Claude Code  configured"]
+        assert _lines(check)[2].startswith("carol: could not check (")
 
 
 def _raise(error: Exception):

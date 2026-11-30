@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from importlib import import_module
 from typing import Any, List, Optional, Tuple
 
@@ -20,7 +20,7 @@ from ggshield.core.errors import GIT_INSTALL_HINT
 from ggshield.core.plugin.hooks import load_plugin_registry
 from ggshield.utils.git_shell import git_unavailable_reason
 from ggshield.utils.os import is_root, run_as_user
-from ggshield.verticals.ai.installation import ai_hook_posture
+from ggshield.verticals.ai.installation import ai_hook_posture, format_hook_status
 from ggshield.verticals.honeytoken.targets import resolve_targets
 
 
@@ -48,12 +48,15 @@ class Check:
     ``ok`` is None for a check that could not run on this machine, such as the git
     hooks when git is not installed (see `skip`). It is reported with its ``fix`` but
     never counts as a failure.
+
+    ``lines`` are printed under the check, one per item it covers.
     """
 
     name: str
     ok: Optional[bool]
     detail: str = ""
     fix: str = ""
+    lines: List[str] = field(default_factory=list)
 
     @classmethod
     def skip(cls, name: str, reason: str, fix: str) -> "Check":
@@ -80,8 +83,9 @@ def doctor_cmd(ctx: click.Context, **kwargs: Any) -> int:
     """
     Check that this machine's ggshield protections are correctly set up.
 
-    Verifies the AI hooks (as root, in each user's home) and git hooks are
-    installed, that no higher-precedence
+    Verifies the AI hooks are configured for every expected event of each
+    detected assistant (in the user's settings and the current project; as root,
+    in each user's home), that the git hooks are installed, that no higher-precedence
     `core.hooksPath` override (e.g. Husky or lefthook) shadows ggshield's git hook
     in the current context, that the GitGuardian token is reachable and carries the
     scopes the configured protections need (including `honeytokens:write` and
@@ -135,74 +139,70 @@ def _check_auth_and_scopes(config: Any) -> "tuple[Optional[List[str]], Check]":
     return scopes, Check("Authentication", True, "token reaches GitGuardian")
 
 
+# A file check proves the agent's settings hold the hook, not that the agent runs it.
+_AI_HOOKS_DETAIL = (
+    "configured = in the agent's settings; "
+    "`ggshield machine doctor --verify <agent>` proves it runs"
+)
+
+
 def _check_ai_hooks() -> Check:
     if is_root():
         return _check_ai_hooks_for_each_user()
     statuses = ai_hook_posture()
     if not statuses:
         return Check("AI hooks", True, "no AI coding assistants detected")
-    missing = [status.display_name for status in statuses if not status.installed]
-    if missing:
-        return Check(
-            "AI hooks",
-            False,
-            f"not installed for: {', '.join(missing)}",
-            fix="run `ggshield machine setup`",
-        )
-    installed = ", ".join(status.display_name for status in statuses)
-    return Check("AI hooks", True, f"installed for: {installed}")
+    return Check(
+        "AI hooks",
+        all(status.ok for status in statuses),
+        _AI_HOOKS_DETAIL,
+        lines=[line for status in statuses for line in format_hook_status(status)],
+    )
 
 
 def _check_ai_hooks_for_each_user() -> Check:
     """As root, check every user's home, where `machine setup` puts the AI hook.
 
     Each user's files are read as that user, so a symlink they planted cannot make
-    root read something they could not.
+    root read something they could not. Root's current directory is no project of
+    theirs, so only their user settings are checked.
     """
 
-    def posture() -> List[Tuple[str, bool]]:
-        return [(status.display_name, status.installed) for status in ai_hook_posture()]
+    def posture() -> List[Tuple[bool, List[str]]]:
+        return [
+            (status.ok, format_hook_status(status, fix=""))
+            for status in ai_hook_posture(project=False)
+        ]
 
     try:
         targets = resolve_targets(None, None)
     except Exception as exc:  # e.g. an unreadable passwd database
         return Check("AI hooks", False, f"could not list the users: {exc}")
 
-    installed: List[str] = []
-    missing: List[str] = []
-    unchecked: List[str] = []
+    ok = True
+    lines: List[str] = []
     for target in targets:
         try:
             statuses = run_as_user(target.uid, target.home, posture)
         except Exception as exc:  # one user must not hide the others
-            unchecked.append(f"{target.username} ({exc})")
+            ok = False
+            lines.append(f"{target.username}: could not check ({exc})")
             continue
-        ok = [name for name, is_installed in statuses if is_installed]
-        ko = [name for name, is_installed in statuses if not is_installed]
-        if ok:
-            installed.append(f"{target.username} ({', '.join(ok)})")
-        if ko:
-            missing.append(f"{target.username} ({', '.join(ko)})")
+        if statuses:
+            lines.append(f"{target.username}:")
+        for status_ok, status_lines in statuses:
+            ok = ok and status_ok
+            lines.extend(f"  {line}" for line in status_lines)
 
-    details = [
-        f"{label}: {'; '.join(names)}"
-        for label, names in (
-            ("installed for", installed),
-            ("not installed for", missing),
-            ("could not check", unchecked),
-        )
-        if names
-    ]
-    if not details:
+    if not lines:
         return Check("AI hooks", True, "no AI coding assistants detected")
-    if missing or unchecked:
-        return Check(
-            "AI hooks",
-            False,
-            ". ".join(details),
-            fix="run `ggshield machine setup` as root",
-        )
-    return Check("AI hooks", True, ". ".join(details))
+    return Check(
+        "AI hooks",
+        ok,
+        _AI_HOOKS_DETAIL,
+        fix="" if ok else "run `ggshield machine setup` as root",
+        lines=lines,
+    )
 
 
 def _check_git_hooks() -> Check:
@@ -370,6 +370,8 @@ def _render(checks: List[Check]) -> None:
             mark = click.style("✗", fg="red")
         detail = f" — {check.detail}" if check.detail else ""
         click.echo(f"  {mark} {check.name}{detail}")
+        for line in check.lines:
+            click.echo(f"      {line}")
         if (check.failed or check.skipped) and check.fix:
             click.echo(f"      {click.style('↳ fix:', fg='yellow')} {check.fix}")
     failed = [check for check in checks if check.failed]
