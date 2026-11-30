@@ -27,6 +27,7 @@ mod secure_file;
 mod tls;
 pub mod user_config;
 mod verdict_cache;
+mod verify;
 mod vibe;
 
 use crate::dispatch::delegate_hook;
@@ -407,6 +408,8 @@ fn scan_payloads(
     if pending.is_empty() {
         return Ok((0, Vec::new(), false));
     }
+    // The only cost of `machine doctor --verify` on a normal run: one lookup.
+    let verification = verify::pending();
     // Only once a request is certain: the machine id lookup can be slow.
     let identity = if payloads.iter().any(|p| machine::is_setup_warm_up(&p.raw)) {
         Vec::new()
@@ -439,6 +442,13 @@ fn scan_payloads(
         // count is a degraded answer that cannot be attributed to a document.
         let unambiguous = results.len() == chunk.len();
         for (item, result) in chunk.iter().zip(results) {
+            if unambiguous && let Some(check) = &verification {
+                check.record(
+                    agent,
+                    payloads[item.index].event_type,
+                    &item.document.content,
+                );
+            }
             // `filtered_out` must be 0 too: an empty `secrets` can also mean the
             // API reported breaks this project's ignore rules dropped, and caching
             // that would let one project's rule allow content elsewhere.

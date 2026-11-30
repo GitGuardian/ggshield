@@ -20,7 +20,9 @@ from ggshield.core.errors import GIT_INSTALL_HINT
 from ggshield.core.plugin.hooks import load_plugin_registry
 from ggshield.utils.git_shell import git_unavailable_reason
 from ggshield.utils.os import is_root, run_as_user
+from ggshield.verticals.ai.agents import AGENTS
 from ggshield.verticals.ai.installation import ai_hook_posture
+from ggshield.verticals.ai.verify import DEFAULT_TIMEOUT_SECONDS, run_verify
 from ggshield.verticals.honeytoken.targets import resolve_targets
 
 
@@ -74,9 +76,25 @@ class Check:
     "the exit code.",
 )
 @click.command(name="doctor")
+@click.option(
+    "--verify",
+    "verify_agent",
+    type=click.Choice(sorted(AGENTS)),
+    help="Instead of the checks, wait for this agent's ggshield hook to scan a"
+    " one-time code you send in your usual session. Exits 0 only once it has.",
+)
+@click.option(
+    "--timeout",
+    type=click.IntRange(min=1),
+    default=DEFAULT_TIMEOUT_SECONDS,
+    show_default=True,
+    help="Seconds --verify waits for the hook.",
+)
 @add_common_options()
 @click.pass_context
-def doctor_cmd(ctx: click.Context, **kwargs: Any) -> int:
+def doctor_cmd(
+    ctx: click.Context, verify_agent: Optional[str], timeout: int, **kwargs: Any
+) -> int:
     """
     Check that this machine's ggshield protections are correctly set up.
 
@@ -96,6 +114,8 @@ def doctor_cmd(ctx: click.Context, **kwargs: Any) -> int:
     `ggshield plugin install`). Exits non-zero if any check fails, so it can gate an
     MDM rollout.
     """
+    if verify_agent:
+        return run_verify(verify_agent, timeout)
     config = ContextObj.get(ctx).config
 
     scopes, auth_check = _check_auth_and_scopes(config)
