@@ -325,6 +325,10 @@ class Agent(ABC):
         """Which setting turns every hook off in ``project``, if one does."""
         return None
 
+    def hook_approval_hint(self) -> Optional[str]:
+        """A hint that the agent may still wait for the user to approve its hook."""
+        return None
+
     @property
     def settings_template(self) -> Dict[str, Any]:
         """
