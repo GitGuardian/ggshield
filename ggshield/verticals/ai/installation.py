@@ -689,7 +689,10 @@ def check_ai_hook_authentication(config: Config) -> None:
             "to check."
         )
     else:
-        click.echo("ggshield can authenticate with GitGuardian.")
+        click.echo(
+            "ggshield can authenticate with GitGuardian. Run"
+            " `ggshield machine doctor --verify <agent>` to prove an agent runs it."
+        )
     _warm_hook_credential_store(config)
 
 

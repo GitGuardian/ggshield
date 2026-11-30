@@ -74,6 +74,8 @@ STATIC_CONFIG = {
                 # Machine setup configures AI hooks for all detected agents
                 "ggshield.cmd.machine.** -> ggshield.verticals.ai.installation",
                 "ggshield.cmd.machine.** -> ggshield.verticals.ai.agents",
+                # doctor --verify waits for the receipt the AI hook writes
+                "ggshield.cmd.machine.** -> ggshield.verticals.ai.verify",
                 # The root fan-outs reuse the honeytoken user enumeration
                 "ggshield.cmd.machine.** -> ggshield.verticals.honeytoken.targets",
                 # AI hook command import logic to scan AI hook payloads
