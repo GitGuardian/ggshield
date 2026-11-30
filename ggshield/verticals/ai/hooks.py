@@ -41,6 +41,7 @@ from .models import (
     Tool,
     markdown_hard_breaks,
 )
+from .probe import is_probing
 
 
 AI_HOOK_FAILURE_POLICY_ENV_VAR = "GITGUARDIAN_AI_HOOK_FAILURE_POLICY"
@@ -419,7 +420,7 @@ def is_setup_warm_up(content: str) -> bool:
 
 def is_agent_invoked(data: Dict[str, Any]) -> bool:
     """Whether an agent ran this hook. Only these scans carry the hook context."""
-    return data.get("session_id") != SETUP_WARM_UP_SESSION_ID
+    return data.get("session_id") != SETUP_WARM_UP_SESSION_ID and not is_probing()
 
 
 def _header_value(value: str) -> Optional[str]:
@@ -893,7 +894,7 @@ class AIHookScanner:
 
     def scan(self, content: str) -> int:
         """Scan the content, print the result and return the exit code."""
-        if content.strip() and has_already_been_seen(content):
+        if content.strip() and not is_probing() and has_already_been_seen(content):
             return 0
 
         try:
@@ -1024,7 +1025,8 @@ class AIHookScanner:
                     scannable.filename,
                     content,
                 )
-                if content
+                # A probe must reach the API every time.
+                if content and not is_probing()
                 else None
             )
 

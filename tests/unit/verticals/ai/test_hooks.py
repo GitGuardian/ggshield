@@ -824,6 +824,26 @@ class TestAIHookScannerScan:
         assert scanner.scan(content) == 0
         mock_scanner.scan.assert_called_once()
 
+    def test_a_probe_scans_a_repeated_payload_again(self, monkeypatch):
+        """
+        GIVEN the hook runs under `machine doctor --probe`
+        WHEN the same clean payload comes twice
+        THEN both reach the API: neither the replay nor the verdict cache answers
+        """
+        monkeypatch.setenv("GGSHIELD_AI_HOOK_PROBE", "abc")
+        mock_scanner = _mock_scanner([])
+        scanner = AIHookScanner(mock_scanner)
+        content = json.dumps(
+            {
+                "hook_event_name": "beforeSubmitPrompt",
+                "prompt": "hello world",
+                "cursor_version": "1.2.3",
+            }
+        )
+        assert scanner.scan(content) == 0
+        assert scanner.scan(content) == 0
+        assert mock_scanner.scan.call_count == 2
+
     def test_a_failed_scan_is_not_remembered_as_seen(self):
         """
         GIVEN a payload whose scan raises, as when the API is unreachable
@@ -1155,6 +1175,21 @@ class TestBuildAgentHeaders:
         from ggshield.verticals.ai.installation import _WARM_UP_EVENT
 
         assert build_agent_headers(_WARM_UP_EVENT) == {"Agent-Name": "claude-code"}
+
+    def test_a_probe_sends_no_marker(self, monkeypatch):
+        """
+        GIVEN a Claude Code prompt run under `machine doctor --probe`
+        WHEN its headers are built
+        THEN only the agent name is sent, so the probe never counts as activity
+        """
+        monkeypatch.setenv("GGSHIELD_AI_HOOK_PROBE", "abc")
+        data = {
+            "hook_event_name": "UserPromptSubmit",
+            "session_id": "s",
+            "transcript_path": "/home/user/.claude/projects/foo/session.jsonl",
+            "prompt": "hi",
+        }
+        assert build_agent_headers(json.dumps(data)) == {"Agent-Name": "claude-code"}
 
     def test_agent_name_flows_through_scan_context(self):
         """Fed into ScanContext, the agent name becomes a prefixed header beside mode."""

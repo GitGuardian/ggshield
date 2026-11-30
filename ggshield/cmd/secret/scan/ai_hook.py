@@ -5,6 +5,7 @@ from typing import Any, ContextManager
 
 import click
 
+from ggshield import __version__
 from ggshield.cmd.secret.scan.secret_scan_common_options import (
     add_secret_scan_common_options,
 )
@@ -25,6 +26,7 @@ from ggshield.verticals.ai.hooks import (
     is_setup_warm_up,
     resolve_ai_hook_failure_policy,
 )
+from ggshield.verticals.ai.probe import is_probing, report_step
 from ggshield.verticals.secret import SecretScanner
 
 
@@ -74,11 +76,14 @@ def ai_hook_cmd(
 
     # Read input from stdin
     stdin_content = sys.stdin.read(MAX_READ_SIZE).strip()
+    report_step("started", implementation="python", version=__version__)
 
     try:
         config = ctx_obj.config
         with _keychain_dialogs():
             ctx_obj.client = create_client_from_config(config)
+        if is_probing():
+            report_step("token", source=config.get_api_key_and_source()[1].value)
         # Reading the token was the whole point: no agent ran this, nothing to scan.
         if is_setup_warm_up(stdin_content):
             return 0
@@ -96,12 +101,19 @@ def ai_hook_cmd(
             # `all_secrets`. Other commands keep it.
             secret_config=replace(config.user_config.secret, source_uuid=None),
         )
-        return AIHookScanner(scanner, ctx_obj.exclusion_regexes).scan(stdin_content)
+        exit_code = AIHookScanner(scanner, ctx_obj.exclusion_regexes).scan(
+            stdin_content
+        )
+        report_step("scanned")
+        return exit_code
     except UnrecognizedAgentError as e:
+        report_step("failed", error=str(e))
         return emit_cannot_scan_response(stdin_content, e, _fail(ctx_obj))
     except ValueError as e:
+        report_step("failed", error=str(e.args[0]))
         ui.display_error(str(e.args[0]))
         return 1
     except Exception as e:
+        report_step("failed", error=str(e))
         # Auth, network or any unexpected failure: the event was not scanned.
         return emit_cannot_scan_response(stdin_content, e, _fail(ctx_obj))
