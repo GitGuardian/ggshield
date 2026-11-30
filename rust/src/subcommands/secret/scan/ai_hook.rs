@@ -415,10 +415,10 @@ fn scan_payloads(
     }
     // Only once a request is certain: the machine id lookup can be slow. The
     // event itself is the last payload; the others are synthesised from it.
-    let event = &payloads[payloads.len() - 1].raw;
-    let extra_headers = if context::is_agent_invoked(event) {
+    let event = &payloads[payloads.len() - 1];
+    let extra_headers = if context::is_agent_invoked(&event.raw) {
         let mut headers = machine::headers(config.user.endpoint_registration_opt_out);
-        headers.extend(context::headers(event));
+        headers.extend(context::headers(&event.raw, event.tool));
         headers
     } else {
         Vec::new()

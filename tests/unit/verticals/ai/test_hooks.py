@@ -1059,6 +1059,7 @@ class TestBuildAgentHeaders:
             "Hook-Origin": "agent",
             "Hook-Event": "PreToolUse",
             "Tool-Name": "Write",
+            "Tool-Class": "write",
             "Session-Id": "427ae0c5-0862-4e14-aa2c-12fad909c323",
         }
 
@@ -1077,6 +1078,7 @@ class TestBuildAgentHeaders:
             "model": "gpt-5.4",
         }
         headers = build_agent_headers(json.dumps(data))
+        assert headers["Tool-Class"] == "mcp"
         assert headers["MCP-Server"] == "github"
         assert headers["Model"] == "gpt-5.4"
         assert "not in a header" not in headers.values()
@@ -1106,7 +1108,29 @@ class TestBuildAgentHeaders:
             "Agent-Name",
             "Hook-Origin",
             "Hook-Event",
+            "Tool-Class",
         }
+
+    @pytest.mark.parametrize(
+        ("tool_name", "tool_class"),
+        [
+            ("Bash", "shell"),
+            ("Read", "read"),
+            ("mcp__github__create_issue", "mcp"),
+            ("Edit", "write"),
+            ("apply_patch", "write"),
+            ("WebFetch", "other"),
+        ],
+    )
+    def test_the_tool_class_follows_the_parse(self, tool_name, tool_class):
+        data = {
+            "session_id": "s",
+            "transcript_path": "/home/user/.claude/projects/foo/session.jsonl",
+            "hook_event_name": "PreToolUse",
+            "tool_name": tool_name,
+            "tool_input": {"command": "ls", "file_path": "/tmp/x"},
+        }
+        assert build_agent_headers(json.dumps(data))["Tool-Class"] == tool_class
 
     def test_the_setup_warm_up_sends_no_marker(self):
         """

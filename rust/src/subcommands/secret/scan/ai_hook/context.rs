@@ -5,6 +5,18 @@
 use serde_json::Value;
 
 use crate::subcommands::secret::scan::ai_hook::machine::{Header, latin1_header};
+use crate::subcommands::secret::scan::ai_hook::payload::Tool;
+
+/// File-writing tools, as captured from each agent: Claude Code and Copilot CLI,
+/// Codex, Kiro CLI, Kiro IDE and Mistral Vibe.
+const WRITE_TOOL_NAMES: [&str; 6] = [
+    "edit",
+    "write",
+    "apply_patch",
+    "fs_write",
+    "str_replace",
+    "file_system.search_replace",
+];
 
 /// `SETUP_WARM_UP_SESSION_ID` in hooks.py: the event `machine setup` sends.
 const SETUP_WARM_UP_SESSION_ID: &str = "ggshield-machine-setup";
@@ -22,8 +34,8 @@ pub fn is_agent_invoked(raw: &Value) -> bool {
 
 /// The `GGShield-Hook-*` marker and the event context. Never tool input or file
 /// content: only names and ids the payload carries, each left out when absent
-/// or not sendable as is.
-pub fn headers(raw: &Value) -> Vec<Header> {
+/// or not sendable as is. `tool` is the event's tool as the scan parsed it.
+pub fn headers(raw: &Value, tool: Option<Tool>) -> Vec<Header> {
     let tool_name = first_str(raw, &["tool_name"]);
     [
         ("GGShield-Hook-Origin", "agent"),
@@ -32,6 +44,7 @@ pub fn headers(raw: &Value) -> Vec<Header> {
             first_str(raw, &["hook_event_name", "hookEventName"]),
         ),
         ("GGShield-Tool-Name", tool_name),
+        ("GGShield-Tool-Class", tool_class(tool, tool_name)),
         ("GGShield-MCP-Server", mcp_server(tool_name)),
         // Cursor names its session a conversation.
         (
@@ -43,6 +56,20 @@ pub fn headers(raw: &Value) -> Vec<Header> {
     .into_iter()
     .filter_map(|(name, value)| Some((name, header_value(value)?)))
     .collect()
+}
+
+/// shell, read, write, mcp or other; "" for an event without a tool.
+fn tool_class(tool: Option<Tool>, tool_name: &str) -> &'static str {
+    match tool {
+        None => "",
+        Some(Tool::Bash) => "shell",
+        Some(Tool::Read) => "read",
+        Some(Tool::Mcp) => "mcp",
+        Some(Tool::Other) if WRITE_TOOL_NAMES.contains(&tool_name.to_lowercase().as_str()) => {
+            "write"
+        }
+        Some(Tool::Other) => "other",
+    }
 }
 
 /// The first of `keys` holding a non-empty string.
@@ -78,8 +105,8 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    fn sent(raw: Value) -> Vec<(&'static str, String)> {
-        headers(&raw)
+    fn sent(raw: Value, tool: Option<Tool>) -> Vec<(&'static str, String)> {
+        headers(&raw, tool)
             .into_iter()
             .map(|(name, value)| (name, String::from_utf8_lossy(value.as_bytes()).into()))
             .collect()
@@ -95,11 +122,12 @@ mod tests {
             "session_id": "s1", "model": "gpt-5.4", "tool_input": {"token": "x"},
         });
         assert_eq!(
-            sent(raw),
+            sent(raw, Some(Tool::Mcp)),
             [
                 ("GGShield-Hook-Origin", "agent".into()),
                 ("GGShield-Hook-Event", "PostToolUse".into()),
                 ("GGShield-Tool-Name", "mcp__git__hub__create".into()),
+                ("GGShield-Tool-Class", "mcp".into()),
                 ("GGShield-MCP-Server", "git__hub".into()),
                 ("GGShield-Session-Id", "s1".into()),
                 ("GGShield-Model", "gpt-5.4".into()),
@@ -116,7 +144,7 @@ mod tests {
             "hook_event_name": "beforeSubmitPrompt", "conversation_id": "c1",
             "model": "default", "prompt": "hello",
         });
-        let names: Vec<_> = sent(raw).into_iter().map(|(name, _)| name).collect();
+        let names: Vec<_> = sent(raw, None).into_iter().map(|(name, _)| name).collect();
         assert_eq!(
             names,
             [
@@ -159,8 +187,34 @@ mod tests {
             "hook_event_name": "PreToolUse", "tool_name": "Bash\n",
             "session_id": " s1", "model": "模型",
         });
-        let names: Vec<_> = sent(raw).into_iter().map(|(name, _)| name).collect();
-        assert_eq!(names, ["GGShield-Hook-Origin", "GGShield-Hook-Event"]);
+        let names: Vec<_> = sent(raw, Some(Tool::Other))
+            .into_iter()
+            .map(|(name, _)| name)
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "GGShield-Hook-Origin",
+                "GGShield-Hook-Event",
+                "GGShield-Tool-Class"
+            ]
+        );
+    }
+
+    /// GIVEN parsed tools and tool names from each agent
+    /// WHEN they are classed
+    /// THEN shell, read and mcp follow the parse, the captured edit tools are
+    /// writes, anything else is other, and an event without a tool has no class.
+    #[test]
+    fn tools_are_classed_from_the_parse_and_the_captured_write_tools() {
+        assert_eq!(tool_class(Some(Tool::Bash), "Bash"), "shell");
+        assert_eq!(tool_class(Some(Tool::Read), "view"), "read");
+        assert_eq!(tool_class(Some(Tool::Mcp), "github-create"), "mcp");
+        for write in ["Edit", "Write", "apply_patch", "fs_write", "str_replace"] {
+            assert_eq!(tool_class(Some(Tool::Other), write), "write", "{write}");
+        }
+        assert_eq!(tool_class(Some(Tool::Other), "WebFetch"), "other");
+        assert_eq!(tool_class(None, ""), "");
     }
 
     /// GIVEN `machine setup`'s warm-up event

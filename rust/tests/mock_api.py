@@ -139,6 +139,7 @@ CONTEXT_HEADERS = {
     "ggshield-hook-origin",
     "ggshield-hook-event",
     "ggshield-tool-name",
+    "ggshield-tool-class",
     "ggshield-mcp-server",
     "ggshield-session-id",
     "ggshield-model",

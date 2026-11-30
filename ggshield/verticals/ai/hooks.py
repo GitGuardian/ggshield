@@ -454,6 +454,27 @@ def _mcp_server(tool_name: str) -> str:
     return ""
 
 
+# File-writing tools, as captured from each agent: Claude Code and Copilot CLI,
+# Codex, Kiro CLI, Kiro IDE and Mistral Vibe.
+_WRITE_TOOL_NAMES = {
+    "edit",
+    "write",
+    "apply_patch",
+    "fs_write",
+    "str_replace",
+    "file_system.search_replace",
+}
+
+
+def _tool_class(tool: Optional[Tool], tool_name: str) -> str:
+    """shell, read, write, mcp or other; "" for an event without a tool."""
+    if tool is None:
+        return ""
+    if tool == Tool.OTHER:
+        return "write" if tool_name.lower() in _WRITE_TOOL_NAMES else "other"
+    return {Tool.BASH: "shell", Tool.READ: "read", Tool.MCP: "mcp"}[tool]
+
+
 def build_agent_headers(content: str) -> Dict[str, str]:
     """Headers naming the agent and, when an agent ran the hook, the event context.
 
@@ -468,10 +489,16 @@ def build_agent_headers(content: str) -> Dict[str, str]:
     if not is_agent_invoked(data):
         return headers
     tool_name = _first_str(data, "tool_name")
+    try:
+        # The event itself is the last payload, as the scan sees it.
+        tool = parse_hook_input(content)[-1].tool
+    except Exception:
+        tool = None
     context = {
         "Hook-Origin": "agent",
         "Hook-Event": _first_str(data, "hook_event_name", "hookEventName"),
         "Tool-Name": tool_name,
+        "Tool-Class": _tool_class(tool, tool_name),
         "MCP-Server": _mcp_server(tool_name),
         # Cursor names its session a conversation.
         "Session-Id": _first_str(data, "session_id", "conversation_id"),
