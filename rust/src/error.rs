@@ -7,7 +7,6 @@ use std::error::Error as StdError;
 
 use crate::config::ConfigError;
 use crate::subcommands::secret::scan::ai_hook::config::CredentialStoreError;
-use crate::subcommands::secret::scan::ai_hook::user_config::AiHookFailurePolicy;
 use crate::subcommands::secret::scan::ai_hook::{ApiError, HookInputError};
 use crate::tls::TlsError;
 
@@ -56,36 +55,6 @@ pub enum Cause {
     Unsupported(String),
 }
 
-/// The exit codes of the ggshield command
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ExitCode {
-    Success,
-    HookInputFailure,
-    UsageFailure,
-    HookBlock,
-    AuthenticationFailure,
-    ServerUnavailable,
-    GenericFailure,
-}
-
-impl From<ExitCode> for i32 {
-    fn from(code: ExitCode) -> Self {
-        match code {
-            ExitCode::Success => 0,
-            ExitCode::HookInputFailure => 1,
-            ExitCode::UsageFailure | ExitCode::HookBlock => 2,
-            ExitCode::AuthenticationFailure => 3,
-            ExitCode::ServerUnavailable => 4,
-            ExitCode::GenericFailure => 128,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, Default)]
-pub struct FailurePolicy {
-    pub ai_hook: Option<AiHookFailurePolicy>,
-}
-
 impl Error {
     pub fn cause(&self) -> &Cause {
         &self.cause
@@ -112,41 +81,6 @@ impl Error {
         }
         summary
     }
-
-    pub fn exit_code(&self, policy: &FailurePolicy) -> ExitCode {
-        use AiHookFailurePolicy::{Allow, Block};
-        match (&self.cause, policy.ai_hook) {
-            (Cause::HookInput(_), _) => ExitCode::HookInputFailure,
-            (
-                Cause::Config(
-                    ConfigError::Read { .. }
-                    | ConfigError::Parse { .. }
-                    | ConfigError::UnsupportedVersion(_)
-                    | ConfigError::DotEnvSyntax { .. },
-                ),
-                _,
-            ) => ExitCode::GenericFailure,
-            (_, Some(Allow)) => ExitCode::Success,
-            (_, Some(Block)) => ExitCode::HookBlock,
-            (Cause::Unauthorized | Cause::CredentialStore(_), None) => {
-                ExitCode::AuthenticationFailure
-            }
-            (Cause::InvalidUrlScheme { .. } | Cause::Usage(_) | Cause::InvalidSetting(_), None) => {
-                ExitCode::UsageFailure
-            }
-            (Cause::ServerUnavailable(_), None) => ExitCode::ServerUnavailable,
-            (
-                Cause::UnrecognizedAgent
-                | Cause::Config(ConfigError::DirectoryNotFound)
-                | Cause::FileSystem(_)
-                | Cause::Tls(_)
-                | Cause::UnexpectedResponse(_)
-                | Cause::Internal
-                | Cause::Unsupported(_),
-                None,
-            ) => ExitCode::GenericFailure,
-        }
-    }
 }
 
 impl<T: Into<Cause>> From<T> for Error {
@@ -171,80 +105,6 @@ impl std::fmt::Display for Error {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    const ALLOW: FailurePolicy = FailurePolicy {
-        ai_hook: Some(AiHookFailurePolicy::Allow),
-    };
-    const BLOCK: FailurePolicy = FailurePolicy {
-        ai_hook: Some(AiHookFailurePolicy::Block),
-    };
-    const NO_HOOK: FailurePolicy = FailurePolicy { ai_hook: None };
-
-    fn server_error() -> Cause {
-        ApiError::Status {
-            status: 503,
-            detail: None,
-        }
-        .into()
-    }
-
-    /// GIVEN errors that leave a hook event unscanned
-    /// WHEN the exit code is resolved with an AI hook policy
-    /// THEN allow gives success and block gives the hook's blocking code.
-    #[test]
-    fn the_ai_hook_policy_decides_the_exit_code_of_an_unscanned_event() {
-        for cause in [
-            Cause::Unauthorized,
-            Cause::Internal,
-            server_error(),
-            ConfigError::DirectoryNotFound.into(),
-        ] {
-            let error = Error::from(cause);
-            assert_eq!(error.exit_code(&ALLOW), ExitCode::Success, "{error}");
-            assert_eq!(error.exit_code(&BLOCK), ExitCode::HookBlock, "{error}");
-        }
-    }
-
-    /// GIVEN invalid hook input and a config file that cannot be loaded
-    /// WHEN the exit code is resolved with any policy
-    /// THEN the policy does not change it.
-    #[test]
-    fn hook_input_and_config_file_errors_ignore_the_policy() {
-        for policy in [ALLOW, BLOCK, NO_HOOK] {
-            assert_eq!(
-                Error::from(HookInputError::Empty).exit_code(&policy),
-                ExitCode::HookInputFailure
-            );
-            assert_eq!(
-                Error::from(ConfigError::UnsupportedVersion(3)).exit_code(&policy),
-                ExitCode::GenericFailure
-            );
-        }
-    }
-
-    /// GIVEN no AI hook policy
-    /// WHEN the exit code is resolved
-    /// THEN it follows the cause.
-    #[test]
-    fn without_a_hook_policy_the_exit_code_follows_the_cause() {
-        let invalid_url = Cause::InvalidUrlScheme {
-            kind: "API",
-            url: "http://example.com".into(),
-        };
-        for (cause, expected) in [
-            (Cause::Unauthorized, ExitCode::AuthenticationFailure),
-            (
-                CredentialStoreError::Missing.into(),
-                ExitCode::AuthenticationFailure,
-            ),
-            (invalid_url, ExitCode::UsageFailure),
-            (server_error(), ExitCode::ServerUnavailable),
-            (Cause::Internal, ExitCode::GenericFailure),
-        ] {
-            let error = Error::from(cause);
-            assert_eq!(error.exit_code(&NO_HOOK), expected, "{error}");
-        }
-    }
 
     /// GIVEN an error with a source and two contexts
     /// WHEN it is displayed

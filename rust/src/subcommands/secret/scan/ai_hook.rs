@@ -28,8 +28,10 @@ pub mod user_config;
 mod verdict_cache;
 mod vibe;
 
+use crate::config::ConfigError;
 use crate::dispatch::delegate_hook;
-use crate::error::{Cause, Error, ExitCode, FailurePolicy};
+use crate::error::{Cause, Error};
+use crate::exit_code::ExitCode;
 use user_config::{AI_HOOK_FAILURE_POLICY_ENV_VAR, AiHookFailurePolicy};
 
 use std::io::Read;
@@ -140,10 +142,7 @@ pub fn warm_notifier() -> i32 {
 
 /// The failure modes of `ai_hook_cmd`.
 fn handle_error(stdin_content: &str, err: Error) -> i32 {
-    let policy = FailurePolicy {
-        ai_hook: Some(ai_hook_failure_policy()),
-    };
-    let fail = match err.exit_code(&policy) {
+    let fail = match exit_code(&err, ai_hook_failure_policy()) {
         ExitCode::Success => false,
         ExitCode::HookBlock => true,
         // `except ValueError`: stderr, exit 1, nothing on stdout.
@@ -161,6 +160,24 @@ fn handle_error(stdin_content: &str, err: Error) -> i32 {
     let answer = cannot_scan(stdin_content, error::warning(&err), fail);
     eprintln!("Warning: {}", answer.warning);
     output::emit(answer.emission)
+}
+
+/// Returns the exit code of the hook for `error` under `policy`. Invalid hook input
+/// and a config file that cannot be read keep their own exit code.
+fn exit_code(error: &Error, policy: AiHookFailurePolicy) -> ExitCode {
+    match error.cause() {
+        Cause::HookInput(_) => ExitCode::HookInputFailure,
+        Cause::Config(
+            ConfigError::Read { .. }
+            | ConfigError::Parse { .. }
+            | ConfigError::UnsupportedVersion(_)
+            | ConfigError::DotEnvSyntax { .. },
+        ) => ExitCode::GenericFailure,
+        _ => match policy {
+            AiHookFailurePolicy::Allow => ExitCode::Success,
+            AiHookFailurePolicy::Block => ExitCode::HookBlock,
+        },
+    }
 }
 
 /// `secret.ai_hook_failure_policy`, overridden by
@@ -659,6 +676,51 @@ mod tests {
     use std::net::{TcpListener, TcpStream};
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::{Arc, Mutex};
+
+    /// GIVEN errors that leave a hook event unscanned
+    /// WHEN the exit code is resolved under a failure policy
+    /// THEN allow gives success and block gives the hook's blocking code.
+    #[test]
+    fn the_failure_policy_decides_the_exit_code_of_an_unscanned_event() {
+        let server_error = ApiError::Status {
+            status: 503,
+            detail: None,
+        };
+        for error in [
+            Error::from(Cause::Unauthorized),
+            Error::from(Cause::Internal),
+            Error::from(server_error),
+            Error::from(ConfigError::DirectoryNotFound),
+        ] {
+            assert_eq!(
+                exit_code(&error, AiHookFailurePolicy::Allow),
+                ExitCode::Success,
+                "{error}"
+            );
+            assert_eq!(
+                exit_code(&error, AiHookFailurePolicy::Block),
+                ExitCode::HookBlock,
+                "{error}"
+            );
+        }
+    }
+
+    /// GIVEN invalid hook input and a config file that cannot be loaded
+    /// WHEN the exit code is resolved under either failure policy
+    /// THEN the policy does not change it.
+    #[test]
+    fn hook_input_and_config_file_errors_ignore_the_failure_policy() {
+        for policy in [AiHookFailurePolicy::Allow, AiHookFailurePolicy::Block] {
+            assert_eq!(
+                exit_code(&Error::from(HookInputError::Empty), policy),
+                ExitCode::HookInputFailure
+            );
+            assert_eq!(
+                exit_code(&Error::from(ConfigError::UnsupportedVersion(3)), policy),
+                ExitCode::GenericFailure
+            );
+        }
+    }
 
     /// Recognised by the mock below as "this document holds a secret".
     const SECRET: &str = "AKIAsomething";

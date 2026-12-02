@@ -4,7 +4,8 @@ use clap::{ArgAction, Args, Parser};
 use gg_url::DashboardUrl;
 
 use crate::config::{Config, Sources};
-use crate::error::{Error, ExitCode};
+use crate::error::Error;
+use crate::exit_code::{ExitCode, ExitCodePolicy};
 
 /// ggshield's command-line interface.
 #[derive(Debug, Parser)]
@@ -26,8 +27,14 @@ pub struct GGShield {
 pub enum Subcommand {}
 
 impl Subcommand {
-    pub fn run(&self, _sources: &Sources, _config: &Config) -> Result<ExitCode, Error> {
+    /// Returns how the configuration changes the exit code of the
+    /// command.
+    pub fn exit_code_policy(&self, _sources: &Sources) -> ExitCodePolicy {
         match *self {}
+    }
+
+    pub fn run(self, _sources: &Sources, _config: Config) -> Result<ExitCode, Error> {
+        match self {}
     }
 }
 
@@ -37,7 +44,7 @@ pub struct GlobalOptions {
     #[arg(long, short, value_name = "FILE")]
     pub config_path: Option<PathBuf>,
     /// URL of the GitGuardian instance to use.
-    #[arg(long, value_name = "URL")]
+    #[arg(long, global = true, value_name = "URL")]
     pub instance: Option<DashboardUrl>,
     /// Verbose display mode
     #[arg(long, short, global = true, action = ArgAction::Count)]
