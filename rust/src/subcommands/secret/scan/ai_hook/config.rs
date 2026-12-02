@@ -17,10 +17,11 @@ use serde::{Deserialize, Serialize};
 use crate::config::ConfigParameterValue::DotEnv;
 use crate::config::{ConfigError, Setting, Sources};
 use crate::error::{Cause, Error};
-use crate::subcommands::secret::scan::ai_hook::TlsError;
+use crate::subcommands::secret::scan::ai_hook::api::timeout_secs;
 use crate::subcommands::secret::scan::ai_hook::hash::sha256_hex;
 use crate::subcommands::secret::scan::ai_hook::secure_file;
 use crate::subcommands::secret::scan::ai_hook::user_config::{self, UserConfig};
+use crate::tls::{self, TlsError};
 
 #[cfg(target_os = "linux")]
 use secret_service::{EncryptionType, blocking::SecretService};
@@ -306,6 +307,20 @@ impl Config {
             })
             .as_deref()
             .map_err(|error| Error::from(*error))
+    }
+
+    /// The agent for the API, built on first use and kept for the rest of the
+    /// process, failure included.
+    pub fn agent(&self) -> Result<ureq::Agent, TlsError> {
+        self.agent
+            .get_or_init(|| {
+                tls::agent(
+                    self.user.insecure,
+                    self.ca_bundle.as_deref().map(Path::new),
+                    Duration::from_secs(timeout_secs(self)),
+                )
+            })
+            .clone()
     }
 
     /// A config with a token already in hand, for tests and for callers that

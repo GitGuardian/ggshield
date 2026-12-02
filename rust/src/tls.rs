@@ -2,14 +2,15 @@
 //! - trusts OS trust store to handle internal CAs
 //! - trusts Mozilla root certificates on top of the OS trust store, as Python does with certifi
 //! - respects `SSL_CERT_FILE` and `SSL_CERT_DIR` overrides on Linux
-//! - respects `REQUESTS_CA_BUNDLE` and `CURL_CA_BUNDLE` for backwards compatibility
+//! - trusts the CA bundle it is given on top of the OS trust store, which callers read
+//!   from `REQUESTS_CA_BUNDLE` and `CURL_CA_BUNDLE` for backwards compatibility
+//! - returns error statuses as responses, not as errors
 use std::fmt;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
-use crate::subcommands::secret::scan::ai_hook::config::Config;
-use rustls::crypto::CryptoProvider;
 use rustls::crypto::ring::default_provider;
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, ServerName};
@@ -42,33 +43,46 @@ pub enum TlsError {
     Rustls(#[from] rustls::Error),
 }
 
-/// Creates a [ureq::Agent] for a ggshield config
-pub fn agent(config: &Config) -> Result<Agent, TlsError> {
-    config
-        .agent
-        .get_or_init(|| build(config.user.insecure, config.ca_bundle.as_deref()))
-        .clone()
-}
-
-fn build(insecure: bool, ca_bundle: Option<&str>) -> Result<Agent, TlsError> {
+/// Returns an agent that verifies certificates against the OS trust store and
+/// `ca_bundle`, or the Mozilla roots without one. `insecure` skips the verification
+/// unless a CA bundle is set. Connecting, and each read and write, fail after `timeout`.
+pub fn agent(
+    insecure: bool,
+    ca_bundle: Option<&Path>,
+    timeout: Duration,
+) -> Result<Agent, TlsError> {
+    let config = ureq::Agent::config_builder()
+        .http_status_as_error(false)
+        .timeout_connect(Some(timeout))
+        .timeout_per_read(Some(timeout))
+        .timeout_per_write(Some(timeout));
     if insecure && ca_bundle.is_none() {
         let tls = TlsConfig::builder().disable_verification(true).build();
-        return Ok(ureq::Agent::new_with_config(
-            ureq::Agent::config_builder().tls_config(tls).build(),
-        ));
+        return Ok(ureq::Agent::new_with_config(config.tls_config(tls).build()));
     }
-    let crypto_provider = Arc::new(default_provider());
-    let verifier = match ca_bundle {
-        Some(path) => Verifier::new_with_extra_roots(
-            load_ca_bundle(Path::new(path))?,
-            crypto_provider.clone(),
-        ),
-        None => Verifier::new_with_extra_roots(
-            webpki_root_certs::TLS_SERVER_ROOT_CERTS.to_vec(),
-            crypto_provider.clone(),
-        ),
-    }?;
-    Ok(agent_verifying(verifier, crypto_provider)?)
+
+    let provider = Arc::new(default_provider());
+    let roots = match ca_bundle {
+        Some(path) => load_ca_bundle(path)?,
+        None => webpki_root_certs::TLS_SERVER_ROOT_CERTS.to_vec(),
+    };
+    let verifier = Verifier::new_with_extra_roots(roots, provider.clone())?;
+    let client_config = ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()?
+        .dangerous()
+        .with_custom_certificate_verifier(Arc::new(verifier))
+        .with_no_client_auth();
+    let connector =
+        ().chain(ConnectProxyConnector::default())
+            .chain(TcpConnector::default())
+            .chain(TlsConnector {
+                client_config: Arc::new(client_config),
+            });
+    Ok(ureq::Agent::with_parts(
+        config.build(),
+        connector,
+        DefaultResolver::default(),
+    ))
 }
 
 /// Loads the PEM certificates from a CA bundle file or directory
@@ -123,30 +137,6 @@ fn load_ca_bundle(path: &Path) -> Result<Vec<CertificateDer<'static>>, TlsError>
         });
     }
     Ok(certs)
-}
-
-/// Creates a [ureq::Agent] that verifies TLS with `verifier`
-fn agent_verifying(
-    verifier: Verifier,
-    provider: Arc<CryptoProvider>,
-) -> Result<ureq::Agent, rustls::Error> {
-    let client_config = ClientConfig::builder_with_provider(provider)
-        .with_safe_default_protocol_versions()?
-        .dangerous()
-        .with_custom_certificate_verifier(Arc::new(verifier))
-        .with_no_client_auth();
-
-    let connector =
-        ().chain(ConnectProxyConnector::default())
-            .chain(TcpConnector::default())
-            .chain(TlsConnector {
-                client_config: Arc::new(client_config),
-            });
-    Ok(ureq::Agent::with_parts(
-        ureq::config::Config::default(),
-        connector,
-        DefaultResolver::default(),
-    ))
 }
 
 struct TlsConnector {
@@ -253,6 +243,8 @@ mod tests {
     };
     use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
 
+    const TIMEOUT: Duration = Duration::from_secs(5);
+
     fn validity(params: &mut CertificateParams) {
         let secs = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -330,12 +322,12 @@ mod tests {
     }
 
     /// GIVEN a server certificate issued by a root neither the OS nor Mozilla trusts
-    /// WHEN the hook calls the server
+    /// WHEN the agent calls the server
     /// THEN the handshake fails with UnknownIssuer
     #[test]
     fn a_certificate_from_an_unknown_root_is_rejected() {
         let (url, _, _) = https_server();
-        let agent = build(false, None).expect("agent");
+        let agent = agent(false, None, TIMEOUT).expect("agent");
 
         let error = get(&agent, &url).expect_err("unknown issuer must be rejected");
 
@@ -346,18 +338,18 @@ mod tests {
     }
 
     /// GIVEN `insecure` in the config
-    /// WHEN the hook calls a server with an untrusted certificate
+    /// WHEN the agent calls a server with an untrusted certificate
     /// THEN the request succeeds
     #[test]
     fn insecure_accepts_any_certificate() {
         let (url, _, _) = https_server();
-        let agent = build(true, None).expect("agent");
+        let agent = agent(true, None, TIMEOUT).expect("agent");
 
         assert_eq!(get(&agent, &url).expect("request"), "ok");
     }
 
     /// GIVEN a CA bundle file holding the server's root
-    /// WHEN the hook uses it
+    /// WHEN the agent uses it
     /// THEN the request succeeds
     #[test]
     fn a_ca_bundle_file_is_trusted() {
@@ -366,13 +358,13 @@ mod tests {
         let bundle = dir.path().join("bundle.pem");
         std::fs::write(&bundle, ca_pem).expect("write bundle");
 
-        let agent = build(false, Some(bundle.to_str().expect("utf-8 path"))).expect("agent");
+        let agent = agent(false, Some(&bundle), TIMEOUT).expect("agent");
 
         assert_eq!(get(&agent, &url).expect("request"), "ok");
     }
 
     /// GIVEN a CA directory holding the server's root and a non-certificate file
-    /// WHEN the hook uses it
+    /// WHEN the agent uses it
     /// THEN the request succeeds
     #[test]
     fn a_ca_bundle_directory_is_trusted() {
@@ -381,7 +373,7 @@ mod tests {
         std::fs::write(dir.path().join("corporate.pem"), ca_pem).expect("write cert");
         std::fs::write(dir.path().join("README"), "not a certificate").expect("write readme");
 
-        let agent = build(false, Some(dir.path().to_str().expect("utf-8 path"))).expect("agent");
+        let agent = agent(false, Some(dir.path()), TIMEOUT).expect("agent");
 
         assert_eq!(get(&agent, &url).expect("request"), "ok");
     }
@@ -391,7 +383,8 @@ mod tests {
     /// THEN it fails and names the path
     #[test]
     fn a_missing_ca_bundle_is_an_error() {
-        let error = build(false, Some("/nonexistent/bundle.pem")).expect_err("missing bundle");
+        let error = agent(false, Some(Path::new("/nonexistent/bundle.pem")), TIMEOUT)
+            .expect_err("missing bundle");
 
         assert!(
             error.to_string().contains("/nonexistent/bundle.pem"),
@@ -409,7 +402,7 @@ mod tests {
         std::fs::write(&bundle, "no certificate here").expect("write bundle");
         let path = bundle.to_str().expect("utf-8 path");
 
-        let error = build(false, Some(path)).expect_err("empty bundle");
+        let error = agent(false, Some(Path::new(path)), TIMEOUT).expect_err("empty bundle");
 
         assert!(
             error.to_string().contains(path),
@@ -418,7 +411,7 @@ mod tests {
     }
 
     /// GIVEN `insecure` and a CA bundle that does not hold the server's root
-    /// WHEN the hook calls the server
+    /// WHEN the agent calls the server
     /// THEN the certificate is still verified against the bundle, as requests does
     #[test]
     fn insecure_does_not_override_the_ca_bundle() {
@@ -428,7 +421,7 @@ mod tests {
         let bundle = dir.path().join("bundle.pem");
         std::fs::write(&bundle, other_ca_pem).expect("write bundle");
 
-        let agent = build(true, Some(bundle.to_str().expect("utf-8 path"))).expect("agent");
+        let agent = agent(true, Some(&bundle), TIMEOUT).expect("agent");
 
         let error = get(&agent, &url).expect_err("unknown issuer must be rejected");
         assert!(
@@ -442,11 +435,12 @@ mod tests {
     /// THEN it fails, as requests does
     #[test]
     fn insecure_with_a_missing_ca_bundle_is_an_error() {
-        build(true, Some("/nonexistent/bundle.pem")).expect_err("missing bundle");
+        agent(true, Some(Path::new("/nonexistent/bundle.pem")), TIMEOUT)
+            .expect_err("missing bundle");
     }
 
     /// GIVEN a CA bundle holding an invalid certificate before the server's root
-    /// WHEN the hook uses it
+    /// WHEN the agent uses it
     /// THEN the invalid certificate is skipped and the request succeeds
     #[test]
     fn an_invalid_certificate_in_the_ca_bundle_is_skipped() {
@@ -459,13 +453,13 @@ mod tests {
         )
         .expect("write bundle");
 
-        let agent = build(false, Some(bundle.to_str().expect("utf-8 path"))).expect("agent");
+        let agent = agent(false, Some(&bundle), TIMEOUT).expect("agent");
 
         assert_eq!(get(&agent, &url).expect("request"), "ok");
     }
 
     /// GIVEN a plain-HTTP URL
-    /// WHEN the hook calls it
+    /// WHEN the agent calls it
     /// THEN the connection is not wrapped in TLS
     #[test]
     fn plain_http_is_not_wrapped_in_tls() {
@@ -486,7 +480,7 @@ mod tests {
                 );
             }
         });
-        let agent = build(false, None).expect("agent");
+        let agent = agent(false, None, TIMEOUT).expect("agent");
 
         assert_eq!(get(&agent, &url).expect("request"), "ok");
     }

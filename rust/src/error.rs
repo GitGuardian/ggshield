@@ -8,7 +8,8 @@ use std::error::Error as StdError;
 use crate::config::ConfigError;
 use crate::subcommands::secret::scan::ai_hook::config::CredentialStoreError;
 use crate::subcommands::secret::scan::ai_hook::user_config::AiHookFailurePolicy;
-use crate::subcommands::secret::scan::ai_hook::{ApiError, HookInputError, TlsError};
+use crate::subcommands::secret::scan::ai_hook::{ApiError, HookInputError};
+use crate::tls::TlsError;
 
 #[derive(Debug, thiserror::Error)]
 pub struct Error {

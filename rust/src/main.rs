@@ -11,6 +11,7 @@ mod error;
 mod subcommands;
 #[cfg(test)]
 mod test_support;
+mod tls;
 
 use std::env::args_os;
 use std::ffi::OsString;

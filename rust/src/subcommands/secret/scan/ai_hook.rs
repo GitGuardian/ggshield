@@ -24,7 +24,6 @@ mod notify;
 mod output;
 mod payload;
 mod secure_file;
-mod tls;
 pub mod user_config;
 mod verdict_cache;
 mod vibe;
@@ -41,7 +40,6 @@ use payload::{EventType, Payload, Tool};
 
 pub use api::ApiError;
 pub use payload::HookInputError;
-pub use tls::TlsError;
 
 /// `MAX_READ_SIZE` in ai_hook.py.
 const MAX_READ_SIZE: u64 = 10 * 1024 * 1024;
