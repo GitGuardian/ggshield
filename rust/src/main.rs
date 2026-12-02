@@ -8,9 +8,12 @@ mod cli;
 mod config;
 mod dispatch;
 mod error;
+mod exit_code;
+mod services;
 mod subcommands;
 #[cfg(test)]
 mod test_support;
+mod tls;
 
 use std::env::args_os;
 use std::ffi::OsString;
@@ -20,7 +23,9 @@ use clap::{ArgMatches, CommandFactory, FromArgMatches};
 
 use crate::cli::GGShield;
 use crate::config::{Config, Sources};
-use crate::error::{Cause, Error, ExitCode, FailurePolicy};
+use crate::error::{Cause, Error};
+use crate::exit_code::{ExitCode, ExitCodePolicy};
+use crate::services::Services;
 use crate::subcommands::secret::scan::ai_hook;
 
 fn main() {
@@ -39,13 +44,8 @@ fn main() {
     let code = match run(matches) {
         Ok(code) => code,
         Err(error) => {
-            match error.cause() {
-                Cause::Usage(usage) => {
-                    let _ = usage.print();
-                }
-                _ => eprintln!("Error: {error}"),
-            }
-            error.exit_code(&FailurePolicy::default())
+            report(&error);
+            ExitCodePolicy::default().apply_to(&Err(error))
         }
     };
     exit(code.into());
@@ -53,7 +53,23 @@ fn main() {
 
 fn run(matches: ArgMatches) -> Result<ExitCode, Error> {
     let cli = GGShield::from_arg_matches(&matches)?;
-    let sources = Sources::load(matches)?;
+    let sources = Sources::load(matches)?.check_versions()?;
+    let exit_code_policy = cli.command.exit_code_policy(&sources);
     let config = Config::try_from(&sources)?;
-    cli.command.run(&sources, &config)
+    let services = Services::new(&config)?;
+    let result = cli.command.run(&services, &sources, config);
+    if let Err(error) = &result {
+        report(error);
+    }
+    Ok(exit_code_policy.apply_to(&result))
+}
+
+/// Prints `error` on stderr.
+fn report(error: &Error) {
+    match error.cause() {
+        Cause::Usage(usage) => {
+            let _ = usage.print();
+        }
+        _ => eprintln!("Error: {error}"),
+    }
 }

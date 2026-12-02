@@ -1,0 +1,161 @@
+//! The exit codes of ggshield, and how the configuration of a command changes them.
+use crate::error::{Cause, Error};
+
+/// The exit codes of the ggshield command
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExitCode {
+    Success,
+    ScanFoundProblems,
+    HookInputFailure,
+    UsageFailure,
+    HookBlock,
+    AuthenticationFailure,
+    ServerUnavailable,
+    GenericFailure,
+}
+
+impl From<ExitCode> for i32 {
+    fn from(code: ExitCode) -> Self {
+        match code {
+            ExitCode::Success => 0,
+            ExitCode::ScanFoundProblems | ExitCode::HookInputFailure => 1,
+            ExitCode::UsageFailure | ExitCode::HookBlock => 2,
+            ExitCode::AuthenticationFailure => 3,
+            ExitCode::ServerUnavailable => 4,
+            ExitCode::GenericFailure => 128,
+        }
+    }
+}
+
+/// How the configuration of a command changes its exit code.
+#[derive(Debug, Clone, Copy)]
+pub struct ExitCodePolicy {
+    /// Whether a scan that found secrets exits with success.
+    pub exit_zero: bool,
+    /// Whether an unavailable server fails the command.
+    pub fail_on_server_error: bool,
+}
+
+impl Default for ExitCodePolicy {
+    fn default() -> Self {
+        Self {
+            exit_zero: false,
+            fail_on_server_error: true,
+        }
+    }
+}
+
+impl ExitCodePolicy {
+    /// Returns the exit code of a command that finished with `result`.
+    pub fn apply_to(&self, result: &Result<ExitCode, Error>) -> ExitCode {
+        match result {
+            Ok(ExitCode::ScanFoundProblems) if self.exit_zero => ExitCode::Success,
+            Ok(code) => *code,
+            Err(error) => match Self::exit_code_of(error) {
+                ExitCode::ServerUnavailable if !self.fail_on_server_error => ExitCode::Success,
+                code => code,
+            },
+        }
+    }
+
+    /// Returns the exit code that the cause of `error` leads to.
+    fn exit_code_of(error: &Error) -> ExitCode {
+        match error.cause() {
+            Cause::HookInput(_) => ExitCode::HookInputFailure,
+            Cause::Unauthorized | Cause::CredentialStore(_) | Cause::TokenStore(_) => {
+                ExitCode::AuthenticationFailure
+            }
+            Cause::InvalidUrlScheme { .. } | Cause::Usage(_) | Cause::InvalidSetting(_) => {
+                ExitCode::UsageFailure
+            }
+            Cause::ServerUnavailable(_) => ExitCode::ServerUnavailable,
+            Cause::UnrecognizedAgent
+            | Cause::Config(_)
+            | Cause::FileSystem(_)
+            | Cause::Tls(_)
+            | Cause::UnexpectedResponse(_)
+            | Cause::Internal
+            | Cause::Unsupported(_)
+            | Cause::MissingScopes(_)
+            | Cause::ApiClient(_) => ExitCode::GenericFailure,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gitguardian_api::error::ApiError as ClientApiError;
+    use gitguardian_api::http::StatusCode;
+
+    use super::*;
+    use crate::subcommands::secret::scan::ai_hook::ApiError;
+    use crate::subcommands::secret::scan::ai_hook::config::CredentialStoreError;
+
+    fn server_error() -> Cause {
+        ApiError::Status {
+            status: 503,
+            detail: None,
+        }
+        .into()
+    }
+
+    fn api_client_status(status: StatusCode) -> Cause {
+        Cause::ApiClient(gitguardian_client::Error::Api(ClientApiError::Status {
+            status,
+            detail: String::new(),
+        }))
+    }
+
+    /// GIVEN an error
+    /// WHEN its exit code is resolved
+    /// THEN it follows the cause.
+    #[test]
+    fn the_exit_code_follows_the_cause() {
+        let invalid_url = Cause::InvalidUrlScheme {
+            kind: "API",
+            url: "http://example.com".into(),
+        };
+        for (cause, expected) in [
+            (Cause::Unauthorized, ExitCode::AuthenticationFailure),
+            (
+                CredentialStoreError::Missing.into(),
+                ExitCode::AuthenticationFailure,
+            ),
+            (invalid_url, ExitCode::UsageFailure),
+            (server_error(), ExitCode::ServerUnavailable),
+            (
+                api_client_status(StatusCode::BAD_REQUEST),
+                ExitCode::GenericFailure,
+            ),
+            (Cause::Internal, ExitCode::GenericFailure),
+        ] {
+            let error = Error::from(cause);
+            assert_eq!(ExitCodePolicy::exit_code_of(&error), expected, "{error}");
+        }
+    }
+
+    /// GIVEN a policy with `exit_zero` and without `fail_on_server_error`
+    /// WHEN results are resolved
+    /// THEN secrets found and an unavailable server exit with success, and other
+    /// errors keep their code.
+    #[test]
+    fn exit_zero_and_server_errors_follow_the_policy() {
+        let policy = ExitCodePolicy {
+            exit_zero: true,
+            fail_on_server_error: false,
+        };
+
+        assert_eq!(
+            policy.apply_to(&Ok(ExitCode::ScanFoundProblems)),
+            ExitCode::Success
+        );
+        assert_eq!(
+            policy.apply_to(&Err(Error::from(server_error()))),
+            ExitCode::Success
+        );
+        assert_eq!(
+            policy.apply_to(&Err(Error::from(Cause::Unauthorized))),
+            ExitCode::AuthenticationFailure
+        );
+    }
+}

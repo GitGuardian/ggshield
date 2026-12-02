@@ -39,7 +39,7 @@ const API_PATH_MAX_LENGTH: usize = 256;
 /// core/client.py: the environment variable wins over the config file. Where
 /// Python refuses an unusable value, the hook ignores it and carries on: it
 /// must never block an agent over a mistyped setting.
-fn timeout_secs(config: &Config) -> u64 {
+pub(super) fn timeout_secs(config: &Config) -> u64 {
     resolve_timeout(config.api_timeout.as_deref(), config.user.api_timeout)
 }
 
@@ -285,11 +285,13 @@ fn env_usize(key: &str) -> Option<usize> {
 
 fn fetch_metadata(config: &Config) -> Option<Value> {
     let url = format!("{}/v1/metadata", config.api_url);
-    let mut response = crate::subcommands::secret::scan::ai_hook::tls::agent(config)
+    let mut response = config
+        .agent()
         .ok()?
         .get(&url)
         .config()
         .timeout_global(Some(std::time::Duration::from_secs(timeout_secs(config))))
+        .http_status_as_error(true)
         .build()
         .header("Authorization", format!("Token {}", config.token().ok()?))
         .call()
@@ -414,7 +416,8 @@ fn send_once(
     body: &str,
 ) -> Result<(u16, String), Error> {
     let url = format!("{}/v1/multiscan?all_secrets=True", config.api_url);
-    let request = crate::subcommands::secret::scan::ai_hook::tls::agent(config)?
+    let request = config
+        .agent()?
         .post(&url)
         .config()
         .timeout_global(Some(std::time::Duration::from_secs(timeout_secs(config))))
@@ -900,6 +903,23 @@ mod tests {
             crate::subcommands::secret::scan::ai_hook::verdict_cache::with_cache_dir();
         // Port 1 is unbound: connection refused, immediately.
         let url = "http://127.0.0.1:1".to_string();
+
+        let resolved = limits(&config_for(url.clone()));
+        assert_eq!(
+            resolved.maximum_documents_per_scan,
+            config::DEFAULT_MAX_DOCUMENTS_PER_SCAN
+        );
+        assert!(config::cached_instance_limits(&url, "token").is_none());
+    }
+
+    /// GIVEN an instance that answers the metadata request with a 503 and a JSON body
+    /// WHEN the limits are resolved
+    /// THEN the compiled-in defaults answer, and no entry is cached.
+    #[test]
+    fn an_error_response_falls_back_to_the_defaults_without_caching_them() {
+        let (_guard, _dir) =
+            crate::subcommands::secret::scan::ai_hook::verdict_cache::with_cache_dir();
+        let (url, _bodies) = scan_api(vec![503]);
 
         let resolved = limits(&config_for(url.clone()));
         assert_eq!(

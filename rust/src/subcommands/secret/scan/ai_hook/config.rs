@@ -17,10 +17,11 @@ use serde::{Deserialize, Serialize};
 use crate::config::ConfigParameterValue::DotEnv;
 use crate::config::{ConfigError, Setting, Sources};
 use crate::error::{Cause, Error};
-use crate::subcommands::secret::scan::ai_hook::TlsError;
+use crate::subcommands::secret::scan::ai_hook::api::timeout_secs;
 use crate::subcommands::secret::scan::ai_hook::hash::sha256_hex;
 use crate::subcommands::secret::scan::ai_hook::secure_file;
 use crate::subcommands::secret::scan::ai_hook::user_config::{self, UserConfig};
+use crate::tls::{self, TlsError};
 
 #[cfg(target_os = "linux")]
 use secret_service::{EncryptionType, blocking::SecretService};
@@ -308,6 +309,20 @@ impl Config {
             .map_err(|error| Error::from(*error))
     }
 
+    /// The agent for the API, built on first use and kept for the rest of the
+    /// process, failure included.
+    pub fn agent(&self) -> Result<ureq::Agent, TlsError> {
+        self.agent
+            .get_or_init(|| {
+                tls::agent(
+                    self.user.insecure,
+                    self.ca_bundle.as_deref().map(Path::new),
+                    Duration::from_secs(timeout_secs(self)),
+                )
+            })
+            .clone()
+    }
+
     /// A config with a token already in hand, for tests and for callers that
     /// never touch the credential store.
     pub fn with_token(api_url: String, token: String, user: UserConfig) -> Self {
@@ -382,7 +397,7 @@ pub fn cache_dir() -> Option<PathBuf> {
 /// the file replaces the process environment.
 fn variable(sources: &Sources, name: &'static str) -> Option<String> {
     let parameter = sources
-        .setting::<String>(Setting::new().variable(name))
+        .setting::<String, _>(Setting::new().variable(name))
         .ok()?;
     let values = parameter.values();
     values

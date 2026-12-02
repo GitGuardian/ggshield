@@ -3,8 +3,12 @@
 //! to define command-specific configuration settings
 //! using the [crate::config::Setting] builder to build
 //! from the collected configuration [crate::config::Sources].
+use std::convert::Infallible;
+use std::fmt;
 use std::io::Error as IoError;
 use std::path::PathBuf;
+use std::str::FromStr;
+use std::time::Duration;
 
 use clap::CommandFactory;
 use clap::error::ErrorKind;
@@ -13,11 +17,8 @@ use log::LevelFilter;
 use serde_yaml_ng::Error as YamlError;
 
 use crate::cli::GGShield;
-use crate::config::config_parameter::ConfigParameter;
-pub use crate::config::config_parameter::ConfigParameterValue;
-use crate::config::config_parameter::ConfigParameterValue::{
-    CommandArg, DefaultValue, DotEnv, ProcessEnv,
-};
+use crate::config::config_parameter::ConfigParameterValue::{CommandArg, DotEnv, ProcessEnv};
+pub use crate::config::config_parameter::{ConfigParameter, ConfigParameterValue, HasDefault};
 pub use crate::config::sources::{Setting, Sources};
 use crate::error::Error;
 
@@ -57,10 +58,70 @@ pub enum ConfigError {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Config {
     pub config_path: ConfigParameter<PathBuf>,
-    pub instance: ConfigParameter<DashboardUrl>,
-    pub verbosity: ConfigParameter<LevelFilter>,
-    pub insecure: ConfigParameter<bool>,
-    pub check_for_updates: ConfigParameter<bool>,
+    pub instance: ConfigParameter<DashboardUrl, HasDefault>,
+    pub verbosity: ConfigParameter<LevelFilter, HasDefault>,
+    pub insecure: ConfigParameter<bool, HasDefault>,
+    pub ca_bundle: ConfigParameter<PathBuf>,
+    pub check_for_updates: ConfigParameter<bool, HasDefault>,
+    pub api_key: ConfigParameter<ApiKey>,
+    pub api_timeout: ConfigParameter<ApiTimeout, HasDefault>,
+    pub user_agent: ConfigParameter<String>,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub struct ApiKey(String);
+
+impl ApiKey {
+    /// Returns the key in clear text.
+    pub fn expose(&self) -> &str {
+        &self.0
+    }
+}
+
+impl FromStr for ApiKey {
+    type Err = Infallible;
+
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        Ok(Self(text.to_owned()))
+    }
+}
+
+/// How long a step of a request to the API may take, from 1 to 3600 seconds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ApiTimeout(Duration);
+
+impl ApiTimeout {
+    /// Returns the timeout as a duration.
+    pub fn duration(self) -> Duration {
+        self.0
+    }
+}
+
+impl Default for ApiTimeout {
+    fn default() -> Self {
+        Self(Duration::from_secs(60))
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("the API timeout must be a whole number of seconds between 1 and 3600")]
+pub struct InvalidApiTimeout;
+
+impl FromStr for ApiTimeout {
+    type Err = InvalidApiTimeout;
+
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        match text.trim().parse::<u64>() {
+            Ok(seconds @ 1..=3600) => Ok(Self(Duration::from_secs(seconds))),
+            _ => Err(InvalidApiTimeout),
+        }
+    }
+}
+
+impl fmt::Debug for ApiKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("ApiKey(..)")
+    }
 }
 
 impl TryFrom<&Sources> for Config {
@@ -76,7 +137,8 @@ impl TryFrom<&Sources> for Config {
                 .key("instance")
                 .default_value(DashboardUrl::default()),
         )?;
-        let api_url = sources.setting::<ApiUrl>(Setting::new().variable("GITGUARDIAN_API_URL"))?;
+        let api_url =
+            sources.setting::<ApiUrl, _>(Setting::new().variable("GITGUARDIAN_API_URL"))?;
         let instance_in_environment = instance
             .values()
             .iter()
@@ -87,10 +149,9 @@ impl TryFrom<&Sources> for Config {
             }
         }
 
-        let verbose = sources.setting::<u8>(Setting::new().option("verbose"))?;
+        let verbose = sources.setting::<u8, _>(Setting::new().option("verbose"))?;
         let debug = sources.flag(Setting::new().option("debug"));
-        let mut verbosity = ConfigParameter::default();
-        verbosity.push(DefaultValue(LevelFilter::Info));
+        let mut verbosity = ConfigParameter::with_default(LevelFilter::Info);
         match (debug.value().copied(), verbose.value().copied()) {
             (Some(true), _) | (_, Some(2..)) => verbosity.push(CommandArg(LevelFilter::Trace)),
             (_, Some(1)) => verbosity.push(CommandArg(LevelFilter::Debug)),
@@ -108,10 +169,23 @@ impl TryFrom<&Sources> for Config {
             insecure.push(CommandArg(true));
         }
 
+        let non_empty = |parameter: ConfigParameter<PathBuf>| -> ConfigParameter<PathBuf> {
+            parameter
+                .values()
+                .iter()
+                .filter(|path| !path.get().as_os_str().is_empty())
+                .cloned()
+                .collect()
+        };
+        let mut ca_bundle =
+            non_empty(sources.setting(Setting::new().variable("REQUESTS_CA_BUNDLE"))?);
+        if ca_bundle.value().is_none() {
+            ca_bundle = non_empty(sources.setting(Setting::new().variable("CURL_CA_BUNDLE"))?);
+        }
+
         let check = sources.flag(Setting::new().option("check_for_updates"));
         let no_check = sources.flag(Setting::new().option("no_check_for_updates"));
-        let mut check_for_updates = ConfigParameter::default();
-        check_for_updates.push(DefaultValue(true));
+        let mut check_for_updates = ConfigParameter::with_default(true);
         match (check.value().copied(), no_check.value().copied()) {
             (Some(true), Some(true)) => {
                 let conflict = GGShield::command().error(
@@ -125,12 +199,195 @@ impl TryFrom<&Sources> for Config {
             _ => {}
         }
 
+        let api_key = sources.setting(Setting::new().variable("GITGUARDIAN_API_KEY"))?;
+        let api_timeout = sources.setting(
+            Setting::new()
+                .variable("GITGUARDIAN_API_TIMEOUT")
+                .key("api_timeout")
+                .default_value(ApiTimeout::default()),
+        )?;
+        let user_agent = sources.setting(Setting::new().variable("GG_USER_AGENT"))?;
+
         Ok(Config {
             config_path,
             instance,
             verbosity,
             insecure,
+            ca_bundle,
             check_for_updates,
+            api_key,
+            api_timeout,
+            user_agent,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::env::{remove_var, set_var, var_os};
+    use std::fs::write;
+    use std::path::Path;
+
+    use clap::{Args, Command};
+    use tempfile::tempdir;
+    use yare::parameterized;
+
+    use super::*;
+    use crate::cli::GlobalOptions;
+    use crate::test_support::exclusive;
+
+    const VARIABLES: [&str; 7] = [
+        "GITGUARDIAN_INSTANCE",
+        "GITGUARDIAN_API_URL",
+        "REQUESTS_CA_BUNDLE",
+        "CURL_CA_BUNDLE",
+        "GITGUARDIAN_API_KEY",
+        "GITGUARDIAN_API_TIMEOUT",
+        "GITGUARDIAN_DONT_LOAD_ENV",
+    ];
+
+    fn config(variables: &[(&str, &str)], arguments: &[&str]) -> Config {
+        let _guard = exclusive();
+        let directory = tempdir().expect("tempdir");
+        let path = directory.path().join(".gitguardian.yaml");
+        write(&path, "version: 2\n").expect("write");
+        let saved: Vec<_> = VARIABLES.iter().map(|name| (*name, var_os(name))).collect();
+        unsafe {
+            for name in VARIABLES {
+                remove_var(name);
+            }
+            set_var("GITGUARDIAN_DONT_LOAD_ENV", "1");
+            for (name, value) in variables {
+                set_var(name, value);
+            }
+        }
+        let config_path = path.to_str().expect("utf-8 path");
+        let matches = GlobalOptions::augment_args(Command::new("ggshield"))
+            .try_get_matches_from(
+                ["ggshield", "--config-path", config_path]
+                    .iter()
+                    .chain(arguments),
+            )
+            .expect("arguments");
+        let config = Sources::load(matches)
+            .and_then(Sources::check_versions)
+            .and_then(|sources| Config::try_from(&sources));
+        unsafe {
+            for (name, value) in saved {
+                match value {
+                    Some(value) => set_var(name, value),
+                    None => remove_var(name),
+                }
+            }
+        }
+        config.expect("config")
+    }
+
+    /// GIVEN CA bundle variables that are set, empty or missing
+    /// WHEN the config is loaded
+    /// THEN `REQUESTS_CA_BUNDLE` wins unless it is empty, and `CURL_CA_BUNDLE`
+    /// is the fallback.
+    #[parameterized(
+        requests_bundle = {
+            &[("REQUESTS_CA_BUNDLE", "/requests.pem"), ("CURL_CA_BUNDLE", "/curl.pem")],
+            Some("/requests.pem")
+        },
+        empty_requests_bundle = {
+            &[("REQUESTS_CA_BUNDLE", ""), ("CURL_CA_BUNDLE", "/curl.pem")],
+            Some("/curl.pem")
+        },
+        curl_bundle = { &[("CURL_CA_BUNDLE", "/curl.pem")], Some("/curl.pem") },
+        empty_bundles = { &[("REQUESTS_CA_BUNDLE", ""), ("CURL_CA_BUNDLE", "")], None },
+    )]
+    fn the_ca_bundle_falls_back_to_the_curl_bundle(
+        variables: &[(&str, &str)],
+        expected: Option<&str>,
+    ) {
+        let config = config(variables, &[]);
+
+        assert_eq!(
+            config.ca_bundle.value().map(PathBuf::as_path),
+            expected.map(Path::new)
+        );
+    }
+
+    /// GIVEN the verbose and debug options
+    /// WHEN the config is loaded
+    /// THEN one `-v` shows debug logs, and two or `--debug` show trace logs.
+    #[parameterized(
+        default = { &[], LevelFilter::Info },
+        verbose = { &["-v"], LevelFilter::Debug },
+        very_verbose = { &["-vv"], LevelFilter::Trace },
+        debug = { &["--debug"], LevelFilter::Trace },
+    )]
+    fn the_options_set_the_verbosity(arguments: &[&str], expected: LevelFilter) {
+        let config = config(&[], arguments);
+
+        assert_eq!(*config.verbosity.value(), expected);
+    }
+
+    /// GIVEN `GITGUARDIAN_API_URL` without an instance in the environment
+    /// WHEN the config is loaded
+    /// THEN the instance is the dashboard of the API.
+    #[test]
+    fn the_api_url_gives_the_instance() {
+        let api_url = "https://api.eu1.gitguardian.com";
+
+        let config = config(&[("GITGUARDIAN_API_URL", api_url)], &[]);
+
+        let expected = DashboardUrl::from(ApiUrl::from_str(api_url).expect("API URL"));
+        assert_eq!(config.instance.value(), &expected);
+    }
+
+    /// GIVEN `GITGUARDIAN_INSTANCE` and `GITGUARDIAN_API_URL`
+    /// WHEN the config is loaded
+    /// THEN the instance of the environment is the only value.
+    #[test]
+    fn the_instance_of_the_environment_wins_over_the_api_url() {
+        let instance = "https://dashboard.example.com";
+
+        let config = config(
+            &[
+                ("GITGUARDIAN_INSTANCE", instance),
+                ("GITGUARDIAN_API_URL", "https://api.eu1.gitguardian.com"),
+            ],
+            &[],
+        );
+
+        let expected = DashboardUrl::from_str(instance).expect("instance");
+        assert_eq!(
+            config.instance.values(),
+            [ConfigParameterValue::ProcessEnv(expected)]
+        );
+    }
+
+    /// GIVEN an API key
+    /// WHEN it is formatted for debugging
+    /// THEN the key itself does not appear.
+    #[test]
+    fn an_api_key_is_hidden_from_debug_output() {
+        let api_key = ApiKey::from_str("ggtt-v-12345").expect("api key");
+
+        assert!(!format!("{api_key:?}").contains("12345"));
+    }
+
+    /// GIVEN an API timeout as text
+    /// WHEN it is parsed
+    /// THEN only whole seconds from 1 to 3600 are accepted.
+    #[parameterized(
+        lowest = { "1", Some(1) },
+        highest = { "3600", Some(3600) },
+        zero = { "0", None },
+        over_an_hour = { "3601", None },
+        fraction = { "1.5", None },
+        negative = { "-5", None },
+    )]
+    fn an_api_timeout_is_whole_seconds_up_to_an_hour(text: &str, expected: Option<u64>) {
+        let timeout = ApiTimeout::from_str(text).ok();
+
+        assert_eq!(
+            timeout.map(|timeout| timeout.duration().as_secs()),
+            expected
+        );
     }
 }
