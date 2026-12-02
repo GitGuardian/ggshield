@@ -53,7 +53,7 @@ fn main() {
 
 fn run(matches: ArgMatches) -> Result<ExitCode, Error> {
     let cli = GGShield::from_arg_matches(&matches)?;
-    let sources = Sources::load(matches)?;
+    let sources = Sources::load(matches)?.check_versions()?;
     let config = Config::try_from(&sources)?;
     cli.command.run(&sources, &config)
 }

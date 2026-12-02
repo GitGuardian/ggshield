@@ -7,7 +7,29 @@
 //! generic configuration settings from various sources.
 //! It captures how the various sources are prioritized by
 //! default and allows to inspect settings values from all sources.
-#![cfg_attr(not(test), expect(dead_code))]
+
+use std::fmt;
+
+/// Whether a setting or parameter holds a default value, and of which type.
+pub trait DefaultState {
+    type Default<T>;
+}
+
+/// The state of a setting or parameter without a default value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NoDefault;
+
+/// The state of a setting or parameter with a default value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HasDefault;
+
+impl DefaultState for NoDefault {
+    type Default<T> = ();
+}
+
+impl DefaultState for HasDefault {
+    type Default<T> = T;
+}
 
 /// Holds the value of a configuration parameter from a configuration source.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -17,7 +39,6 @@ pub enum ConfigParameterValue<T> {
     ProcessEnv(T),
     LocalConfig(T),
     GlobalConfig(T),
-    DefaultValue(T),
 }
 
 impl<T> ConfigParameterValue<T> {
@@ -27,8 +48,7 @@ impl<T> ConfigParameterValue<T> {
             | Self::DotEnv(value)
             | Self::ProcessEnv(value)
             | Self::LocalConfig(value)
-            | Self::GlobalConfig(value)
-            | Self::DefaultValue(value) => value,
+            | Self::GlobalConfig(value) => value,
         }
     }
 
@@ -39,7 +59,6 @@ impl<T> ConfigParameterValue<T> {
             Self::ProcessEnv(value) => ConfigParameterValue::ProcessEnv(convert(value)),
             Self::LocalConfig(value) => ConfigParameterValue::LocalConfig(convert(value)),
             Self::GlobalConfig(value) => ConfigParameterValue::GlobalConfig(convert(value)),
-            Self::DefaultValue(value) => ConfigParameterValue::DefaultValue(convert(value)),
         }
     }
 
@@ -51,26 +70,29 @@ impl<T> ConfigParameterValue<T> {
             Self::DotEnv(_) => 2,
             Self::LocalConfig(_) => 3,
             Self::GlobalConfig(_) => 4,
-            Self::DefaultValue(_) => 5,
         }
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ConfigParameter<T> {
+pub struct ConfigParameter<T, D: DefaultState = NoDefault> {
     values: Vec<ConfigParameterValue<T>>,
+    default: D::Default<T>,
 }
 
-impl<T> ConfigParameter<T> {
+impl<T, D: DefaultState> ConfigParameter<T, D> {
+    pub(super) fn new(default: D::Default<T>) -> Self {
+        Self {
+            values: Vec::new(),
+            default,
+        }
+    }
+
     pub fn push(&mut self, value: ConfigParameterValue<T>) {
         self.values.push(value);
         self.values.sort_by_key(ConfigParameterValue::rank);
     }
 
-    pub fn value(&self) -> Option<&T> {
-        self.values.first().map(ConfigParameterValue::get)
-    }
-
+    #[cfg_attr(not(test), expect(dead_code))]
     pub fn all(&self) -> impl Iterator<Item = &T> {
         self.values.iter().map(ConfigParameterValue::get)
     }
@@ -80,25 +102,79 @@ impl<T> ConfigParameter<T> {
     }
 }
 
-impl<T> Default for ConfigParameter<T> {
-    fn default() -> Self {
-        Self { values: Vec::new() }
+impl<T> ConfigParameter<T, NoDefault> {
+    pub fn value(&self) -> Option<&T> {
+        self.values.first().map(ConfigParameterValue::get)
     }
 }
 
-impl<T> FromIterator<ConfigParameterValue<T>> for ConfigParameter<T> {
-    fn from_iter<I: IntoIterator<Item = ConfigParameterValue<T>>>(values: I) -> Self {
-        let mut values: Vec<_> = values.into_iter().collect();
-        values.sort_by_key(ConfigParameterValue::rank);
-        Self { values }
+impl<T> ConfigParameter<T, HasDefault> {
+    pub fn with_default(value: T) -> Self {
+        Self::new(value)
+    }
+
+    #[cfg_attr(not(test), expect(dead_code))]
+    pub fn value(&self) -> &T {
+        self.values
+            .first()
+            .map_or(&self.default, ConfigParameterValue::get)
     }
 }
+
+impl<T> Default for ConfigParameter<T, NoDefault> {
+    fn default() -> Self {
+        Self::new(())
+    }
+}
+
+impl<T> FromIterator<ConfigParameterValue<T>> for ConfigParameter<T, NoDefault> {
+    fn from_iter<I: IntoIterator<Item = ConfigParameterValue<T>>>(values: I) -> Self {
+        let mut parameter = Self::default();
+        for value in values {
+            parameter.push(value);
+        }
+        parameter
+    }
+}
+
+impl<T: fmt::Debug, D: DefaultState> fmt::Debug for ConfigParameter<T, D>
+where
+    D::Default<T>: fmt::Debug,
+{
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ConfigParameter")
+            .field("values", &self.values)
+            .field("default", &self.default)
+            .finish()
+    }
+}
+
+impl<T: Clone, D: DefaultState> Clone for ConfigParameter<T, D>
+where
+    D::Default<T>: Clone,
+{
+    fn clone(&self) -> Self {
+        Self {
+            values: self.values.clone(),
+            default: self.default.clone(),
+        }
+    }
+}
+
+impl<T: PartialEq, D: DefaultState> PartialEq for ConfigParameter<T, D>
+where
+    D::Default<T>: PartialEq,
+{
+    fn eq(&self, other: &Self) -> bool {
+        self.values == other.values && self.default == other.default
+    }
+}
+
+impl<T: Eq, D: DefaultState> Eq for ConfigParameter<T, D> where D::Default<T>: Eq {}
 
 #[cfg(test)]
 mod tests {
-    use super::ConfigParameterValue::{
-        CommandArg, DefaultValue, DotEnv, GlobalConfig, LocalConfig, ProcessEnv,
-    };
+    use super::ConfigParameterValue::{CommandArg, DotEnv, GlobalConfig, LocalConfig, ProcessEnv};
     use super::*;
 
     /// GIVEN a parameter without a value from any source
@@ -115,11 +191,10 @@ mod tests {
     /// GIVEN one value from every source, given from the lowest to the highest
     /// WHEN the values are listed
     /// THEN they are in the order command argument, process environment, `.env`,
-    /// local config, global config, default.
+    /// local config, global config.
     #[test]
     fn values_are_ordered_by_the_precedence_of_their_source() {
         let parameter: ConfigParameter<&str> = [
-            DefaultValue("default"),
             GlobalConfig("global"),
             LocalConfig("local"),
             DotEnv("dotenv"),
@@ -137,7 +212,6 @@ mod tests {
                 DotEnv("dotenv"),
                 LocalConfig("local"),
                 GlobalConfig("global"),
-                DefaultValue("default"),
             ]
         );
         assert_eq!(parameter.value(), Some(&"argument"));
@@ -148,12 +222,12 @@ mod tests {
     /// THEN the default is resolved first, and the global config value after.
     #[test]
     fn the_default_is_resolved_until_a_source_sets_a_value() {
-        let mut parameter: ConfigParameter<u32> = [DefaultValue(60)].into_iter().collect();
-        assert_eq!(parameter.value(), Some(&60));
+        let mut parameter = ConfigParameter::with_default(60);
+        assert_eq!(parameter.value(), &60);
 
         parameter.push(GlobalConfig(90));
 
-        assert_eq!(parameter.value(), Some(&90));
+        assert_eq!(parameter.value(), &90);
     }
 
     /// GIVEN a value from the `.env` file

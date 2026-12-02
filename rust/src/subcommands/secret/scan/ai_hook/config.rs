@@ -382,7 +382,7 @@ pub fn cache_dir() -> Option<PathBuf> {
 /// the file replaces the process environment.
 fn variable(sources: &Sources, name: &'static str) -> Option<String> {
     let parameter = sources
-        .setting::<String>(Setting::new().variable(name))
+        .setting::<String, _>(Setting::new().variable(name))
         .ok()?;
     let values = parameter.values();
     values
