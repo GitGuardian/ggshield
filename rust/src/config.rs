@@ -73,7 +73,6 @@ pub struct ApiKey(String);
 
 impl ApiKey {
     /// Returns the key in clear text.
-    #[expect(dead_code)]
     pub fn expose(&self) -> &str {
         &self.0
     }
@@ -93,7 +92,6 @@ pub struct ApiTimeout(Duration);
 
 impl ApiTimeout {
     /// Returns the timeout as a duration.
-    #[cfg_attr(not(test), expect(dead_code))]
     pub fn duration(self) -> Duration {
         self.0
     }

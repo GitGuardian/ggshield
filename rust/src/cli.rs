@@ -6,6 +6,7 @@ use gg_url::DashboardUrl;
 use crate::config::{Config, Sources};
 use crate::error::Error;
 use crate::exit_code::{ExitCode, ExitCodePolicy};
+use crate::services::Services;
 
 /// ggshield's command-line interface.
 #[derive(Debug, Parser)]
@@ -33,7 +34,12 @@ impl Subcommand {
         match *self {}
     }
 
-    pub fn run(self, _sources: &Sources, _config: Config) -> Result<ExitCode, Error> {
+    pub fn run(
+        self,
+        _services: &Services,
+        _sources: &Sources,
+        _config: Config,
+    ) -> Result<ExitCode, Error> {
         match self {}
     }
 }

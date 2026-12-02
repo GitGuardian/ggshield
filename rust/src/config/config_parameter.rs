@@ -113,7 +113,6 @@ impl<T> ConfigParameter<T, HasDefault> {
         Self::new(value)
     }
 
-    #[cfg_attr(not(test), expect(dead_code))]
     pub fn value(&self) -> &T {
         self.values
             .first()

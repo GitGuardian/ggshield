@@ -31,6 +31,8 @@ fn reason(error: &Error) -> String {
         | Cause::UnrecognizedAgent
         | Cause::Unauthorized
         | Cause::CredentialStore(_)
+        | Cause::TokenStore(_)
+        | Cause::MissingScopes(_)
         | Cause::Config(_)
         | Cause::FileSystem(_)
         | Cause::Usage(_)
@@ -39,6 +41,7 @@ fn reason(error: &Error) -> String {
         Cause::InvalidUrlScheme { .. }
         | Cause::Tls(_)
         | Cause::ServerUnavailable(_)
+        | Cause::ApiClient(_)
         | Cause::UnexpectedResponse(_)
         | Cause::Internal => format!("ggshield could not scan ({summary})"),
     }
@@ -47,6 +50,8 @@ fn reason(error: &Error) -> String {
 fn remediation(cause: &Cause) -> Option<String> {
     match cause {
         Cause::HookInput(_)
+        | Cause::TokenStore(_)
+        | Cause::MissingScopes(_)
         | Cause::Config(_)
         | Cause::FileSystem(_)
         | Cause::Usage(_)
@@ -71,6 +76,7 @@ fn remediation(cause: &Cause) -> Option<String> {
         Cause::InvalidUrlScheme { .. }
         | Cause::Tls(_)
         | Cause::ServerUnavailable(_)
+        | Cause::ApiClient(_)
         | Cause::UnexpectedResponse(_)
         | Cause::Internal => Some("Run 'ggshield api-status' to diagnose.".into()),
     }

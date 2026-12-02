@@ -51,6 +51,10 @@ gg_fs = "0.4.0"
 dotenv = { package = "dotenv-ng", version = "1.0.0" }
 log = "0.4.35"
 clap = { version = "4.6.10", features = ["derive"] }
+bytes = "1.12.1"
+gg_credential_store = { git = "https://github.com/GitGuardian/rust-libraries", tag = "gg_credential_store-v0.2.0" }
+gitguardian-client = { version = "0.3.1", default-features = false, features = ["ureq"] }
+gitguardian-api = "0.3.1"
 
 # O_NOFOLLOW and getuid for the cache files' ownership checks, flock for the
 # keyring lock. Already in the tree transitively; std exposes none of them.

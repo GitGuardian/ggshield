@@ -9,6 +9,7 @@ mod config;
 mod dispatch;
 mod error;
 mod exit_code;
+mod services;
 mod subcommands;
 #[cfg(test)]
 mod test_support;
@@ -24,6 +25,7 @@ use crate::cli::GGShield;
 use crate::config::{Config, Sources};
 use crate::error::{Cause, Error};
 use crate::exit_code::{ExitCode, ExitCodePolicy};
+use crate::services::Services;
 use crate::subcommands::secret::scan::ai_hook;
 
 fn main() {
@@ -54,7 +56,8 @@ fn run(matches: ArgMatches) -> Result<ExitCode, Error> {
     let sources = Sources::load(matches)?.check_versions()?;
     let exit_code_policy = cli.command.exit_code_policy(&sources);
     let config = Config::try_from(&sources)?;
-    let result = cli.command.run(&sources, config);
+    let services = Services::new(&config)?;
+    let result = cli.command.run(&services, &sources, config);
     if let Err(error) = &result {
         report(error);
     }

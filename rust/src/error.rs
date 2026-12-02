@@ -5,6 +5,8 @@
 //! use the `context` vector to add context-specific information to an error.
 use std::error::Error as StdError;
 
+use gitguardian_api::models::api_token::scope::ApiTokenScope;
+
 use crate::config::ConfigError;
 use crate::subcommands::secret::scan::ai_hook::config::CredentialStoreError;
 use crate::subcommands::secret::scan::ai_hook::{ApiError, HookInputError};
@@ -29,6 +31,15 @@ pub enum Cause {
     Unauthorized,
     #[error(transparent)]
     CredentialStore(#[from] CredentialStoreError),
+    #[error(transparent)]
+    TokenStore(#[from] gg_credential_store::CredentialStoreError),
+    #[error(
+        "the GitGuardian token is missing the required scopes: {}",
+        .0.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ")
+    )]
+    MissingScopes(Vec<ApiTokenScope>),
+    #[error(transparent)]
+    ApiClient(gitguardian_client::Error),
     #[error("ggshield could not load its configuration")]
     Config(#[from] ConfigError),
     #[error("Invalid scheme for {kind} URL '{url}', expected HTTPS")]
