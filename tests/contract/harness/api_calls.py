@@ -41,9 +41,9 @@ class Request:
     method: str
     uri: str
     body: Optional[str] = None
-    # In api_calls.yaml: the headers checked (value, or ANY_VALUE). For an incoming
-    # request: every header it was sent with.
-    headers: Dict[str, str] = field(default_factory=dict)
+    # In api_calls.yaml: the headers checked (value, ANY_VALUE, or None for "must
+    # not be sent"). For an incoming request: every header it was sent with.
+    headers: Dict[str, Optional[str]] = field(default_factory=dict)
 
     def key(self) -> Tuple[str, str, Tuple[Tuple[str, str], ...], str]:
         """What two requests must share to be the same request.
@@ -105,6 +105,10 @@ def check_headers(entry: Request, actual: Request) -> List[str]:
     errors = []
     for name, expected in entry.headers.items():
         value = sent.get(name.lower())
+        if expected is None:
+            if value is not None:
+                errors.append(f"header {name}: must not be sent, actual {value!r}")
+            continue
         if value is None:
             errors.append(f"header {name} missing")
         elif expected != ANY_VALUE and value != expected:
@@ -158,7 +162,10 @@ def load(path: Path) -> List[Call]:
                     method=req["method"],
                     uri=req["uri"],
                     body=req.get("body"),
-                    headers={k: str(v) for k, v in (req.get("headers") or {}).items()},
+                    headers={
+                        k: None if v is None else str(v)
+                        for k, v in (req.get("headers") or {}).items()
+                    },
                 ),
                 response=Response(
                     status=int(resp.get("status", 200)),

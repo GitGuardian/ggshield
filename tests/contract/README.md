@@ -119,6 +119,8 @@ stderr: full
 API requests must match `api_calls.yaml` (method, path, query, JSON body), in
 any order; an unexpected or missing call fails the test. The headers a call
 lists are checked too: a value is compared exactly (`Token {{api_key}}`
-for the fake key), `'*'` only requires the header to be present, and headers
+for the fake key), `'*'` only requires the header to be present, `null` requires it to be absent
+(`--record-api` writes `null` for the `absence_recorded` headers of
+`scrub.yaml` that were not sent), and headers
 not listed are ignored. `--record-api` decides which headers to save from the
 `request_headers` lists in `scrub.yaml`, and saves calls in a stable order.

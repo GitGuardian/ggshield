@@ -133,3 +133,21 @@ def test_unreachable_real_api_is_reported_and_not_recorded() -> None:
     assert mock.recorded == []
     assert len(mock.failed) == 1
     assert mock.failed[0].startswith("GET /v1/health: ")
+
+
+def test_header_recorded_as_null_must_not_be_sent() -> None:
+    """
+    GIVEN a recorded call whose GGShield-Machine-Hostname is null
+    WHEN the request sends that header
+    THEN it is reported as a header that must not be sent
+    """
+    with ReplayMockServer([_health_call({"GGShield-Machine-Hostname": None})]) as mock:
+        _get_health(mock, {})
+    assert mock.errors == []
+
+    with ReplayMockServer([_health_call({"GGShield-Machine-Hostname": None})]) as mock:
+        _get_health(mock, {"GGShield-Machine-Hostname": "my-laptop"})
+    assert mock.errors == [
+        "GET /v1/health: header GGShield-Machine-Hostname: must not be sent,"
+        " actual 'my-laptop'"
+    ]

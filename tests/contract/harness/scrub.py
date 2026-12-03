@@ -57,6 +57,7 @@ def scrub(calls: List[Call]) -> List[Call]:
     request_rules = rules.get("request_headers") or {}
     exact = [p.lower() for p in request_rules.get("exact") or []]
     presence_only = [p.lower() for p in request_rules.get("presence_only") or []]
+    absence_recorded = request_rules.get("absence_recorded") or []
 
     mapping: Dict[str, str] = {}  # real value -> fake value, as text
 
@@ -97,6 +98,10 @@ def scrub(calls: List[Call]) -> List[Call]:
                 kept[name] = _apply_mapping(value, mapping)
             elif _matches_any(name, presence_only):
                 kept[name] = ANY_VALUE
+        sent = {name.lower() for name in request.headers}
+        for name in absence_recorded:
+            if name.lower() not in sent:
+                kept[name] = None  # must not be sent on replay
         request.headers = kept
     return calls
 

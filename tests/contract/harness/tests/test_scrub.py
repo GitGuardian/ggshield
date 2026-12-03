@@ -39,6 +39,8 @@ def test_scrub_keeps_only_listed_request_headers() -> None:
         "Authorization": "Token {{api_key}}",
         "User-Agent": "*",
         "GGShield-Machine-Hostname": "*",
+        # In absence_recorded and not sent: must stay absent on replay
+        "GGShield-Repository-URL": None,
     }
 
 
@@ -102,3 +104,17 @@ def test_paths_without_scrub_entry_are_listed() -> None:
     ]
 
     assert scrub.unreviewed_paths(calls) == ["/v1/new_route"]
+
+
+def test_absent_hostname_is_recorded_as_null() -> None:
+    """
+    GIVEN a scan request sent without GGShield-Machine-Hostname (endpoint
+    registration off)
+    WHEN the calls are scrubbed
+    THEN the header is saved as null, so it must stay absent on replay
+    """
+    recorded = _call("POST", "/v1/multiscan", {"Authorization": "Token {{api_key}}"})
+
+    (scrubbed,) = scrub.scrub([recorded])
+
+    assert scrubbed.request.headers["GGShield-Machine-Hostname"] is None

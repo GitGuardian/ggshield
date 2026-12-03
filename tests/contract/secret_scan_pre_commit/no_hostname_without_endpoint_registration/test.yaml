@@ -1,0 +1,8 @@
+# With endpoint_registration: false in the local config, the scan request must
+# not send the machine's hostname (GGShield-Machine-Hostname).
+setup:
+  - [git, init]
+  - [git, add, config.env]
+command: [secret, scan, pre-commit]
+# api_calls.yaml is hand-written: copied from one_staged_file, hostname header set to null.
+record_api: false

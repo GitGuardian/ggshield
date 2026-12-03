@@ -47,3 +47,6 @@ request_headers:
     - GGShield-Python-Version
     - GGShield-Machine-*
     - GGShield-Repository-URL
+  absence_recorded: # when not sent, saved as null: must not be sent on replay
+    - GGShield-Machine-Hostname # not sent with endpoint_registration: false, or in CI
+    - GGShield-Repository-URL # not sent outside a repository with a remote
