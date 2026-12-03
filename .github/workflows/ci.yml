@@ -159,6 +159,21 @@ jobs:
         env:
           FUNCTEST_ARGS: '-m "not uses_gitguardian_api"'
 
+      - name: Run contract tests (Rust)
+        # Runs the wheel built above, the layout users install: the Rust
+        # `ggshield` dispatcher next to `ggshield-py`, to which it hands the
+        # commands not ported yet. One run covers every command. Only the local
+        # mock API is used, so no secret is needed. One Python version per OS is
+        # enough: the binary does not depend on it. 3.13, not 3.9: on macOS, uv
+        # would pick Apple's Python 3.9, which warns about LibreSSL on stderr.
+        if: matrix.python-version == '3.13'
+        shell: bash
+        run: |
+          uv venv "$RUNNER_TEMP/wheel-venv"
+          uv pip install --python "$RUNNER_TEMP/wheel-venv" dist/*.whl
+          if [ "$RUNNER_OS" = Windows ]; then bin=Scripts/ggshield.exe; else bin=bin/ggshield; fi
+          uv run pytest tests/contract --impl=rust --rust-bin="$RUNNER_TEMP/wheel-venv/$bin"
+
   functest_api:
     name: Functional tests (API)
     # See note about steps requiring the GITGUARDIAN_API at the top of this file
