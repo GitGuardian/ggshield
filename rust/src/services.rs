@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use gg_credential_store::{CredentialStore, ReadRequest};
+use gg_fs::locations::{Dir, Locations};
 use gg_url::ApiUrl;
 use gitguardian_api::api::v1::api_token::RetrieveCurrentApiToken;
 use gitguardian_api::error::{ApiError, BuildError};
@@ -17,8 +18,13 @@ use ureq::Agent;
 
 use crate::config::Config;
 use crate::error::{Cause, Error};
+use crate::scan_pipeline::ScanCache;
 use crate::subcommands::secret::scan::ai_hook::ApiError as ServerError;
 use crate::tls;
+use crate::ui::Ui;
+
+/// How long an entry of the scan cache stays fresh.
+const SCAN_CACHE_TTL: Duration = Duration::from_secs(15 * 60);
 
 /// The handles that the commands of the process share.
 pub struct Services {
@@ -26,6 +32,13 @@ pub struct Services {
     pub agent: Agent,
     /// The store of the GitGuardian tokens.
     pub credential_store: CredentialStore,
+    /// The cache of scan results. `None` if the cache directory of ggshield cannot be
+    /// found.
+    #[expect(dead_code)]
+    pub scan_cache: Option<ScanCache>,
+    /// The messages and the progress shown to the person who runs the command.
+    #[expect(dead_code)]
+    pub ui: Ui,
 }
 
 /// A client of the GitGuardian API, with the instance and the token it uses.
@@ -45,6 +58,10 @@ impl Services {
     /// Returns the services for `config`.
     pub fn new(config: &Config) -> Result<Self, Error> {
         let ca_bundle = config.ca_bundle.value().map(PathBuf::as_path);
+        let scan_cache = Locations::current()
+            .dir(Dir::Cache)
+            .ok()
+            .map(|directory| ScanCache::new(&directory, SCAN_CACHE_TTL));
         Ok(Self {
             agent: tls::agent(
                 *config.insecure.value(),
@@ -52,6 +69,8 @@ impl Services {
                 config.api_timeout.value().duration(),
             )?,
             credential_store: CredentialStore::new()?,
+            scan_cache,
+            ui: Ui::new(*config.verbosity.value()),
         })
     }
 

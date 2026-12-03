@@ -15,6 +15,7 @@ mod subcommands;
 #[cfg(test)]
 mod test_support;
 mod tls;
+mod ui;
 mod utils;
 
 use std::env::args_os;
@@ -25,7 +26,7 @@ use clap::{ArgMatches, CommandFactory, FromArgMatches};
 
 use crate::cli::GGShield;
 use crate::config::{Config, Sources};
-use crate::error::{Cause, Error};
+use crate::error::Error;
 use crate::exit_code::{ExitCode, ExitCodePolicy};
 use crate::services::Services;
 use crate::subcommands::secret::scan::ai_hook;
@@ -46,7 +47,7 @@ fn main() {
     let code = match run(matches) {
         Ok(code) => code,
         Err(error) => {
-            report(&error);
+            ui::print_error(&error);
             ExitCodePolicy::default().apply_to(&Err(error))
         }
     };
@@ -61,17 +62,7 @@ fn run(matches: ArgMatches) -> Result<ExitCode, Error> {
     let services = Services::new(&config)?;
     let result = cli.command.run(&services, &sources, config);
     if let Err(error) = &result {
-        report(error);
+        ui::print_error(error);
     }
     Ok(exit_code_policy.apply_to(&result))
-}
-
-/// Prints `error` on stderr.
-fn report(error: &Error) {
-    match error.cause() {
-        Cause::Usage(usage) => {
-            let _ = usage.print();
-        }
-        _ => eprintln!("Error: {error}"),
-    }
 }
