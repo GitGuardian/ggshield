@@ -28,7 +28,8 @@ Files the command writes are found by comparing the sandbox before and after
 the run (the cache folder is left out). In a `.git` folder, only `config` and
 `hooks/` are compared: the index, logs and refs change whenever git runs. A `.git` folder is stored as `_git` under
 `expected/files/`, since git refuses to track a path containing `.git`. Files it deletes are listed in
-`expected.yaml` under `deleted_files`. Binary files are compared byte for byte.
+`expected.yaml` under `deleted_files`. Only text files are supported: a command
+that writes a binary file fails the test (no ported command does).
 For text files, `expected.yaml` lists a compare mode per file under `files:`,
 set by `--record`: `data` for `.yaml`, `.yml` and `.json` (parsed and compared
 as data, so formatting, key order and comments don't matter), `full` for the

@@ -11,8 +11,9 @@ and their entries in expected.yaml:
       config/auth_config.yaml: '0600'
     deleted_files: [config/auth_config.yaml]   # only when the command deletes some
 
-Text files get placeholders and \\n line endings, like outputs; binary files
-are kept as bytes and compared byte for byte.
+Written files get placeholders and \\n line endings, like outputs. Only text
+files are supported: no ported command writes a binary file (plugin install
+does, and plugins are not ported), so a binary one fails the run.
 
 Git refuses to track a path containing a `.git` folder, so a `.git` folder is
 stored as `_git` under expected/files/ (expected.yaml keeps the real path).
@@ -25,17 +26,17 @@ import shutil
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Set, Union
+from typing import Any, Callable, Dict, List, Optional, Set
 
 import yaml
 
-from .files import decode_text, write_utf8
+from .files import decode_text, read_utf8, write_utf8
 from .sandbox import CHECKS_PERMISSIONS, FileState
 from .text import canonical_json, diff, indent, unix_newlines
 
 
-# Text content (placeholders applied) or raw bytes for binary files
-Content = Union[str, bytes]
+class BinaryFileWritten(Exception):
+    """The command wrote a file that is not UTF-8 text."""
 
 
 class CompareMode(str, Enum):
@@ -62,7 +63,8 @@ _STORED_GIT_FOLDER = "_git"
 @dataclass
 class WrittenFiles:
     # Files the command created or changed, keyed <folder>/<path>
-    files: Dict[str, Content] = field(default_factory=dict)
+    # Text content, placeholders applied
+    files: Dict[str, str] = field(default_factory=dict)
     # Their permissions, e.g. {"config/auth_config.yaml": "0600"}
     # (`file_modes` in expected.yaml)
     permissions: Dict[str, str] = field(default_factory=dict)
@@ -75,9 +77,18 @@ class WrittenFiles:
         deleted: List[str],
         collapse: Callable[[str], str],
     ) -> WrittenFiles:
+        texts = {key: decode_text(data) for key, (data, _) in written.items()}
+        binary = sorted(key for key, text in texts.items() if text is None)
+        if binary:
+            raise BinaryFileWritten(
+                "The command wrote binary files, which contract tests don't"
+                " support (text files only): " + ", ".join(binary)
+            )
         return cls(
             files={
-                key: _as_content(data, collapse) for key, (data, _) in written.items()
+                key: collapse(unix_newlines(text))
+                for key, text in texts.items()
+                if text is not None
             },
             permissions=(
                 {key: f"{mode:04o}" for key, (_, mode) in written.items()}
@@ -99,10 +110,7 @@ def record(
     for key, content in written.files.items():
         path = files_dir / stored_path(key)
         path.parent.mkdir(parents=True, exist_ok=True)
-        if isinstance(content, bytes):
-            path.write_bytes(content)
-        else:
-            write_utf8(path, content)
+        write_utf8(path, content)
 
     entries: Dict[str, Any] = {}
     previous_compare_modes = previous.get("files") or {}
@@ -131,7 +139,8 @@ def compare(
         for key in sorted(recorded - actual)
     ]
     failures += [
-        f"file {key}: written, but not expected:\n" + indent(_show(written.files[key]))
+        f"file {key}: written, but not expected:\n"
+        + indent(written.files[key] or "<empty>")
         for key in sorted(actual - recorded)
     ]
     compare_modes = spec.get("files") or {}
@@ -141,7 +150,7 @@ def compare(
         for failure in (
             _compare_content(
                 key,
-                (files_dir / stored_path(key)).read_bytes(),
+                read_utf8(files_dir / stored_path(key)),
                 written.files[key],
                 mode,
             ),
@@ -165,13 +174,6 @@ def default_compare_mode(key: str) -> str:
         CompareMode.DATA if key.lower().endswith(DATA_EXTENSIONS) else CompareMode.FULL
     )
     return mode.value  # a plain str: yaml.safe_dump refuses Enum members
-
-
-def _as_content(data: bytes, collapse: Callable[[str], str]) -> Content:
-    text = decode_text(data)
-    if text is None:
-        return data
-    return collapse(unix_newlines(text))
 
 
 def _canonical_data(text: str) -> Optional[str]:
@@ -210,14 +212,8 @@ def _recorded_keys(files_dir: Path) -> Set[str]:
 
 
 def _compare_content(
-    key: str, recorded: bytes, content: Content, mode: str
+    key: str, recorded_text: str, content: str, mode: str
 ) -> Optional[str]:
-    # Bytes first: the recording may be binary while the run wrote text
-    if isinstance(content, bytes):
-        return None if recorded == content else f"file {key}: binary content differs"
-    recorded_text = decode_text(recorded)
-    if recorded_text is None:
-        return f"file {key}: expected binary content, got text:\n" + indent(content)
     if mode == CompareMode.DATA:
         return _compare_file_data(key, recorded_text, content)
     if mode == CompareMode.FULL:
@@ -255,9 +251,3 @@ def _compare_file_data(key: str, recorded: str, actual: str) -> Optional[str]:
     return f"file {key} (compared as data):\n" + diff(
         expected_data, actual_data, f"expected/files/{stored_path(key)}"
     )
-
-
-def _show(content: Content) -> str:
-    if isinstance(content, bytes):
-        return f"<{len(content)} bytes of binary content>"
-    return content or "<empty>"

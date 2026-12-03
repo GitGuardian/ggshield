@@ -7,7 +7,7 @@ import pytest
 import yaml
 
 from tests.contract.harness import expected
-from tests.contract.harness.expected_files import WrittenFiles
+from tests.contract.harness.expected_files import BinaryFileWritten, WrittenFiles
 from tests.contract.harness.placeholders import Placeholders
 
 
@@ -19,15 +19,15 @@ def _outputs(files: dict) -> expected.Outputs:
 
 def test_written_files_are_compared(tmp_path: Path) -> None:
     """
-    GIVEN a recorded test that wrote a text file and a binary file
-    WHEN a run writes different content, an extra file, and not the binary
-    THEN each problem is reported, the text one with a diff
+    GIVEN a recorded test that wrote two files
+    WHEN a run writes different content, an extra file, and not the second one
+    THEN each problem is reported, the changed one with a diff
     """
     expected_dir = tmp_path / "expected"
     expected.record(
         expected_dir,
         _outputs(
-            {"config/auth_config.yaml": "lifetime: 30\n", "data/blob.bin": b"\x00\x01"}
+            {"config/auth_config.yaml": "lifetime: 30\n", "data/notes.txt": "note\n"}
         ),
     )
     assert (
@@ -36,7 +36,7 @@ def test_written_files_are_compared(tmp_path: Path) -> None:
             _outputs(
                 {
                     "config/auth_config.yaml": "lifetime: 30\n",
-                    "data/blob.bin": b"\x00\x01",
+                    "data/notes.txt": "note\n",
                 }
             ),
         )
@@ -48,27 +48,28 @@ def test_written_files_are_compared(tmp_path: Path) -> None:
         _outputs({"config/auth_config.yaml": "lifetime: 60\n", "work/extra.txt": "x"}),
     )
 
-    assert failures[0] == "file data/blob.bin: expected to be written, but was not"
+    assert failures[0] == "file data/notes.txt: expected to be written, but was not"
     assert failures[1].startswith("file work/extra.txt: written, but not expected")
     # A .yaml file: compared as data, so the diff shows the canonical form
     assert failures[2].startswith("file config/auth_config.yaml (compared as data)")
     assert '-  "lifetime": 30' in failures[2] and '+  "lifetime": 60' in failures[2]
 
 
-def test_binary_recording_against_text_is_reported(tmp_path: Path) -> None:
+def test_binary_written_file_is_refused() -> None:
     """
-    GIVEN a test that recorded a binary file
-    WHEN a run writes text to the same file
-    THEN a failure is reported (not a decoding crash), showing the text
+    GIVEN a command that wrote a text file and a binary file
+    WHEN its changes are collected
+    THEN the run fails, naming the binary file (only text files are supported)
     """
-    expected_dir = tmp_path / "expected"
-    expected.record(expected_dir, _outputs({"data/blob.bin": b"\xff\xfe"}))
+    written = {
+        "work/notes.txt": (b"note\n", 0o644),
+        "data/blob.bin": (b"\xff\xfe\x00", 0o644),
+    }
 
-    failures = expected.compare(expected_dir, _outputs({"data/blob.bin": "hello"}))
+    with pytest.raises(BinaryFileWritten) as error:
+        WrittenFiles.from_changes(written, [], lambda text: text)
 
-    assert failures == [
-        "file data/blob.bin: expected binary content, got text:\n    hello\n"
-    ]
+    assert str(error.value).endswith("data/blob.bin")
 
 
 posix_only = pytest.mark.skipif(os.name == "nt", reason="no POSIX file modes")

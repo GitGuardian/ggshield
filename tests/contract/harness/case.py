@@ -11,6 +11,7 @@ import pytest
 
 from . import api_calls, expected, runner, scrub, spec
 from .environment import check_rust_bin, ggshield_command
+from .expected_files import BinaryFileWritten
 from .mock_server import MockServer, RecordMockServer, ReplayMockServer
 
 
@@ -151,7 +152,7 @@ class ContractCase(pytest.Item):
             return runner.run(
                 test_spec, self.folder, ggshield, server, self.sandbox_root
             )
-        except runner.SetupError as error:
+        except (runner.SetupError, BinaryFileWritten) as error:
             raise ContractFailure([str(error)])  # shows the sandbox path
 
     def _make_sandbox_root(self) -> Path:
