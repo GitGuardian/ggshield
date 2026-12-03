@@ -35,6 +35,9 @@ pub struct SecretScanArgs {
     /// Exclude results from a detector.
     #[arg(long, short = 'b', value_name = "DETECTOR", global = true)]
     pub banlist_detector: Vec<String>,
+    /// Display full details about the dashboard incident if one is found (JSON and SARIF formats only). Requires the 'incidents:read' scope.
+    #[arg(long, global = true)]
+    pub with_incident_details: bool,
     /// Do not ignore any secret. Possible ignore-reason is shown as well.
     #[arg(long, global = true)]
     pub all_secrets: bool,
@@ -98,7 +101,7 @@ impl SecretScanArgs {
             ignored_matches: ignored_matches.all().flatten().cloned().collect(),
             ignored_paths: ignored_paths.all().flatten().cloned().collect(),
             ignore_known_secrets: flag("ignore_known_secrets", "secret.ignore_known_secrets"),
-            with_incident_details: false,
+            with_incident_details: flag("with_incident_details", "secret.with_incident_details"),
             all_secrets: flag("all_secrets", "secret.all_secrets"),
             prereceive_remediation_message: prereceive_remediation_message
                 .value()
@@ -118,7 +121,7 @@ mod tests {
     use std::collections::BTreeSet;
 
     use super::*;
-    use crate::test_support::secret_config;
+    use crate::utils::test_utils::secret_config;
 
     /// GIVEN ignore lists in the config file and on the command line
     /// WHEN the secret config is built

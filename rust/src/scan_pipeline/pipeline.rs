@@ -129,22 +129,8 @@ mod tests {
     use yare::parameterized;
 
     use super::*;
-    use crate::scan_pipeline::{ExtendedMatch, IgnoreReason, Origin, Secret};
-    use crate::test_support::secret_config;
-
-    fn secret(detector: &str, value: &str, ignored: Option<IgnoreKind>) -> Secret {
-        Secret {
-            policy: "Secrets detection".to_string(),
-            detector_display_name: detector.to_string(),
-            matches: vec![ExtendedMatch::new("token".into(), value.into(), &[], None)],
-            known_secret: false,
-            ignore_reason: ignored.map(|kind| IgnoreReason { kind, detail: None }),
-            validity: None,
-            incident_url: None,
-            documentation_url: None,
-            vault: None,
-        }
-    }
+    use crate::scan_pipeline::Secret;
+    use crate::utils::test_utils::{ignored_secret, scanned, secret, secret_config};
 
     fn detectors(secrets: &[Secret]) -> Vec<&str> {
         secrets
@@ -179,19 +165,14 @@ mod tests {
         ignored_counts: &[(IgnoreKind, usize)],
     ) {
         let config = secret_config("version: 2\n", arguments);
-        let mut scanned = Scanned {
-            origin: Origin::Document {
-                docset: "docset.jsonl".into(),
-                id: "doc-1".into(),
-            },
-            secrets: vec![
-                secret("AWS Keys", "a1", None),
-                secret("Slack", "b2", Some(IgnoreKind::IgnoredDetector)),
-                secret("GitHub", "c3", Some(IgnoreKind::KnownSecret)),
+        let mut scanned = scanned(
+            "doc-1",
+            vec![
+                secret("AWS Keys", "a1"),
+                ignored_secret("Slack", "b2", IgnoreKind::IgnoredDetector),
+                ignored_secret("GitHub", "c3", IgnoreKind::KnownSecret),
             ],
-            ignored_secrets: Vec::new(),
-            cache_key: None,
-        };
+        );
         let mut summary = Summary::default();
 
         Pipeline::stateless().process_scanned_event(&mut scanned, &config, &mut summary);

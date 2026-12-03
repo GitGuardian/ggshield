@@ -37,7 +37,6 @@ pub struct Services {
 }
 
 /// A client of the GitGuardian API, with the instance and the token it uses.
-#[expect(dead_code)]
 pub struct ApiClient {
     /// The client.
     pub client: Client,
@@ -147,13 +146,9 @@ impl From<ClientError> for Cause {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::utils::test_utils::status_error;
 
-    fn status_error(status: StatusCode) -> ClientError {
-        ClientError::Api(ApiError::Status {
-            status,
-            detail: r#"{"detail": "message"}"#.into(),
-        })
-    }
+    const DETAIL: &str = r#"{"detail": "message"}"#;
 
     /// GIVEN errors of the API client
     /// WHEN they are converted to causes
@@ -162,11 +157,11 @@ mod tests {
     #[test]
     fn client_errors_become_distinct_causes() {
         assert!(matches!(
-            Cause::from(status_error(StatusCode::UNAUTHORIZED)),
+            Cause::from(status_error(401, DETAIL)),
             Cause::Unauthorized
         ));
         assert!(matches!(
-            Cause::from(status_error(StatusCode::BAD_GATEWAY)),
+            Cause::from(status_error(502, DETAIL)),
             Cause::ServerUnavailable(ServerError::Status { status: 502, detail: Some(detail) })
                 if detail == "message"
         ));
@@ -175,7 +170,7 @@ mod tests {
             Cause::ServerUnavailable(ServerError::Transport(_))
         ));
         assert!(matches!(
-            Cause::from(status_error(StatusCode::FORBIDDEN)),
+            Cause::from(status_error(403, DETAIL)),
             Cause::ApiClient(_)
         ));
     }
