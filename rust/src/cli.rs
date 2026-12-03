@@ -2,11 +2,15 @@ use std::path::PathBuf;
 
 use clap::{ArgAction, Args, Parser};
 use gg_url::DashboardUrl;
+use uuid::Uuid;
 
 use crate::config::{Config, Sources};
 use crate::error::Error;
 use crate::exit_code::{ExitCode, ExitCodePolicy};
 use crate::services::Services;
+use crate::subcommands::secret::scan::docset;
+use crate::subcommands::secret::scan::{SecretScanCommand, SecretScanSubcommand};
+use crate::subcommands::secret::{SecretCommand, SecretSubcommand};
 
 /// ggshield's command-line interface.
 #[derive(Debug, Parser)]
@@ -25,22 +29,37 @@ pub struct GGShield {
 
 /// Subcommands of the ggshield CLI
 #[derive(Debug, clap::Subcommand)]
-pub enum Subcommand {}
+pub enum Subcommand {
+    Secret(SecretCommand),
+}
 
 impl Subcommand {
     /// Returns how the configuration changes the exit code of the
     /// command.
-    pub fn exit_code_policy(&self, _sources: &Sources) -> ExitCodePolicy {
-        match *self {}
+    pub fn exit_code_policy(&self, sources: &Sources) -> ExitCodePolicy {
+        match self {
+            Subcommand::Secret(SecretCommand {
+                command: SecretSubcommand::Scan(_),
+            }) => ExitCodePolicy::new(sources),
+        }
     }
 
     pub fn run(
         self,
-        _services: &Services,
-        _sources: &Sources,
-        _config: Config,
+        services: &Services,
+        sources: &Sources,
+        config: Config,
     ) -> Result<ExitCode, Error> {
-        match self {}
+        let command_id = Uuid::new_v4();
+        match self {
+            Subcommand::Secret(SecretCommand {
+                command:
+                    SecretSubcommand::Scan(SecretScanCommand {
+                        args: scan_args,
+                        command: SecretScanSubcommand::Docset(args),
+                    }),
+            }) => docset::run(args, scan_args, sources, config, services, command_id),
+        }
     }
 }
 

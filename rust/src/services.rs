@@ -29,10 +29,8 @@ pub struct Services {
     /// The store of the GitGuardian tokens.
     pub credential_store: CredentialStore,
     /// The scan pipeline, with its scan cache.
-    #[expect(dead_code)]
     pub pipeline: Pipeline,
     /// The messages and the progress shown to the person who runs the command.
-    #[expect(dead_code)]
     pub ui: Ui,
 }
 
@@ -67,7 +65,6 @@ impl Services {
     /// Returns a client for the instance of `config`, with a token that has
     /// `required_scopes`. The client retries a failed request up to five times.
     /// Fails if no token is available, the API rejects it or a scope is missing.
-    #[expect(dead_code)]
     pub fn api_client(
         &self,
         config: &Config,

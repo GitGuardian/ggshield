@@ -35,6 +35,7 @@ fn reason(error: &Error) -> String {
         | Cause::MissingScopes(_)
         | Cause::Config(_)
         | Cause::FileSystem(_)
+        | Cause::InvalidJson { .. }
         | Cause::ScanFailures(_)
         | Cause::Usage(_)
         | Cause::InvalidSetting(_)
@@ -58,6 +59,7 @@ fn remediation(cause: &Cause) -> Option<String> {
         | Cause::MissingScopes(_)
         | Cause::Config(_)
         | Cause::FileSystem(_)
+        | Cause::InvalidJson { .. }
         | Cause::ScanFailures(_)
         | Cause::Usage(_)
         | Cause::InvalidSetting(_)

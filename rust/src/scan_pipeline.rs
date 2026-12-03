@@ -6,7 +6,7 @@
 //! returns the usual handlers: the one that shows progress, the one that updates
 //! `.cache_ggshield` and the one that writes the report in the format of the config.
 
-#![allow(dead_code, unused_imports, reason = "no command runs a scan yet")]
+#![allow(dead_code, reason = "some items have no user until more commands scan")]
 
 mod config;
 mod output_handler;
