@@ -49,6 +49,17 @@ pub struct ScanLimits {
     pub maximum_payload_size: usize,
 }
 
+impl Default for ScanLimits {
+    /// Returns the limits of an instance that does not state its own.
+    fn default() -> Self {
+        Self {
+            maximum_document_size: 1_048_576,
+            maximum_documents_per_scan: 20,
+            maximum_payload_size: 2_621_440,
+        }
+    }
+}
+
 /// What a scanner reports about itself, or for a scannable or a group of
 /// scannables.
 pub enum ScanEvent {
