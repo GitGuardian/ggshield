@@ -185,6 +185,8 @@ class RecordMockServer(MockServer):
         self._real_api_url = real_api_url.rstrip("/")
         self._real_api_key = real_api_key
         self.recorded: List[Call] = []
+        # Requests that could not be forwarded ("GET /v1/health: <error>")
+        self.failed: List[str] = []
 
     def _answer(
         self,
@@ -200,13 +202,22 @@ class RecordMockServer(MockServer):
             if k.lower() not in ("host", "content-length", "authorization")
         }
         forwarded["Authorization"] = f"Token {self._real_api_key}"
-        real = requests.request(
-            request.method,
-            self._real_api_url + real_uri,
-            headers=forwarded,
-            data=raw_body or None,
-            timeout=60,
-        )
+        try:
+            real = requests.request(
+                request.method,
+                self._real_api_url + real_uri,
+                headers=forwarded,
+                data=raw_body or None,
+                timeout=60,
+            )
+        except requests.RequestException as error:
+            with self._lock:
+                self.failed.append(f"{request.method} {request.uri}: {error}")
+            return Response(
+                status=502,
+                headers={},
+                body=f"contract test proxy: could not reach the real API ({error})",
+            )
         response = Response(
             status=real.status_code,
             headers=dict(real.headers),

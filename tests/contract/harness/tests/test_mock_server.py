@@ -6,7 +6,11 @@ from pathlib import Path
 import requests
 
 from tests.contract.harness.api_calls import Call, Request, Response
-from tests.contract.harness.mock_server import MockServer, ReplayMockServer
+from tests.contract.harness.mock_server import (
+    MockServer,
+    RecordMockServer,
+    ReplayMockServer,
+)
 from tests.contract.harness.placeholders import Placeholders
 
 
@@ -128,3 +132,18 @@ def test_missing_and_wrong_headers_are_reported() -> None:
         " actual 'Bearer something'",
         "GET /v1/health: header GGShield-Command-Id missing",
     ]
+
+
+def test_unreachable_real_api_is_reported_and_not_recorded() -> None:
+    """
+    GIVEN a recording proxy whose real API cannot be reached
+    WHEN the command sends a request
+    THEN it gets a 502, nothing is recorded, and the failure is listed
+    """
+    with RecordMockServer("http://localhost:1", "real-key") as mock:
+        response = requests.get(f"{mock.url}/v1/health", timeout=10)
+
+    assert response.status_code == 502
+    assert mock.recorded == []
+    assert len(mock.failed) == 1
+    assert mock.failed[0].startswith("GET /v1/health: ")

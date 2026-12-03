@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from collections import Counter
 from pathlib import Path
 from typing import List, Optional, Tuple
 
@@ -40,7 +41,7 @@ class ContractCase(pytest.Item):
 
     def runtest(self) -> None:
         test_spec, ggshield = self._prepare()
-        if self.config.getoption("--record-api"):
+        if self.config.getoption("--record-api") and test_spec.record_api:
             self._record_api_calls(test_spec, ggshield)
         outputs = self._replay(test_spec, ggshield)
         if self.config.getoption("--record"):
@@ -78,6 +79,17 @@ class ContractCase(pytest.Item):
         The calls are scrubbed when saved; the output of this run is not kept."""
         recorder = self._recording_server()
         self._run(test_spec, ggshield, recorder)
+        if recorder.failed:
+            # Saving would drop the calls that failed, or delete api_calls.yaml.
+            # ggshield retries, so the same failure is grouped with its count.
+            counts = Counter(recorder.failed)
+            raise ContractFailure(
+                ["--record-api: requests to the real API failed, nothing saved:"]
+                + [
+                    failure if count == 1 else f"{failure} ({count} times)"
+                    for failure, count in counts.items()
+                ]
+            )
         if not recorder.recorded:
             # No API call: no api_calls.yaml
             self.api_calls_path.unlink(missing_ok=True)

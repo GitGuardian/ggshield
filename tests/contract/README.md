@@ -46,6 +46,7 @@ setup: # optional; commands run in {{work}} before it (git only for now)
 env: # optional; a null value unsets the variable
   GITGUARDIAN_INSTANCE: null
 stdin: '...' # optional
+record_api: false # optional: api_calls.yaml is hand-written, see below
 ```
 
 Placeholders, replaced as plain text in the command, env, stdin and text files
@@ -80,7 +81,11 @@ on all three.
   recorded calls are then scrubbed with `scrub.yaml` (a replaced value is also replaced
   in later requests that sent it back) and saved. Then a replay against the
   scrubbed calls, whose output is saved as the expected output: it matches
-  `api_calls.yaml`, and never contains a real value.
+  `api_calls.yaml`, and never contains a real value. If a request to the real
+  API fails, the test fails and nothing is saved.
+- Tests with `record_api: false` keep their hand-written `api_calls.yaml`
+  (error answers the real API never gives a valid key: 401, 403, an HTML
+  page): `--record-api` records their expected output like `--record`.
 
 `--impl=rust` runs `rust/target/release/ggshield` (or `--rust-bin`).
 

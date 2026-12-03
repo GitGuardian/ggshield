@@ -14,6 +14,7 @@ def test_valid_spec_has_no_error() -> None:
         "setup": [["git", "init"], ["git", "commit", "--allow-empty", "-m", "x"]],
         "env": {"GITGUARDIAN_TIMEOUT": "5", "GITGUARDIAN_INSTANCE": None},
         "stdin": "{}",
+        "record_api": False,
     }
 
     assert spec.validate(data) == []
@@ -41,6 +42,10 @@ def test_valid_spec_has_no_error() -> None:
         ({"command": []}, "`command` must be a non-empty list"),
         ({"command": ["quota"], "unknown": 1}, "unknown keys ['unknown']"),
         ({"command": ["quota"], "setup": "git init"}, "`setup` must be a list"),
+        (
+            {"command": ["quota"], "record_api": "no"},
+            "`record_api` must be true or false, got 'no'",
+        ),
         ({"command": ["quota"], "setup": [[]]}, "setup step 0 must be a non-empty"),
         (
             {"command": ["quota"], "setup": [["sh", "-c", "git init"]]},
@@ -86,3 +91,15 @@ def test_yaml_octal_is_refused_without_a_wrong_hint() -> None:
         "command argument 1 must be a string, got int 384:"
         " quote it as written in test.yaml"
     ]
+
+
+def test_record_api_defaults_to_true(tmp_path: Path) -> None:
+    """
+    GIVEN a test.yaml without record_api
+    WHEN it is loaded
+    THEN --record-api records its API calls (record_api is True)
+    """
+    path = tmp_path / "test.yaml"
+    path.write_text("command: [quota]\n")
+
+    assert spec.load(path).record_api is True

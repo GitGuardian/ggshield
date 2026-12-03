@@ -6,8 +6,9 @@
     env:                      # optional; a null value unsets the variable
       GITGUARDIAN_INSTANCE: null
     stdin: '...'              # optional
+    record_api: false         # optional; api_calls.yaml is hand-written, see Spec
 
-Values must be strings: YAML turns `5` into an int and `true` into a bool, and
+Command, env and stdin values must be strings: YAML turns `5` into an int and `true` into a bool, and
 converting them back (`True`) is a trap.
 """
 
@@ -22,7 +23,7 @@ import yaml
 from .files import read_utf8
 
 
-_ALLOWED_KEYS = {"command", "setup", "env", "stdin"}
+_ALLOWED_KEYS = {"command", "setup", "env", "stdin", "record_api"}
 
 # Programs a setup step may run
 _SETUP_PROGRAMS = {"git"}
@@ -34,6 +35,9 @@ class Spec:
     setup: List[List[str]] = field(default_factory=list)
     env: Dict[str, Optional[str]] = field(default_factory=dict)
     stdin: Optional[str] = None
+    # False for a hand-written api_calls.yaml (error answers the real API never
+    # gives a valid key): --record-api keeps it and records expected/ from it.
+    record_api: bool = True
 
 
 class SpecError(Exception):
@@ -50,6 +54,7 @@ def load(path: Path) -> Spec:
         setup=data.get("setup") or [],
         env=data.get("env") or {},
         stdin=data.get("stdin"),
+        record_api=data.get("record_api", True),
     )
 
 
@@ -92,6 +97,10 @@ def validate(spec: Any) -> List[str]:
     stdin = spec.get("stdin")
     if stdin is not None and not isinstance(stdin, str):
         errors.append(_not_a_string("stdin", stdin))
+
+    record_api = spec.get("record_api", True)
+    if not isinstance(record_api, bool):
+        errors.append(f"`record_api` must be true or false, got {record_api!r}")
     return errors
 
 
