@@ -116,8 +116,10 @@ stderr: full
 
 `--record` updates the exit code and `full` outputs, and keeps `contains` lists.
 
-API requests must match `api_calls.yaml` (method, path, query, JSON body), in
-any order; an unexpected or missing call fails the test. The headers a call
+API requests must start with `/exposed`: ggshield treats the mock, on localhost,
+as a self-hosted instance. The mock removes the prefix, and `api_calls.yaml`
+stores paths without it. They must match `api_calls.yaml` (method, path, query,
+JSON body), in any order; an unexpected or missing call fails the test. The headers a call
 lists are checked too: a value is compared exactly (`Token {{api_key}}`
 for the fake key), `'*'` only requires the header to be present, `null` requires it to be absent
 (`--record-api` writes `null` for the `absence_recorded` headers of

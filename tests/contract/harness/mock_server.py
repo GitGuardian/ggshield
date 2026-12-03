@@ -29,8 +29,11 @@ from .api_calls import (
 
 
 # ggshield treats a localhost API URL as a self-hosted instance and prefixes
-# API paths with this (ON_PREMISE_API_URL_PATH_PREFIX). api_calls.yaml stores paths
-# without it, so they read the same whatever instance they were recorded on.
+# API paths with this (ON_PREMISE_API_URL_PATH_PREFIX), so every request to the
+# mock must carry it: a request without it is reported. The mock removes it once;
+# api_calls.yaml stores paths without it, so they read the same whatever
+# instance they were recorded on. HasMySecretLeaked calls (GITGUARDIAN_HMSL_URL)
+# carry no prefix: when a test needs them, give HMSL its own path on the mock.
 ON_PREMISE_PREFIX = "/exposed"
 
 # Hop-by-hop or recomputed headers never copied to the client.
@@ -52,6 +55,8 @@ class MockServer(ABC):
         # request is matched or recorded. Set by the test once the sandbox and
         # the mock URL are known.
         self.normalize: Callable[[str], str] = lambda text: text
+        # Problems with the requests ggshield sent, reported by the test
+        self.errors: List[str] = []
 
         server = self
 
@@ -60,8 +65,21 @@ class MockServer(ABC):
                 length = int(self.headers.get("Content-Length") or 0)
                 raw_body = self.rfile.read(length) if length else b""
                 uri = self.path
-                if uri.startswith(ON_PREMISE_PREFIX + "/"):
-                    uri = uri[len(ON_PREMISE_PREFIX) :]
+                if not uri.startswith(ON_PREMISE_PREFIX + "/"):
+                    with server._lock:
+                        server.errors.append(
+                            f"{self.command} {server.normalize(uri)}: request without"
+                            f" the {ON_PREMISE_PREFIX} prefix: ggshield treats"
+                            " localhost as self-hosted, so every API request must"
+                            f" start with {ON_PREMISE_PREFIX}"
+                        )
+                    body = b"contract test mock: missing /exposed prefix"
+                    self.send_response(404)
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                    return
+                uri = uri[len(ON_PREMISE_PREFIX) :]
                 body = raw_body.decode("utf-8", "replace") if raw_body else None
                 request = Request(
                     method=self.command,
@@ -126,7 +144,6 @@ class ReplayMockServer(MockServer):
         super().__init__()
         # Calls not made yet; a call is removed once a request matches it
         self._remaining = list(calls)
-        self.errors: List[str] = []
 
     def _answer(
         self,

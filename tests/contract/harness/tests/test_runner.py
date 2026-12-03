@@ -97,7 +97,7 @@ POST_CWD_SCRIPT = """
 import json, os, urllib.request
 body = json.dumps([{"filename": os.getcwd() + "/a.py", "document": "x"}])
 request = urllib.request.Request(
-    os.environ["GITGUARDIAN_API_URL"] + "/v1/multiscan",
+    os.environ["GITGUARDIAN_API_URL"] + "/exposed/v1/multiscan",
     data=body.encode(),
     headers={"Content-Type": "application/json"},
 )

@@ -28,7 +28,7 @@ def _scan_call() -> Call:
 
 def _post_real_path(mock: MockServer, work: Path) -> requests.Response:
     body = json.dumps([{"filename": f"{work}/a.py", "document": "x"}])
-    return requests.post(f"{mock.url}/v1/multiscan", data=body, timeout=10)
+    return requests.post(f"{mock.url}/exposed/v1/multiscan", data=body, timeout=10)
 
 
 def test_request_without_normalization_does_not_match(tmp_path: Path) -> None:
@@ -56,7 +56,7 @@ def test_unmatched_request_shows_diff_with_closest_entry(tmp_path: Path) -> None
         mock.normalize = Placeholders({"work": str(tmp_path)}).collapse
         body = json.dumps([{"filename": f"{tmp_path}/b.py", "document": "x"}])
         requests.post(
-            f"{mock.url}/v1/multiscan?all_secrets=True", data=body, timeout=10
+            f"{mock.url}/exposed/v1/multiscan?all_secrets=True", data=body, timeout=10
         )
 
     assert len(mock.errors) == 1
@@ -76,7 +76,7 @@ def _health_call(headers: dict) -> Call:
 
 def _get_health(mock: MockServer, headers: dict) -> requests.Response:
     mock.normalize = Placeholders({"api_key": "the-fake-key"}).collapse
-    return requests.get(f"{mock.url}/v1/health", headers=headers, timeout=10)
+    return requests.get(f"{mock.url}/exposed/v1/health", headers=headers, timeout=10)
 
 
 def test_listed_headers_are_checked() -> None:
@@ -127,7 +127,7 @@ def test_unreachable_real_api_is_reported_and_not_recorded() -> None:
     THEN it gets a 502, nothing is recorded, and the failure is listed
     """
     with RecordMockServer("http://localhost:1", "real-key") as mock:
-        response = requests.get(f"{mock.url}/v1/health", timeout=10)
+        response = requests.get(f"{mock.url}/exposed/v1/health", timeout=10)
 
     assert response.status_code == 502
     assert mock.recorded == []
@@ -151,3 +151,21 @@ def test_header_recorded_as_null_must_not_be_sent() -> None:
         "GET /v1/health: header GGShield-Machine-Hostname: must not be sent,"
         " actual 'my-laptop'"
     ]
+
+
+def test_request_without_exposed_prefix_is_reported() -> None:
+    """
+    GIVEN a recorded health call
+    WHEN the request is sent without the /exposed prefix (ggshield always
+    sends it to a localhost instance)
+    THEN it is answered 404 and reported, and the call stays unused
+    """
+    with ReplayMockServer([_health_call({})]) as mock:
+        response = requests.get(f"{mock.url}/v1/health", timeout=10)
+
+    assert response.status_code == 404
+    assert mock.errors == [
+        "GET /v1/health: request without the /exposed prefix: ggshield treats"
+        " localhost as self-hosted, so every API request must start with /exposed"
+    ]
+    assert len(mock.unused()) == 1

@@ -80,6 +80,11 @@ class ContractCase(pytest.Item):
         The calls are scrubbed when saved; the output of this run is not kept."""
         recorder = self._recording_server()
         self._run(test_spec, ggshield, recorder)
+        if recorder.errors:
+            raise ContractFailure(
+                ["--record-api: requests sent to the mock are wrong, nothing saved:"]
+                + recorder.errors
+            )
         if recorder.failed:
             # Saving would drop the calls that failed, or delete api_calls.yaml.
             # ggshield retries, so the same failure is grouped with its count.
