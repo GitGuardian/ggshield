@@ -9,11 +9,13 @@ mod config;
 mod dispatch;
 mod error;
 mod exit_code;
+mod scan_pipeline;
 mod services;
 mod subcommands;
 #[cfg(test)]
 mod test_support;
 mod tls;
+mod utils;
 
 use std::env::args_os;
 use std::ffi::OsString;
