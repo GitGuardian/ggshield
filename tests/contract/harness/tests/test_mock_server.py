@@ -1,0 +1,171 @@
+"""Tests of the contract test mock server itself (no ggshield involved)."""
+
+import json
+from pathlib import Path
+
+import requests
+
+from tests.contract.harness.api_calls import Call, Request, Response
+from tests.contract.harness.mock_server import (
+    MockServer,
+    RecordMockServer,
+    ReplayMockServer,
+)
+from tests.contract.harness.placeholders import Placeholders
+
+
+def _scan_call() -> Call:
+    # How api_calls.yaml stores a request mentioning a sandbox path
+    return Call(
+        request=Request(
+            method="POST",
+            uri="/v1/multiscan",
+            body=json.dumps([{"filename": "{{work}}/a.py", "document": "x"}]),
+        ),
+        response=Response(status=200, body="[]"),
+    )
+
+
+def _post_real_path(mock: MockServer, work: Path) -> requests.Response:
+    body = json.dumps([{"filename": f"{work}/a.py", "document": "x"}])
+    return requests.post(f"{mock.url}/exposed/v1/multiscan", data=body, timeout=10)
+
+
+def test_request_without_normalization_does_not_match(tmp_path: Path) -> None:
+    """
+    GIVEN a recorded call whose request body holds a {{work}} placeholder
+    WHEN the command sends it with the real sandbox path, without collapsing
+    placeholders (the match with them is tested through run(), test_runner.py)
+    THEN the request is reported as not in api_calls.yaml
+    """
+    with ReplayMockServer([_scan_call()]) as mock:
+        response = _post_real_path(mock, tmp_path)
+
+    assert response.status_code == 404
+    assert len(mock.errors) == 1
+    assert len(mock.unused()) == 1
+
+
+def test_unmatched_request_shows_diff_with_closest_entry(tmp_path: Path) -> None:
+    """
+    GIVEN a recorded scan call for {{work}}/a.py
+    WHEN the command scans {{work}}/b.py instead, with a different query
+    THEN the error shows the differing query parameter and a body diff
+    """
+    with ReplayMockServer([_scan_call()]) as mock:
+        mock.normalize = Placeholders({"work": str(tmp_path)}).collapse
+        body = json.dumps([{"filename": f"{tmp_path}/b.py", "document": "x"}])
+        requests.post(
+            f"{mock.url}/exposed/v1/multiscan?all_secrets=True", data=body, timeout=10
+        )
+
+    assert len(mock.errors) == 1
+    error = mock.errors[0]
+    assert "Closest entry in api_calls.yaml (same method and path)" in error
+    assert "query parameter 'all_secrets': recorded None, actual ['True']" in error
+    assert '-    "filename": "{{work}}/a.py"' in error
+    assert '+    "filename": "{{work}}/b.py"' in error
+
+
+def _health_call(headers: dict) -> Call:
+    return Call(
+        request=Request(method="GET", uri="/v1/health", headers=headers),
+        response=Response(status=200, body='{"detail": "ok"}'),
+    )
+
+
+def _get_health(mock: MockServer, headers: dict) -> requests.Response:
+    mock.normalize = Placeholders({"api_key": "the-fake-key"}).collapse
+    return requests.get(f"{mock.url}/exposed/v1/health", headers=headers, timeout=10)
+
+
+def test_listed_headers_are_checked() -> None:
+    """
+    GIVEN a recorded call checking Authorization exactly and User-Agent presence
+    WHEN the request sends both, with another User-Agent value and extra headers
+    THEN it matches without error
+    """
+    entry = _health_call({"Authorization": "Token {{api_key}}", "User-Agent": "*"})
+    with ReplayMockServer([entry]) as mock:
+        response = _get_health(
+            mock,
+            {
+                "Authorization": "Token the-fake-key",
+                "User-Agent": "something-else/1.0",
+                "X-Not-Listed": "ignored",
+            },
+        )
+
+    assert response.status_code == 200
+    assert mock.errors == []
+
+
+def test_missing_and_wrong_headers_are_reported() -> None:
+    """
+    GIVEN the same recorded call, plus a header the request never sends
+    WHEN the request sends a wrong Authorization value
+    THEN both problems are reported, and the request is still answered
+    """
+    entry = _health_call(
+        {"Authorization": "Token {{api_key}}", "GGShield-Command-Id": "*"}
+    )
+    with ReplayMockServer([entry]) as mock:
+        response = _get_health(mock, {"Authorization": "Bearer something"})
+
+    assert response.status_code == 200
+    assert mock.errors == [
+        "GET /v1/health: header Authorization: recorded 'Token {{api_key}}',"
+        " actual 'Bearer something'",
+        "GET /v1/health: header GGShield-Command-Id missing",
+    ]
+
+
+def test_unreachable_real_api_is_reported_and_not_recorded() -> None:
+    """
+    GIVEN a recording proxy whose real API cannot be reached
+    WHEN the command sends a request
+    THEN it gets a 502, nothing is recorded, and the failure is listed
+    """
+    with RecordMockServer("http://localhost:1", "real-key") as mock:
+        response = requests.get(f"{mock.url}/exposed/v1/health", timeout=10)
+
+    assert response.status_code == 502
+    assert mock.recorded == []
+    assert len(mock.failed) == 1
+    assert mock.failed[0].startswith("GET /v1/health: ")
+
+
+def test_header_recorded_as_null_must_not_be_sent() -> None:
+    """
+    GIVEN a recorded call whose GGShield-Machine-Hostname is null
+    WHEN the request sends that header
+    THEN it is reported as a header that must not be sent
+    """
+    with ReplayMockServer([_health_call({"GGShield-Machine-Hostname": None})]) as mock:
+        _get_health(mock, {})
+    assert mock.errors == []
+
+    with ReplayMockServer([_health_call({"GGShield-Machine-Hostname": None})]) as mock:
+        _get_health(mock, {"GGShield-Machine-Hostname": "my-laptop"})
+    assert mock.errors == [
+        "GET /v1/health: header GGShield-Machine-Hostname: must not be sent,"
+        " actual 'my-laptop'"
+    ]
+
+
+def test_request_without_exposed_prefix_is_reported() -> None:
+    """
+    GIVEN a recorded health call
+    WHEN the request is sent without the /exposed prefix (ggshield always
+    sends it to a localhost instance)
+    THEN it is answered 404 and reported, and the call stays unused
+    """
+    with ReplayMockServer([_health_call({})]) as mock:
+        response = requests.get(f"{mock.url}/v1/health", timeout=10)
+
+    assert response.status_code == 404
+    assert mock.errors == [
+        "GET /v1/health: request without the /exposed prefix: ggshield treats"
+        " localhost as self-hosted, so every API request must start with /exposed"
+    ]
+    assert len(mock.unused()) == 1

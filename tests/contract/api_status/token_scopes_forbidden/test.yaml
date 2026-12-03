@@ -1,0 +1,4 @@
+# api_tokens/self is refused (403): the status is shown without token scopes.
+command: [api-status]
+# api_calls.yaml is hand-written: the real API never gives this answer to a valid key.
+record_api: false
