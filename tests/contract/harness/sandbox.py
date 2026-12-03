@@ -107,16 +107,32 @@ class Sandbox:
                 path.write_bytes(expand(text).encode("utf-8"))
 
     def snapshot(self) -> Dict[str, FileState]:
-        """Every file in the tracked folders, keyed `<folder>/<posix path>`."""
+        """Every file in the tracked folders, keyed `<folder>/<posix path>`.
+        In a .git folder, only what ggshield writes is kept (see _is_tracked)."""
         files: Dict[str, FileState] = {}
         for name, root in self.tracked().items():
             for path in root.rglob("*"):
-                if path.is_file():
-                    files[f"{name}/{path.relative_to(root).as_posix()}"] = (
+                relative = path.relative_to(root).as_posix()
+                if path.is_file() and _is_tracked(relative):
+                    files[f"{name}/{relative}"] = (
                         path.read_bytes(),
                         stat.S_IMODE(path.stat().st_mode),
                     )
         return files
+
+
+# What ggshield writes in a .git folder (config entries, hooks). The rest
+# (index, logs, refs, objects) changes whenever git runs, e.g. `git status`
+# refreshes the index, and would make tests flaky.
+_GIT_TRACKED = ("config", "hooks")
+
+
+def _is_tracked(relative: str) -> bool:
+    parts = relative.split("/")
+    if ".git" not in parts:
+        return True
+    inside = parts[parts.index(".git") + 1 :]
+    return bool(inside) and inside[0] in _GIT_TRACKED
 
 
 def changes(

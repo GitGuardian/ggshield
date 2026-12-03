@@ -100,3 +100,28 @@ def test_seeded_files_get_git_modes_whatever_the_checkout(tmp_path: Path) -> Non
 
     assert (sandbox.home / ".gitguardian.yaml").stat().st_mode & 0o777 == 0o644
     assert (sandbox.home / "hook.sh").stat().st_mode & 0o777 == 0o755
+
+
+def test_only_config_and_hooks_are_tracked_in_git_folder(tmp_path: Path) -> None:
+    """
+    GIVEN a repository in the sandbox
+    WHEN the command refreshes the index, writes a log, and adds a hook and a
+    config entry
+    THEN only the hook and the config are reported
+    """
+    sandbox = Sandbox.create(tmp_path / "sandbox")
+    git = sandbox.work / ".git"
+    (git / "logs").mkdir(parents=True)
+    (git / "hooks").mkdir()
+    (git / "index").write_bytes(b"before")
+    (git / "config").write_text("[core]\n")
+    before = sandbox.snapshot()
+
+    (git / "index").write_bytes(b"after")
+    (git / "logs" / "HEAD").write_text("entry\n")
+    (git / "hooks" / "pre-push").write_text("#!/bin/sh\n")
+    (git / "config").write_text("[core]\n[ggshield]\n")
+    written, deleted = changes(before, sandbox.snapshot())
+
+    assert sorted(written) == ["work/.git/config", "work/.git/hooks/pre-push"]
+    assert deleted == []
