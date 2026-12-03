@@ -42,7 +42,7 @@ jobs:
           fetch-depth: 0
 
       - name: Install uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           version: ${{ env.UV_VERSION }}
           python-version: ${{ env.DEFAULT_PYTHON_VERSION }}
@@ -109,7 +109,7 @@ jobs:
           fetch-depth: 10
 
       - name: Install uv and set the Python version
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           version: ${{ env.UV_VERSION }}
           python-version: ${{ matrix.python-version }}
@@ -127,6 +127,8 @@ jobs:
           echo "GGTEST_DOCKER_IMAGE=mcr.microsoft.com/windows/nanoserver:ltsc2022" >> $GITHUB_ENV
 
       - name: Ensure a clean package installation
+        env:
+          GGSHIELD_BUILD_RUST: '1'
         run: |
           uv build --wheel
           # The created wheel (.whl) file will be found and analyzed within the `dist/` folder
@@ -171,7 +173,7 @@ jobs:
           fetch-depth: 10
 
       - name: Install uv and set the Python version
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           version: ${{ env.UV_VERSION }}
           python-version: ${{ env.DEFAULT_PYTHON_VERSION }}
@@ -191,7 +193,6 @@ jobs:
           TEST_KNOWN_SECRET: ${{ secrets.TEST_KNOWN_SECRET }}
           TEST_GG_VALID_TOKEN: ${{ secrets.TEST_GG_VALID_TOKEN }}
           TEST_GG_VALID_TOKEN_IGNORE_SHA: ${{ secrets.TEST_GG_VALID_TOKEN_IGNORE_SHA }}
-          TEST_UNKNOWN_SECRET: ${{ secrets.TEST_UNKNOWN_SECRET }}
 
   ai_hook_equivalence:
     name: AI hook equivalence (Rust/Python)
@@ -225,7 +226,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install uv and set the Python version
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           version: ${{ env.UV_VERSION }}
           python-version: ${{ env.DEFAULT_PYTHON_VERSION }}
@@ -245,18 +246,18 @@ jobs:
       - name: Check formatting
         working-directory: rust
         # rust-toolchain.toml pins the version, so rustup provisions it here.
-        run: cargo fmt --all --check
+        run: cargo fmt --check
 
       - name: Lint
         working-directory: rust
-        run: cargo clippy --workspace --all-targets -- -D warnings
+        run: cargo clippy --all-targets -- -D warnings
 
       - name: Run unit tests
         working-directory: rust
-        run: cargo test --workspace
+        run: cargo test
 
       - name: Check the vendored binary extension list is in sync
-        # src/binary_extensions.rs is generated from the Python set. It decides
+        # src/subcommands/secret/scan/ai_hook/binary_extensions.rs is generated from the Python set. It decides
         # which files are read from disk and scanned, so drift is a detection
         # gap, not cosmetics.
         run: |
@@ -264,7 +265,7 @@ jobs:
           import pathlib, re, sys
           from ggshield.utils._binary_extensions import BINARY_EXTENSIONS
 
-          rust = pathlib.Path("rust/common/src/binary_extensions.rs").read_text()
+          rust = pathlib.Path("rust/src/subcommands/secret/scan/ai_hook/binary_extensions.rs").read_text()
           # cargo fmt packs the array, so match the literals, not whole lines.
           # Nothing before "= [" contains a quote, so the split is unambiguous.
           vendored = set(re.findall(r'"([^"]+)"', rust.split("= [", 1)[1]))
@@ -272,7 +273,7 @@ jobs:
               missing = sorted(set(BINARY_EXTENSIONS) - vendored)
               extra = sorted(vendored - set(BINARY_EXTENSIONS))
               sys.exit(
-                  "rust/common/src/binary_extensions.rs is out of sync with "
+                  "rust/src/subcommands/secret/scan/ai_hook/binary_extensions.rs is out of sync with "
                   f"ggshield/utils/_binary_extensions.py\n  missing: {missing}\n  extra: {extra}"
               )
           print(f"{len(vendored)} extensions in sync")

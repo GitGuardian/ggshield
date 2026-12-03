@@ -1,0 +1,334 @@
+//! Collects the different config sources
+//! - CLI arguments
+//! - Process environment variables
+//! - Environment variables loaded from dotenv
+//! - Project-scoped gitguardian YAML config file
+//! - User-scoped gitguardian YAML config file
+//! - Default configuration settings
+//!
+//! The module exposes a builder that commands and subcommands should
+//! use to build their configurations.
+#![cfg_attr(not(test), expect(dead_code))]
+
+use std::error::Error as StdError;
+use std::path::PathBuf;
+use std::str::FromStr;
+
+use clap::ArgMatches;
+use clap::parser::ValueSource;
+use serde::de::DeserializeOwned;
+
+use crate::config::config_parameter::ConfigParameterValue::{
+    CommandArg, DotEnv, GlobalConfig, LocalConfig, ProcessEnv,
+};
+use crate::config::config_parameter::{ConfigParameter, DefaultState, HasDefault, NoDefault};
+use crate::config::env::Env;
+use crate::config::file::ConfigFile;
+use crate::error::{Cause, Error};
+
+pub struct Setting<T, D: DefaultState = NoDefault> {
+    option: Option<&'static str>,
+    variable: Option<&'static str>,
+    key: Option<&'static str>,
+    allow_dot_env: bool,
+    default: D::Default<T>,
+}
+
+impl<T> Setting<T, NoDefault> {
+    pub fn new() -> Self {
+        Self {
+            option: None,
+            variable: None,
+            key: None,
+            allow_dot_env: true,
+            default: (),
+        }
+    }
+
+    pub fn default_value(self, value: T) -> Setting<T, HasDefault> {
+        Setting {
+            option: self.option,
+            variable: self.variable,
+            key: self.key,
+            allow_dot_env: self.allow_dot_env,
+            default: value,
+        }
+    }
+}
+
+impl<T, D: DefaultState> Setting<T, D> {
+    pub fn option(mut self, name: &'static str) -> Self {
+        self.option = Some(name);
+        self
+    }
+
+    pub fn variable(mut self, name: &'static str) -> Self {
+        self.variable = Some(name);
+        self
+    }
+
+    pub fn key(mut self, key: &'static str) -> Self {
+        self.key = Some(key);
+        self
+    }
+
+    pub fn without_dot_env(mut self) -> Self {
+        self.allow_dot_env = false;
+        self
+    }
+}
+
+impl<T> Default for Setting<T, NoDefault> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+pub struct Sources {
+    args: ArgMatches,
+    process: Env,
+    dot_env: Option<Env>,
+    local: Option<ConfigFile>,
+    global: Option<ConfigFile>,
+}
+
+impl Sources {
+    pub fn load(args: ArgMatches) -> Result<Self, Error> {
+        let process = Env::process();
+        let dot_env = Env::dot_env(&process)?;
+        let (local, global) = match argument(&args, "config_path") {
+            Some(path) => (None, Some(ConfigFile::read(PathBuf::from(path))?)),
+            None => (ConfigFile::local()?, ConfigFile::global()?),
+        };
+        Ok(Self {
+            args,
+            process,
+            dot_env,
+            local,
+            global,
+        })
+    }
+
+    /// Returns the sources if their config files are version 2 configs. The native
+    /// commands call it after `load`. The AI hook reads its config files itself.
+    pub fn check_versions(self) -> Result<Self, Error> {
+        Ok(Self {
+            local: self.local.map(ConfigFile::check_version).transpose()?,
+            global: self.global.map(ConfigFile::check_version).transpose()?,
+            ..self
+        })
+    }
+
+    pub fn setting<T, D: DefaultState>(
+        &self,
+        setting: Setting<T, D>,
+    ) -> Result<ConfigParameter<T, D>, Error>
+    where
+        T: FromStr,
+        T::Err: StdError + Send + Sync + 'static,
+    {
+        let mut parameter = ConfigParameter::new(setting.default);
+        if let Some(name) = setting.option
+            && let Some(text) = argument(&self.args, name)
+        {
+            parameter.push(CommandArg(parse(&text, format!("option {name}"))?));
+        }
+        if let Some(name) = setting.variable {
+            if let Some(text) = self.process.get(name) {
+                parameter.push(ProcessEnv(parse(text, self.process.location(name))?));
+            }
+            if setting.allow_dot_env
+                && let Some(dot_env) = &self.dot_env
+                && let Some(text) = dot_env.get(name)
+            {
+                parameter.push(DotEnv(parse(text, dot_env.location(name))?));
+            }
+        }
+        if let Some(key) = setting.key {
+            if let Some(file) = &self.local
+                && let Some(text) = file.text(key)
+            {
+                parameter.push(LocalConfig(parse(&text, file.location(key))?));
+            }
+            if let Some(file) = &self.global
+                && let Some(text) = file.text(key)
+            {
+                parameter.push(GlobalConfig(parse(&text, file.location(key))?));
+            }
+        }
+        Ok(parameter)
+    }
+
+    #[expect(dead_code)]
+    pub fn list<T: DeserializeOwned>(
+        &self,
+        key: &'static str,
+    ) -> Result<ConfigParameter<Vec<T>>, Error> {
+        let mut parameter = ConfigParameter::default();
+        if let Some(file) = &self.local {
+            parameter.push(LocalConfig(file.list(key)?));
+        }
+        if let Some(file) = &self.global {
+            parameter.push(GlobalConfig(file.list(key)?));
+        }
+        Ok(parameter)
+    }
+
+    pub fn flag<D: DefaultState>(&self, setting: Setting<bool, D>) -> ConfigParameter<bool, D> {
+        let mut parameter = ConfigParameter::new(setting.default);
+        if let Some(name) = setting.option
+            && let Some(text) = argument(&self.args, name)
+        {
+            parameter.push(CommandArg(text == "true"));
+        }
+        if let Some(name) = setting.variable {
+            if let Some(flag) = self.process.flag(name) {
+                parameter.push(ProcessEnv(flag));
+            }
+            if setting.allow_dot_env
+                && let Some(dot_env) = &self.dot_env
+                && let Some(flag) = dot_env.flag(name)
+            {
+                parameter.push(DotEnv(flag));
+            }
+        }
+        if let Some(key) = setting.key {
+            if let Some(file) = &self.local
+                && let Some(flag) = file.flag(key)
+            {
+                parameter.push(LocalConfig(flag));
+            }
+            if let Some(file) = &self.global
+                && let Some(flag) = file.flag(key)
+            {
+                parameter.push(GlobalConfig(flag));
+            }
+        }
+        parameter
+    }
+}
+
+fn argument(args: &ArgMatches, name: &str) -> Option<String> {
+    let mut level = args;
+    loop {
+        if level.try_contains_id(name).is_ok()
+            && level.value_source(name) == Some(ValueSource::CommandLine)
+        {
+            let mut values = level.try_get_raw(name).ok().flatten()?;
+            let value = values.next_back()?;
+            return Some(value.to_string_lossy().into_owned());
+        }
+        level = level.subcommand()?.1;
+    }
+}
+
+fn parse<T>(text: &str, location: String) -> Result<T, Error>
+where
+    T: FromStr,
+    T::Err: StdError + Send + Sync + 'static,
+{
+    match text.parse() {
+        Ok(value) => Ok(value),
+        Err(source) => Err(Error::from(Cause::InvalidSetting(Box::new(source))).context(location)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::env::{remove_var, set_var};
+    use std::fs::write;
+
+    use clap::{Arg, Command};
+    use tempfile::tempdir;
+    use yare::parameterized;
+
+    use super::*;
+    use crate::config::config_parameter::ConfigParameterValue;
+    use crate::test_support::exclusive;
+
+    const VARIABLE: &str = "GGSHIELD_TEST_SOURCES_VALUE";
+
+    fn sources(arguments: &[&str]) -> Sources {
+        let _guard = exclusive();
+        let directory = tempdir().expect("tempdir");
+        let file = |name: &str, content: &str| {
+            let path = directory.path().join(name);
+            write(&path, content).expect("write");
+            path
+        };
+        let dot_env_path = file(".env", &format!("{VARIABLE}=dotenv\n"));
+        let local = file("local.yaml", "version: 2\nvalue: local\n");
+        let global = file("global.yaml", "version: 2\nvalue: global\n");
+        unsafe {
+            set_var(VARIABLE, "process");
+            set_var("GITGUARDIAN_DOTENV_PATH", &dot_env_path);
+        }
+        let process = Env::process();
+        let dot_env = Env::dot_env(&process);
+        unsafe {
+            remove_var(VARIABLE);
+            remove_var("GITGUARDIAN_DOTENV_PATH");
+        }
+        let command = Command::new("ggshield")
+            .arg(Arg::new("value").long("value").global(true))
+            .subcommand(Command::new("scan"));
+        Sources {
+            args: command.try_get_matches_from(arguments).expect("arguments"),
+            process,
+            dot_env: dot_env.expect(".env"),
+            local: Some(ConfigFile::read(local).expect("local config")),
+            global: Some(ConfigFile::read(global).expect("global config")),
+        }
+    }
+
+    /// GIVEN a value on the command line, in the process environment, in `.env` and
+    /// in both config files
+    /// WHEN a setting that reads all of them, or all but `.env`, is read
+    /// THEN each source contributes its value under its own kind.
+    #[parameterized(
+        with_dot_env = { Setting::new(), &[
+            ConfigParameterValue::CommandArg("cli"),
+            ConfigParameterValue::ProcessEnv("process"),
+            ConfigParameterValue::DotEnv("dotenv"),
+            ConfigParameterValue::LocalConfig("local"),
+            ConfigParameterValue::GlobalConfig("global"),
+        ] },
+        without_dot_env = { Setting::new().without_dot_env(), &[
+            ConfigParameterValue::CommandArg("cli"),
+            ConfigParameterValue::ProcessEnv("process"),
+            ConfigParameterValue::LocalConfig("local"),
+            ConfigParameterValue::GlobalConfig("global"),
+        ] },
+    )]
+    fn each_source_contributes_under_its_own_kind(
+        setting: Setting<String>,
+        expected: &[ConfigParameterValue<&str>],
+    ) {
+        let sources = sources(&["ggshield", "--value", "cli"]);
+
+        let parameter = sources
+            .setting(setting.option("value").variable(VARIABLE).key("value"))
+            .expect("setting");
+
+        let expected: Vec<ConfigParameterValue<String>> = expected
+            .iter()
+            .cloned()
+            .map(|value| value.map(String::from))
+            .collect();
+        assert_eq!(parameter.values(), expected);
+    }
+
+    /// GIVEN a global option given after a subcommand
+    /// WHEN the setting of the option is read
+    /// THEN the value of the subcommand level is found.
+    #[test]
+    fn an_option_after_a_subcommand_is_found() {
+        let sources = sources(&["ggshield", "scan", "--value", "cli"]);
+
+        let parameter = sources
+            .setting::<String, _>(Setting::new().option("value"))
+            .expect("setting");
+
+        assert_eq!(parameter.value().map(String::as_str), Some("cli"));
+    }
+}

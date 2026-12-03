@@ -8,7 +8,7 @@ import logging
 import os
 import shutil
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, Iterator, List, Optional, Tuple, TypedDict
 from zipfile import ZipFile
@@ -19,9 +19,9 @@ from ggshield import __version__ as ggshield_version
 from ggshield.core.config.enterprise_config import EnterpriseConfig
 from ggshield.core.dirs import (
     get_cache_dir,
+    get_plugin_read_dirs,
     get_plugins_dir,
-    get_system_plugins_dir,
-    is_root,
+    is_safe_system_path,
 )
 from ggshield.core.plugin.base import GGShieldPlugin, PluginMetadata
 from ggshield.core.plugin.registry import PluginRegistry
@@ -29,6 +29,7 @@ from ggshield.core.plugin.signature import (
     SignatureStatus,
     SignatureVerificationError,
     SignatureVerificationMode,
+    read_plugin_wheel,
     verify_wheel_signature,
 )
 from ggshield.core.plugin.trust import PluginTrustStore, compute_file_sha256
@@ -38,6 +39,7 @@ class WheelInfo(TypedDict):
     name: str
     version: str
     path: Path
+    manifest_path: Path
     entry_point_name: Optional[str]
 
 
@@ -174,6 +176,11 @@ class DiscoveredPlugin:
     is_installed: bool
     is_enabled: bool
     version: Optional[str]
+    # Where the plugin came from, for `plugin list -v`.
+    manifest_path: Optional[Path] = None
+    package_name: Optional[str] = None  # distribution / install folder name
+    config_key: Optional[str] = None  # enterprise config key that set is_enabled
+    shadowed: List[Path] = field(default_factory=list)  # lower-precedence wheels
 
 
 class PluginLoader:
@@ -187,15 +194,22 @@ class PluginLoader:
         self.enterprise_config = enterprise_config
         self.plugins_dir = get_plugins_dir()
         self.trust_store = PluginTrustStore(plugins_dir=self.plugins_dir)
+        # Reuse the discovery paths for wheel trust checks.
+        self._read_dirs, self._secondary_system_dirs = get_plugin_read_dirs(
+            self.plugins_dir
+        )
         self.signature_mode = (
             signature_mode
             if signature_mode is not None
             else SignatureVerificationMode.STRICT
         )
+        # Plugin dir entries ignored by the last discovery, with the reason.
+        self.skipped_entries: List[Tuple[Path, str]] = []
 
     def discover_plugins(self) -> List[DiscoveredPlugin]:
         """Discover all available plugins from entry points and local wheels."""
         discovered: Dict[str, DiscoveredPlugin] = {}
+        self.skipped_entries = []
 
         # 1. Discover from local wheels first and track their entry point names
         local_entry_point_names: set[str] = set()
@@ -214,10 +228,14 @@ class PluginLoader:
             if entry_point_name:
                 local_entry_point_names.add(entry_point_name)
 
-            is_enabled = self._is_enabled(key)
-            if key not in self.enterprise_config.plugins and plugin_name != key:
-                is_enabled = self._is_enabled(plugin_name)
+            config_key: Optional[str] = None
+            if key in self.enterprise_config.plugins:
+                config_key = key
+            elif plugin_name != key and plugin_name in self.enterprise_config.plugins:
+                config_key = plugin_name
+            is_enabled = config_key is not None and self._is_enabled(config_key)
 
+            previous = discovered.get(key)
             discovered[key] = DiscoveredPlugin(
                 name=key,
                 entry_point=None,
@@ -225,6 +243,14 @@ class PluginLoader:
                 is_installed=True,
                 is_enabled=is_enabled,
                 version=wheel_version,
+                manifest_path=wheel_info["manifest_path"],
+                package_name=plugin_name,
+                config_key=config_key,
+                shadowed=(
+                    [previous.wheel_path, *previous.shadowed]
+                    if previous is not None and previous.wheel_path is not None
+                    else []
+                ),
             )
 
         # 2. Discover from entry points (skip if already found in local wheels)
@@ -240,6 +266,12 @@ class PluginLoader:
                 is_installed=True,
                 is_enabled=self._is_enabled(plugin_name),
                 version=self._get_entry_point_version(ep),
+                package_name=self._get_entry_point_dist_name(ep),
+                config_key=(
+                    plugin_name
+                    if plugin_name in self.enterprise_config.plugins
+                    else None
+                ),
             )
 
         return list(discovered.values())
@@ -480,19 +512,24 @@ class PluginLoader:
     def _trust_stores_for(self, wheel_path: Path) -> List[PluginTrustStore]:
         """Trust stores that may hold a record for ``wheel_path``.
 
-        Always the per-user store this loader was built with; plus the
-        system store when the wheel lives under the machine-wide plugins
-        dir. A plugin root installed with ``--allow-unsigned`` records its
-        trust next to the *system* plugins, so without consulting that
-        store strict startup verification would reject the admin-installed
-        wheel for every non-root user."""
+        Always the per-user store this loader was built with; plus the store
+        next to the wheel when it lives under a machine-wide plugins dir. A
+        plugin root installed with ``--allow-unsigned`` records its trust next
+        to the *system* plugins, so without consulting that store strict
+        startup verification would reject the admin-installed wheel for every
+        non-root user."""
         stores = [self.trust_store]
-        system_plugins_dir = get_system_plugins_dir()
+        wheel_plugins_dir = wheel_path.parent.parent
         if (
-            wheel_path.parent.parent == system_plugins_dir
-            and system_plugins_dir != self.plugins_dir
+            wheel_plugins_dir != self.plugins_dir
+            and wheel_plugins_dir in self._read_dirs
         ):
-            stores.append(PluginTrustStore(plugins_dir=system_plugins_dir))
+            store = PluginTrustStore(plugins_dir=wheel_plugins_dir)
+            if (
+                wheel_plugins_dir not in self._secondary_system_dirs
+                or is_safe_system_path(store.path)
+            ):
+                stores.append(store)
         return stores
 
     def _read_wheel_entry_point(self, wheel_path: Path) -> Optional[str]:
@@ -514,56 +551,77 @@ class PluginLoader:
             all_eps = importlib.metadata.entry_points()
             yield from all_eps.get(PLUGIN_ENTRY_POINT_GROUP, [])
 
+    def plugin_search_dirs(self) -> List[Path]:
+        """Plugin dirs scanned for wheels, lowest precedence first (later wins).
+
+        The reverse of the shared read order (see ``get_plugin_read_dirs``):
+        every safe ``XDG_DATA_DIRS`` entry, then the fixed system dir, then
+        the per-user dir for a normal user; root puts its legacy per-user dir
+        first so machine-wide installs win."""
+        return list(reversed(self._read_dirs))
+
     def _scan_local_wheels(self) -> Iterator[WheelInfo]:
-        """Scan both plugin dirs for installed wheels.
-
-        The winning layer is yielded last (``discover_plugins`` keys by name,
-        last write wins), mirroring :meth:`EnterpriseConfig.load_effective`:
-
-        - Non-root: system then per-user, so a user's own install of a plugin
-          overrides the machine-wide one.
-        - Root: per-user then system, so a fresh machine-wide install wins over
-          a stale pre-machine-wide ``/root`` wheel, while a pre-existing root
-          install under the old per-user dir stays loadable until migrated."""
-        if is_root():
-            scan_dirs: Tuple[Path, ...] = (get_plugins_dir(), get_system_plugins_dir())
-        else:
-            scan_dirs = (get_system_plugins_dir(), self.plugins_dir)
-        seen: list[Path] = []
-        for plugins_dir in scan_dirs:
-            if plugins_dir in seen:
-                continue
-            seen.append(plugins_dir)
+        """Scan the :meth:`plugin_search_dirs` for installed wheels."""
+        for plugins_dir in self.plugin_search_dirs():
             yield from self._scan_wheels_in(plugins_dir)
 
     def _scan_wheels_in(self, plugins_dir: Path) -> Iterator[WheelInfo]:
-        import json
-
-        if not plugins_dir.exists():
+        # An unreadable optional dir must not break discovery of the next one.
+        try:
+            entries = list(plugins_dir.iterdir())
+        except FileNotFoundError:
+            return
+        except OSError as e:
+            self.skipped_entries.append((plugins_dir, f"cannot list: {e}"))
             return
 
-        for plugin_dir in plugins_dir.iterdir():
-            if not plugin_dir.is_dir():
+        secondary = plugins_dir in self._secondary_system_dirs
+        for plugin_dir in entries:
+            try:
+                is_dir = plugin_dir.is_dir()
+            except OSError as e:
+                self.skipped_entries.append((plugin_dir, f"cannot inspect: {e}"))
+                continue
+            if not is_dir:
+                if plugin_dir.suffix == ".whl" and plugin_dir.is_file():
+                    self.skipped_entries.append(
+                        (
+                            plugin_dir,
+                            "wheel file outside a plugin folder "
+                            "(not loaded; install with 'ggshield plugin install')",
+                        )
+                    )
                 continue
 
-            manifest_path = plugin_dir / "manifest.json"
-            if manifest_path.exists():
-                try:
-                    manifest = json.loads(manifest_path.read_text())
-                    wheel_filename = manifest.get("wheel_filename", "")
-                    wheel_path = plugin_dir / wheel_filename
+            reasons: List[str] = []
+            candidate = read_plugin_wheel(
+                plugin_dir,
+                secondary=secondary,
+                warn_invalid_manifest=True,
+                skip_reasons=reasons,
+            )
+            manifest, wheel_path = candidate or ({}, None)
+            if wheel_path is None:
+                if reasons:
+                    self.skipped_entries.append((plugin_dir, reasons[0]))
+                continue
+            yield WheelInfo(
+                name=manifest["plugin_name"],
+                version=manifest["version"],
+                path=wheel_path,
+                manifest_path=plugin_dir / "manifest.json",
+                entry_point_name=self._read_wheel_entry_point_name(wheel_path),
+            )
 
-                    if wheel_path.exists():
-                        # Extract entry point name from wheel for deduplication
-                        entry_point_name = self._read_wheel_entry_point_name(wheel_path)
-                        yield WheelInfo(
-                            name=manifest["plugin_name"],
-                            version=manifest["version"],
-                            path=wheel_path,
-                            entry_point_name=entry_point_name,
-                        )
-                except (json.JSONDecodeError, KeyError) as e:
-                    logger.warning("Invalid manifest in %s: %s", plugin_dir, e)
+    @staticmethod
+    def _get_entry_point_dist_name(
+        ep: importlib.metadata.EntryPoint,
+    ) -> Optional[str]:
+        """Best-effort distribution name, for diagnostics only."""
+        try:
+            return ep.dist.name if ep.dist else None
+        except Exception:
+            return None
 
     def _is_enabled(self, plugin_name: str) -> bool:
         """Check if a plugin is enabled in config."""

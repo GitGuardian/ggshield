@@ -251,36 +251,81 @@ def agent_payloads():
         return built
 
     return {
-        "claude": shapes(
-            claude,
-            prompt_event="UserPromptSubmit",
-            pre="PreToolUse",
-            post="PostToolUse",
-            bash="Bash",
-            read="Read",
-            output_key="tool_response",
-            output_value={"stdout": CLIENT_ID, "stderr": "", "interrupted": False},
-        ),
-        "codex": shapes(
-            codex,
-            prompt_event="UserPromptSubmit",
-            pre="PreToolUse",
-            post="PostToolUse",
-            bash="Bash",
-            read="Read",
-            output_key="tool_output",
-            output_value={"output": CLIENT_ID, "exit_code": 0},
-        ),
-        "copilot": shapes(
-            copilot,
-            prompt_event="userPromptSubmitted",
-            pre="PreToolUse",
-            post="PostToolUse",
-            bash="bash",
-            read="view",
-            output_key="tool_result",
-            output_value={"output": CLIENT_ID},
-        ),
+        "claude": {
+            **shapes(
+                claude,
+                prompt_event="UserPromptSubmit",
+                pre="PreToolUse",
+                post="PostToolUse",
+                bash="Bash",
+                read="Read",
+                output_key="tool_response",
+                output_value={"stdout": CLIENT_ID, "stderr": "", "interrupted": False},
+            ),
+            # The model only gets "updated successfully" for an Edit, so both
+            # sides redact the stored output instead of blocking.
+            "post_edit": {
+                **claude,
+                "hook_event_name": "PostToolUse",
+                "tool_name": "Edit",
+                "tool_input": {"file_path": "/repo/creds.py", "old_string": "a"},
+                "tool_response": {
+                    "filePath": "/repo/creds.py",
+                    "originalFile": f"KEY = '{CLIENT_ID}'\na = 1\n",
+                    "structuredPatch": [
+                        {"lines": [f" KEY = '{CLIENT_ID}'", "-a = 1", "+b = 1"]}
+                    ],
+                },
+            },
+        },
+        "codex": {
+            **shapes(
+                codex,
+                prompt_event="UserPromptSubmit",
+                pre="PreToolUse",
+                post="PostToolUse",
+                bash="Bash",
+                read="Read",
+                output_key="tool_output",
+                output_value={"output": CLIENT_ID, "exit_code": 0},
+            ),
+            # Codex 0.170 hands the hook the status line the model gets, so a
+            # secret in the patched file is not scanned again after the edit.
+            "post_edit": {
+                **codex,
+                "hook_event_name": "PostToolUse",
+                "tool_name": "apply_patch",
+                "tool_input": {
+                    "command": "*** Begin Patch\n*** Update File: /repo/creds.py\n"
+                    f"@@\n KEY = '{CLIENT_ID}'\n-a = 1\n+b = 1\n*** End Patch"
+                },
+                "tool_response": "Exit code: 0\nOutput:\nSuccess. Updated the following files:\nM /repo/creds.py\n",
+            },
+        },
+        "copilot": {
+            **shapes(
+                copilot,
+                prompt_event="userPromptSubmitted",
+                pre="PreToolUse",
+                post="PostToolUse",
+                bash="bash",
+                read="view",
+                output_key="tool_result",
+                output_value={"output": CLIENT_ID},
+            ),
+            # Copilot CLI 1.0.104: the status line the model gets, as for Codex.
+            "post_edit": {
+                **copilot,
+                "hook_event_name": "PostToolUse",
+                "tool_name": "Edit",
+                "tool_input": "*** Begin Patch\n*** Update File: creds.py\n"
+                f"@@\n KEY = '{CLIENT_ID}'\n-a = 1\n+b = 1\n*** End Patch\n",
+                "tool_result": {
+                    "result_type": "success",
+                    "text_result_for_llm": "Modified 1 file(s): /repo/creds.py",
+                },
+            },
+        },
         "cursor": shapes(
             cursor,
             prompt_event="beforeSubmitPrompt",
@@ -334,6 +379,22 @@ def agent_payloads():
             # post_agent is recognised as Vibe but maps to no event type, so it
             # must parse and pass through rather than being refused.
             "post_agent": {**vibe, "hook_event_name": "post_agent"},
+            # Vibe 2.25.1: the edit output is metadata, as for Codex.
+            "post_edit": {
+                **vibe,
+                "hook_event_name": "post_tool",
+                "tool_name": "file_system.search_replace",
+                "tool_input": {
+                    "content": [
+                        {"new_str": "b = 1", "old_str": f"KEY = '{CLIENT_ID}'\na = 1"}
+                    ],
+                    "file_path": "./creds.py",
+                },
+                "tool_status": "success",
+                "tool_output": {"file": "/repo/creds.py", "lines_changed": 1},
+                "tool_output_text": "file: /repo/creds.py\nlines_changed: 1",
+                "tool_error": None,
+            },
         },
         # The Copilot desktop app: PascalCase events, and a `tool_use_id` on
         # tool events that an exact key set once refused.
@@ -985,6 +1046,50 @@ def compare_mentions(tmp):
     return failures
 
 
+def compare_valid_elsewhere(tmp):
+    """A prompt with a valid secret mentioning a file with an unchecked one.
+
+    The file blocks first, and `--last-found` would ignore both, so neither
+    side may offer it. Only the user-only fields are compared: the rest of a
+    Claude prompt block is a known divergence.
+    """
+    failures = []
+    print("\nValid secret in another document: no --last-found")
+    log = tmp / "requests-valid-elsewhere.jsonl"
+    mock, port = start_mock("secret", log, validity="unknown")
+    payload = {
+        **agent_bases()["claude"],
+        "cwd": CONTENT_DIR,
+        "hook_event_name": "UserPromptSubmit",
+        "prompt": f"my key is {CLIENT_ID} checked-valid, see @{CONTENT_FILE}",
+    }
+
+    def setup():
+        Path(CONTENT_FILE).write_text(f"AWS_KEY={CLIENT_SECRET}\n")
+
+    try:
+        _, _, py, rs, _ = compare_one(
+            tmp, log, port, "valid-elsewhere", payload, setup=setup
+        )
+        hints = {
+            side: user_only_fields(out) for side, out in (("python", py), ("rust", rs))
+        }
+        if hints["python"] != hints["rust"]:
+            failures.append("valid_elsewhere (user-only fields differ)")
+            print(f"  [DIFF ] valid_elsewhere: {hints}")
+        for side, fields in hints.items():
+            hint = fields.get("systemMessage", "")
+            if "- match:" not in hint or "--last-found" in hint:
+                failures.append(f"valid_elsewhere ({side} hint: {hint!r})")
+                print(f"        ^ {side} offered --last-found or no entry")
+        if not failures:
+            print("  [OK  ] valid_elsewhere")
+    finally:
+        mock.kill()
+        Path(CONTENT_FILE).unlink(missing_ok=True)
+    return failures
+
+
 # One more file than `maximum_documents_per_scan` (20 in mock_api), so the batch
 # has to be split -- and one chunk failing must not discard the others.
 MENTIONED_FILES = 21
@@ -1223,9 +1328,14 @@ def free_port():
         return s.getsockname()[1]
 
 
-def start_mock(mode, request_log):
+def start_mock(mode, request_log, validity="valid"):
     port = free_port()
-    env = {**os.environ, "MODE": mode, "REQUEST_LOG": str(request_log)}
+    env = {
+        **os.environ,
+        "MODE": mode,
+        "REQUEST_LOG": str(request_log),
+        "VALIDITY": validity,
+    }
     proc = subprocess.Popen(
         [sys.executable, str(ROOT / "tests" / "mock_api.py"), str(port)],
         env=env,
@@ -1475,20 +1585,64 @@ def report(failures, label, verdict_ok, request_ok, py, rs):
         print(f"          rust stderr={rs.stderr.decode()[:200]!r}")
 
 
+# The keys an agent shows the user and never hands the model. The false-positive
+# hint may appear there and nowhere else.
+USER_ONLY_KEYS = ("systemMessage", "system_message", "user_message")
+
+
+def _verdict(out):
+    try:
+        return json.loads(out.stdout)
+    except ValueError:
+        return out.stdout.decode(errors="replace")
+
+
+def user_only_fields(out):
+    verdict = _verdict(out)
+    if not isinstance(verdict, dict):
+        return {}
+    return {k: v for k, v in verdict.items() if k in USER_ONLY_KEYS}
+
+
+def hint_reaches_the_model(out):
+    """Whether a verdict hands the model a way to ignore the secret."""
+    verdict = _verdict(out)
+    if isinstance(verdict, dict):
+        verdict = {k: v for k, v in verdict.items() if k not in USER_ONLY_KEYS}
+    seen = json.dumps(verdict) + out.stderr.decode(errors="replace")
+    return any(leak in seen for leak in ("secret ignore", "- match:"))
+
+
 def compare_agents(tmp):
     failures = []
     print("Agents: 6 assistants x their own payload shapes x {clean, secret}")
-    for mode in ("clean", "secret"):
-        log = tmp / f"requests-agents-{mode}.jsonl"
-        mock, port = start_mock(mode, log)
+    # A valid secret gets no false-positive hint; an unchecked one does, which
+    # exercises every agent's user-only field.
+    for mode, validity in (
+        ("clean", "valid"),
+        ("secret", "valid"),
+        ("secret", "unknown"),
+    ):
+        label = mode if validity == "valid" else f"{mode}-{validity}"
+        log = tmp / f"requests-agents-{label}.jsonl"
+        mock, port = start_mock(mode, log, validity=validity)
         try:
             for agent, shapes in agent_payloads().items():
                 for shape, payload in shapes.items():
-                    name = f"{mode}/{agent}/{shape}"
+                    name = f"{label}/{agent}/{shape}"
                     verdict_ok, request_ok, py, rs, _ = compare_one(
                         tmp, log, port, name.replace("/", "-"), payload
                     )
                     report(failures, name, verdict_ok, request_ok, py, rs)
+                    for side, out in (("python", py), ("rust", rs)):
+                        if hint_reaches_the_model(out):
+                            failures.append(f"{name} ({side} shows the model the hint)")
+                            print(f"        ^ {side} handed the model the hint")
+                    # Checked on its own: a known divergence elsewhere in the
+                    # verdict must not hide a different hint for the user.
+                    if user_only_fields(py) != user_only_fields(rs):
+                        failures.append(f"{name} (user-only fields differ)")
+                        print("        ^ the user-only fields differ")
         finally:
             mock.kill()
     return failures
@@ -1498,7 +1652,9 @@ def compare_configs(tmp, ignore_sha):
     failures = []
     print("\n.gitguardian.yaml: every key that reaches this path")
     log = tmp / "requests-config.jsonl"
-    mock, port = start_mock("secret", log)
+    # Unchecked, unlike the agents matrix: a valid secret gets no false-positive
+    # hint, and the guard below needs one.
+    mock, port = start_mock("secret", log, validity="unknown")
     # One payload shape is enough here: the variable under test is the config.
     payload = agent_payloads()["claude"]["pre_read"]
     requests_by_case = {}
@@ -1525,13 +1681,21 @@ def compare_configs(tmp, ignore_sha):
                 print(f"        ^ expected the config to {expected}, but it did not")
 
             # A block must carry the `ignored_matches` entry that would silence
-            # it: both sides agreeing on a message that dropped it would still
-            # read as equivalent.
+            # it, in the user-only `systemMessage` and never in what the model
+            # reads: both sides agreeing on a message that misplaced it would
+            # still read as equivalent.
             if actual == "block":
+                entry = f"- match: {ignore_sha}"
                 for side, out in (("python", py), ("rust", rs)):
-                    if f"- match: {ignore_sha}".encode() not in out.stdout:
+                    verdict = json.loads(out.stdout)
+                    if entry not in verdict.get("systemMessage", ""):
                         failures.append(f"config/{case} ({side} has no ignore sha)")
                         print(f"        ^ {side} blocked without the ignore sha")
+                    if entry in json.dumps(verdict["hookSpecificOutput"]):
+                        failures.append(
+                            f"config/{case} ({side} shows the model the sha)"
+                        )
+                        print(f"        ^ {side} shows the model the ignore sha")
     finally:
         mock.kill()
 
@@ -1768,6 +1932,82 @@ def compare_dotenv(tmp):
                 if tokens != {f"Token {DOTENV_TOKEN}"}:
                     failures.append(f"dotenv/{name} (wrong token)")
                     print(f"        ^ the .env token did not win: {sorted(tokens)}")
+    finally:
+        mock.kill()
+    return failures
+
+
+def compare_machine_identity(tmp):
+    """Both sides must send the same `GGShield-Machine-*` headers.
+
+    The server joins hook scans and Python scans on these values: a different
+    machine id splits one machine in two on the Endpoints page.
+    """
+    failures = []
+    print("\nMachine identity: the same GGShield-Machine-* headers")
+    log = tmp / "requests-machine.jsonl"
+    mock, port = start_mock("clean", log)
+    payload = agent_payloads()["claude"]["user_prompt"]
+    # One home for both sides, so a machine without a hardware id still
+    # converges on the shared fallback file.
+    home = tmp / "machine-home"
+    home.mkdir(exist_ok=True)
+    cases = {
+        "default": {},
+        "ci": {"CI": "true"},
+        "opted_out": {"GGSHIELD_NO_ENDPOINT_REGISTRATION": "1"},
+        "latin1_username": {"USER": "Clément", "LOGNAME": "Clément"},
+    }
+    try:
+        for name, env_extra in cases.items():
+            sent = {}
+            for side, cmd in (("python", PY_CMD), ("rust", RS_CMD)):
+                workdir = make_workdir(tmp, f"machine-{name}-{side}")
+                before = len(read_requests(log))
+                run(
+                    cmd,
+                    payload,
+                    port,
+                    workdir,
+                    {"GG_USER_HOME_DIR": str(home), **env_extra},
+                )
+                entries = read_requests(log)[before:]
+                sent[side] = entries[0]["machine"] if len(entries) == 1 else None
+            hostname_sent = "ggshield-machine-hostname" in (sent["rust"] or {})
+            ok = (
+                sent["python"] is not None
+                and sent["python"] == sent["rust"]
+                and "ggshield-machine-id" in sent["rust"]
+                and hostname_sent == (name in ("default", "latin1_username"))
+                and (
+                    name != "latin1_username"
+                    or sent["rust"].get("ggshield-machine-username") == "Clément"
+                )
+            )
+            print(f"  {'OK ' if ok else 'BAD'} machine/{name}")
+            if not ok:
+                failures.append(f"machine/{name}")
+                print(
+                    f"        python: {sent['python']}\n        rust:   {sent['rust']}"
+                )
+
+        # `machine setup` runs `_WARM_UP_EVENT` (ggshield/verticals/ai/installation.py)
+        # through the native hook only, so Python is out of scope. Identity there
+        # would mark Claude Code's hooks as installed although no agent ran them.
+        warm_up = {
+            "hook_event_name": "UserPromptSubmit",
+            "session_id": "ggshield-machine-setup",
+            "transcript_path": "ggshield-machine-setup/claude-code.jsonl",
+            "prompt": "ggshield setup: checking the AI hook can read its token.",
+        }
+        before = len(read_requests(log))
+        run(RS_CMD, warm_up, port, make_workdir(tmp, "machine-warm-up-rust"))
+        entries = read_requests(log)[before:]
+        ok = len(entries) == 1 and entries[0]["machine"] == {}
+        print(f"  {'OK ' if ok else 'BAD'} machine/setup_warm_up (rust only)")
+        if not ok:
+            failures.append("machine/setup_warm_up")
+            print(f"        rust: {[entry['machine'] for entry in entries]}")
     finally:
         mock.kill()
     return failures
@@ -2050,7 +2290,7 @@ def on_error_cases():
     # Every agent and event, both modes: each must answer in its own schema.
     for mode, _ in MODES:
         for agent, shapes in agent_payloads().items():
-            for shape in ("user_prompt", "pre_bash", "post_bash"):
+            for shape in ("user_prompt", "pre_bash", "post_bash", "post_edit"):
                 if shape not in shapes:
                     continue
                 cases.append(
@@ -2060,8 +2300,15 @@ def on_error_cases():
                         None,
                         {**NO_TOKEN, POLICY_ENV: mode},
                         0,
-                        # Only a tool call is blockable by every agent.
-                        mode if shape == "pre_bash" else None,
+                        # Only a tool call is blockable by every agent. A Claude
+                        # Edit with no secret found must not take the redacting
+                        # continue a found secret gets.
+                        (
+                            mode
+                            if shape == "pre_bash"
+                            or (agent, shape) == ("claude", "post_edit")
+                            else None
+                        ),
                         NOT_SCANNED,
                     )
                 )
@@ -2489,9 +2736,11 @@ def main():
         failures += compare_read_ranges(tmp)
         failures += compare_content(tmp)
         failures += compare_mentions(tmp)
+        failures += compare_valid_elsewhere(tmp)
         failures += compare_batches(tmp)
         failures += compare_verdict_cache(tmp)
         failures += compare_dotenv(tmp)
+        failures += compare_machine_identity(tmp)
         failures += compare_exclusions(tmp)
         failures += extra_cases(tmp)
         failures += compare_on_error(tmp)
@@ -2631,6 +2880,14 @@ def main():
                 "which is being retired; Rust is the reference implementation and "
                 "this change is not back-ported."
             ),
+            "on_error/no_token/block/claude/post_edit": (
+                "Claude Code reads `additionalContext` only under "
+                "`hookSpecificOutput`, so the top-level copy Python still emits has "
+                "never reached the model. Rust drops it; `reason` already carries "
+                "the same text. Remove with the Python ai-hook, which is being "
+                "retired; Rust is the reference implementation and this change is "
+                "not back-ported."
+            ),
             "on_error/no_token/block/claude/post_bash": (
                 "Rust returns `hookSpecificOutput.updatedToolOutput`, so the "
                 "unscanned command output is replaced by the warning before "
@@ -2654,11 +2911,18 @@ def main():
                 "Remove once the Python hook resolves the path too."
             ),
         }
-        known = [f for f in failures if f in known_divergences]
-        unexpected = [f for f in failures if f not in known_divergences]
+
+        # The unchecked-secret pass of the agents matrix diverges for the same
+        # reasons as its valid-secret twin.
+        def known_reason(name):
+            twin = name.replace("secret-unknown/", "secret/", 1)
+            return known_divergences.get(name) or known_divergences.get(twin)
+
+        known = [f for f in failures if known_reason(f)]
+        unexpected = [f for f in failures if not known_reason(f)]
         for name in known:
             print(f"\nKNOWN DIVERGENCE (expected, tracked): {name}")
-            print(f"  reason: {known_divergences[name]}")
+            print(f"  reason: {known_reason(name)}")
         if unexpected:
             print(f"\nRESULT: {len(unexpected)} UNEXPECTED DIFFERENCES")
             for name in unexpected:
