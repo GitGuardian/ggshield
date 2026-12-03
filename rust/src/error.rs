@@ -46,6 +46,11 @@ pub enum Cause {
     InvalidUrlScheme { kind: &'static str, url: String },
     #[error(transparent)]
     FileSystem(#[from] gg_fs::Error),
+    #[error(
+        "some content could not be scanned:{}",
+        .0.iter().map(|error| format!("\n  {error}")).collect::<String>()
+    )]
+    ScanFailures(Vec<Error>),
     #[error(transparent)]
     Usage(#[from] clap::Error),
     #[error("invalid setting")]

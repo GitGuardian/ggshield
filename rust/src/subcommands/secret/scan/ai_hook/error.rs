@@ -35,6 +35,7 @@ fn reason(error: &Error) -> String {
         | Cause::MissingScopes(_)
         | Cause::Config(_)
         | Cause::FileSystem(_)
+        | Cause::ScanFailures(_)
         | Cause::Usage(_)
         | Cause::InvalidSetting(_)
         | Cause::Unsupported(_) => summary.to_string(),
@@ -54,6 +55,7 @@ fn remediation(cause: &Cause) -> Option<String> {
         | Cause::MissingScopes(_)
         | Cause::Config(_)
         | Cause::FileSystem(_)
+        | Cause::ScanFailures(_)
         | Cause::Usage(_)
         | Cause::InvalidSetting(_)
         | Cause::Unsupported(_) => None,

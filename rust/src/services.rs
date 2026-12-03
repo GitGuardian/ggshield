@@ -17,8 +17,10 @@ use ureq::Agent;
 
 use crate::config::Config;
 use crate::error::{Cause, Error};
+use crate::scan_pipeline::Pipeline;
 use crate::subcommands::secret::scan::ai_hook::ApiError as ServerError;
 use crate::tls;
+use crate::ui::Ui;
 
 /// The handles that the commands of the process share.
 pub struct Services {
@@ -26,6 +28,12 @@ pub struct Services {
     pub agent: Agent,
     /// The store of the GitGuardian tokens.
     pub credential_store: CredentialStore,
+    /// The scan pipeline, with its scan cache.
+    #[expect(dead_code)]
+    pub pipeline: Pipeline,
+    /// The messages and the progress shown to the person who runs the command.
+    #[expect(dead_code)]
+    pub ui: Ui,
 }
 
 /// A client of the GitGuardian API, with the instance and the token it uses.
@@ -52,6 +60,8 @@ impl Services {
                 config.api_timeout.value().duration(),
             )?,
             credential_store: CredentialStore::new()?,
+            pipeline: Pipeline::new(),
+            ui: Ui::new(*config.verbosity.value()),
         })
     }
 
