@@ -97,6 +97,15 @@ impl Error {
         &self.cause
     }
 
+    /// Whether the API rejected the token, for the command or for a part of a scan.
+    pub fn is_unauthorized(&self) -> bool {
+        match &self.cause {
+            Cause::Unauthorized => true,
+            Cause::ScanFailures(errors) => errors.iter().any(Error::is_unauthorized),
+            _ => false,
+        }
+    }
+
     pub fn context(mut self, context: impl Into<String>) -> Self {
         self.context.push(context.into());
         self

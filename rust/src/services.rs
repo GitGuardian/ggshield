@@ -9,6 +9,7 @@ use gg_fs::locations::{Dir, Locations};
 use gg_url::{ApiUrl, DashboardUrl};
 use gitguardian_api::ApiConfig;
 use gitguardian_api::api::v1::api_token::RetrieveCurrentApiToken;
+use gitguardian_api::api::v1::metadata::RetrieveMetadata;
 use gitguardian_api::error::ApiError;
 use gitguardian_api::http::header::USER_AGENT;
 use gitguardian_api::http::{HeaderValue, StatusCode};
@@ -16,11 +17,13 @@ use gitguardian_api::models::api_token::scope::ApiTokenScope;
 use gitguardian_api::versions::WithVersions;
 use gitguardian_client::ureq::Client;
 use gitguardian_client::{Error as ClientError, RetryPolicy};
+use tracing::warn;
 use ureq::Agent;
 
+use crate::auth_check_cache::{AuthCheck, AuthCheckCache};
 use crate::config::Config;
 use crate::error::{Cause, Error};
-use crate::scan_pipeline::ScanCache;
+use crate::scan_pipeline::{ScanCache, ScanLimits};
 use crate::subcommands::secret::scan::ai_hook::ApiError as ServerError;
 use crate::tls;
 use crate::ui::Ui;
@@ -34,6 +37,9 @@ pub struct Services {
     pub agent: Agent,
     /// The store of the GitGuardian tokens.
     pub credential_store: CredentialStore,
+    /// The cache of the checks of tokens. `None` if the cache directory of ggshield
+    /// cannot be found.
+    auth_check_cache: Option<AuthCheckCache>,
     /// The cache of scan results. `None` if the cache directory of ggshield cannot be
     /// found.
     #[expect(dead_code)]
@@ -52,16 +58,18 @@ pub struct ApiClient {
     pub token: String,
     /// The version of the secrets engine that the API reported, if it did.
     pub secrets_engine_version: Option<String>,
+    /// The limits of the instance for scan requests.
+    pub limits: ScanLimits,
 }
 
 impl Services {
     /// Returns the services for `config`, with `ui` for the messages and the progress.
     pub fn new(config: &Config, ui: Ui) -> Result<Self, Error> {
         let ca_bundle = config.ca_bundle.value().map(PathBuf::as_path);
-        let scan_cache = Locations::current()
+        let cache_directory = Locations::current()
             .dir(Dir::Cache)
-            .ok()
-            .map(|directory| ScanCache::new(&directory, SCAN_CACHE_TTL));
+            .inspect_err(|error| warn!("no cache is used: {error}"))
+            .ok();
         Ok(Self {
             agent: tls::agent(
                 *config.insecure.value(),
@@ -69,7 +77,10 @@ impl Services {
                 config.api_timeout.value().duration(),
             )?,
             credential_store: CredentialStore::new()?,
-            scan_cache,
+            auth_check_cache: cache_directory.as_deref().map(AuthCheckCache::new),
+            scan_cache: cache_directory
+                .as_deref()
+                .map(|directory| ScanCache::new(directory, SCAN_CACHE_TTL)),
             ui,
         })
     }
@@ -77,6 +88,9 @@ impl Services {
     /// Returns a client for the instance of `config`, with a token that has
     /// `required_scopes`. The client retries a failed request up to five times.
     /// Fails if no token is available, the API rejects it or a scope is missing.
+    ///
+    /// A successful check of the token is kept for five minutes, with the limits of
+    /// the instance. While it is valid, the API is not asked again.
     pub fn api_client(
         &self,
         config: &Config,
@@ -92,6 +106,28 @@ impl Services {
         let api_url = ApiUrl::from(instance.clone());
         let client = self.client(config, &credential.token)?;
 
+        let cache_key = api_url.to_string();
+        let cached = self
+            .auth_check_cache
+            .as_ref()
+            .and_then(|cache| cache.load(&cache_key, &credential.token));
+        let required: Vec<String> = required_scopes.iter().map(ToString::to_string).collect();
+        if let Some(check) = &cached
+            && (required.is_empty()
+                || check
+                    .scopes
+                    .as_ref()
+                    .is_some_and(|scopes| required.iter().all(|scope| scopes.contains(scope))))
+        {
+            return Ok(ApiClient {
+                client,
+                api_url,
+                token: credential.token,
+                secrets_engine_version: check.secrets_engine_version.clone(),
+                limits: check.limits(),
+            });
+        }
+
         let (current_token, versions) = client.send(&WithVersions(RetrieveCurrentApiToken))?;
         let current_token = current_token.map_err(ClientError::Api)?;
         let missing_scopes: Vec<ApiTokenScope> = required_scopes
@@ -103,11 +139,37 @@ impl Services {
             return Err(Cause::MissingScopes(missing_scopes).into());
         }
 
+        let instance_check = match cached {
+            Some(check) => Some(check),
+            None => client
+                .send(&RetrieveMetadata)
+                .inspect_err(|error| warn!("the scan limits could not be fetched: {error}"))
+                .ok()
+                .map(|metadata| AuthCheck::from(&metadata)),
+        };
+        let mut scopes: Vec<String> = current_token
+            .scopes
+            .iter()
+            .map(ToString::to_string)
+            .collect();
+        scopes.sort();
+        let check = instance_check.map(|check| AuthCheck {
+            scopes: Some(scopes),
+            secrets_engine_version: versions.secrets_engine_version.clone(),
+            ..check
+        });
+        if let Some((cache, check)) = self.auth_check_cache.as_ref().zip(check.as_ref()) {
+            cache.store(&cache_key, &credential.token, check);
+        }
+
         Ok(ApiClient {
             client,
             api_url,
             token: credential.token,
             secrets_engine_version: versions.secrets_engine_version,
+            limits: check
+                .as_ref()
+                .map_or_else(ScanLimits::default, AuthCheck::limits),
         })
     }
 
@@ -159,6 +221,14 @@ impl Services {
             );
         }
         Ok(Client::with_agent(api_config, self.agent.clone()).with_retry_policy(retry_policy))
+    }
+
+    /// Removes the stored check of the token, so that the next command asks the API
+    /// again. Called when the API rejected the token.
+    pub fn invalidate_auth_check(&self) {
+        if let Some(cache) = &self.auth_check_cache {
+            cache.invalidate();
+        }
     }
 }
 

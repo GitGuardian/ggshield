@@ -4,6 +4,7 @@
 //! `dispatch` breaks every ggshield command, not just the hook. See
 //! `doc/dev/os-packages.md`.
 
+mod auth_check_cache;
 mod cli;
 mod config;
 mod dispatch;
@@ -89,6 +90,9 @@ fn run(matches: ArgMatches) -> Result<ExitCode, Error> {
     let services = Services::new(&config, ui)?;
     let result = cli.command.run(&services, &sources, config);
     if let Err(error) = &result {
+        if error.is_unauthorized() {
+            services.invalidate_auth_check();
+        }
         ui::print_error(error);
     }
     Ok(exit_code_policy.apply_to(&result))

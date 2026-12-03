@@ -6,7 +6,6 @@ use std::num::NonZeroUsize;
 use std::thread::available_parallelism;
 
 use gg_machine_info::{MachineId, OperatingSystem, User};
-use gitguardian_api::api::v1::metadata::RetrieveMetadata;
 use gitguardian_api::api::v1::multiscan::MultiScan;
 use gitguardian_api::api::v1::scan_create_incidents::ScanCreateIncidents;
 use gitguardian_api::api::v1::secret_incident::RetrieveSecretIncident;
@@ -15,13 +14,12 @@ use gitguardian_api::http::{HeaderMap, HeaderName, HeaderValue, StatusCode};
 use gitguardian_api::models::diff_kind::DiffKind;
 use gitguardian_api::models::scan_result::ScanResult;
 use gitguardian_api::models::secret_incident::SecretIncident;
-use gitguardian_api::models::server_metadata::ServerMetadata;
 use gitguardian_client::Error as ClientError;
 use gitguardian_client::ureq::Client;
 use pariter::IteratorExt;
 use serde::Serialize;
 use serde_json::Value;
-use tracing::{debug, warn};
+use tracing::debug;
 use uuid::Uuid;
 
 use crate::error::{Cause, Error};
@@ -31,13 +29,6 @@ use crate::scan_pipeline::{
     Skipped, Vault,
 };
 use crate::services::ApiClient;
-
-/// The limits used when the instance's limits cannot be fetched.
-const DEFAULT_LIMITS: ScanLimits = ScanLimits {
-    maximum_document_size: 1_048_576,
-    maximum_documents_per_scan: 20,
-    maximum_payload_size: 2_621_440,
-};
 
 /// The size in bytes reserved in a request for the data around the documents.
 const SIZE_METADATA_OVERHEAD: usize = 10_240;
@@ -74,21 +65,18 @@ pub struct ApiScanner {
 
 impl ApiScanner {
     /// Returns a scanner that sends its requests with `api_client`, as part of the
-    /// command `command_id`. Fetches the limits of the instance, which apply unless
-    /// `secret_config` overrides them.
+    /// command `command_id`. The limits of the instance apply unless `secret_config`
+    /// overrides them.
     pub fn new(api_client: ApiClient, secret_config: &SecretScanConfig, command_id: Uuid) -> Self {
         let ApiClient {
             client,
             api_url,
             token,
             secrets_engine_version,
+            mut limits,
         } = api_client;
         let key = CacheKey::new(&[&api_url.to_string(), &token]);
         let headers = Self::command_headers(command_id);
-        let mut limits = client
-            .send(&RetrieveMetadata)
-            .inspect_err(|error| warn!("the scan limits could not be fetched: {error}"))
-            .map_or(DEFAULT_LIMITS, |metadata| ScanLimits::from(&metadata));
         if let Some(size) = secret_config.maximum_document_size {
             limits.maximum_document_size = size.get();
         }
@@ -564,17 +552,6 @@ enum Batched {
     Failed(Error),
     /// Documents to send in one request.
     Batch(Vec<ApiDocument>),
-}
-
-impl From<&ServerMetadata> for ScanLimits {
-    fn from(metadata: &ServerMetadata) -> Self {
-        let preferences = metadata.secret_scan_preferences;
-        Self {
-            maximum_document_size: preferences.maximum_document_size as usize,
-            maximum_documents_per_scan: preferences.maximum_documents_per_scan as usize,
-            maximum_payload_size: metadata.maximum_payload_size() as usize,
-        }
-    }
 }
 
 /// Returns `value` as a header value in latin-1, which is how the server reads
