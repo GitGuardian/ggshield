@@ -31,25 +31,11 @@ def _post_real_path(mock: MockServer, work: Path) -> requests.Response:
     return requests.post(f"{mock.url}/v1/multiscan", data=body, timeout=10)
 
 
-def test_request_with_sandbox_path_matches_recorded_call(tmp_path: Path) -> None:
-    """
-    GIVEN a recorded call whose request body holds a {{work}} placeholder
-    WHEN the command sends the same request with the real sandbox path
-    THEN the mock matches it, once placeholders are collapsed
-    """
-    with ReplayMockServer([_scan_call()]) as mock:
-        mock.normalize = Placeholders({"work": str(tmp_path)}).collapse
-        response = _post_real_path(mock, tmp_path)
-
-    assert response.status_code == 200
-    assert mock.errors == []
-    assert mock.unused() == []
-
-
 def test_request_without_normalization_does_not_match(tmp_path: Path) -> None:
     """
-    GIVEN the same recorded call
-    WHEN placeholders are not collapsed
+    GIVEN a recorded call whose request body holds a {{work}} placeholder
+    WHEN the command sends it with the real sandbox path, without collapsing
+    placeholders (the match with them is tested through run(), test_runner.py)
     THEN the request is reported as not in api_calls.yaml
     """
     with ReplayMockServer([_scan_call()]) as mock:

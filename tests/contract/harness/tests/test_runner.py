@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.contract.harness.api_calls import Call, Request, Response
 from tests.contract.harness.mock_server import ReplayMockServer
 from tests.contract.harness.runner import SetupError, run
 from tests.contract.harness.sandbox import CHECKS_PERMISSIONS
@@ -90,3 +91,45 @@ def test_failing_setup_step_is_reported(tmp_path: Path) -> None:
 
     assert "['git', 'commit', '-m', 'no repository']" in str(error.value)
     assert "not a git repository" in str(error.value)
+
+
+POST_CWD_SCRIPT = """
+import json, os, urllib.request
+body = json.dumps([{"filename": os.getcwd() + "/a.py", "document": "x"}])
+request = urllib.request.Request(
+    os.environ["GITGUARDIAN_API_URL"] + "/v1/multiscan",
+    data=body.encode(),
+    headers={"Content-Type": "application/json"},
+)
+urllib.request.urlopen(request, timeout=10)
+"""
+
+
+def test_request_with_sandbox_path_matches_recorded_call(tmp_path: Path) -> None:
+    """
+    GIVEN a recorded call whose request body names {{work}}/a.py
+    WHEN the command, pointed at the mock by the environment run() builds,
+    sends the same request with its real working directory
+    THEN the call matches: run() collapses the sandbox paths in requests
+    """
+    recorded = Call(
+        request=Request(
+            method="POST",
+            uri="/v1/multiscan",
+            body='[{"filename": "{{work}}/a.py", "document": "x"}]',
+        ),
+        response=Response(status=200, body="[]"),
+    )
+    mock = ReplayMockServer([recorded])
+
+    outputs = run(
+        Spec(command=[]),
+        tmp_path / "test",
+        [sys.executable, "-c", POST_CWD_SCRIPT],
+        mock,
+        tmp_path / "sandbox",
+    )
+
+    assert outputs.exit_code == 0, outputs.stderr
+    assert mock.errors == []
+    assert mock.unused() == []
