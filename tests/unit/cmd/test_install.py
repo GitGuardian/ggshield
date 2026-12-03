@@ -4,6 +4,7 @@ import stat
 import subprocess
 import sys
 from pathlib import Path
+from typing import Optional
 from unittest.mock import Mock, patch
 
 import pytest
@@ -1350,7 +1351,7 @@ if [[ -f .git/hooks/{hook_type} ]]; then
 fi
 """
 
-    def _hook(self, hook_type: str, body: str, version: int | None) -> str:
+    def _hook(self, hook_type: str, body: str, version: Optional[int]) -> str:
         stamp = f"\n# ggshield-hook-version: {version}\n" if version else ""
         return (
             f"#!/bin/sh\n{stamp}{body}\n" + f'ggshield secret scan {hook_type} "$@"\n'
