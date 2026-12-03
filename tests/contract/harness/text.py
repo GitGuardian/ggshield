@@ -4,7 +4,14 @@ from __future__ import annotations
 
 import difflib
 import json
+import os
 from typing import Any
+
+
+# Windows prints paths with \ (.git\hooks\pre-commit), the recordings (Linux or
+# macOS) with /. On Windows only, both sides of a comparison read \ as /:
+# elsewhere, a \ printed instead of a / still fails.
+IS_WINDOWS = os.name == "nt"
 
 
 def canonical_json(data: Any) -> str:
@@ -37,3 +44,22 @@ def indent(text: str, prefix: str = "    ") -> str:
 
 def unix_newlines(text: str) -> str:
     return text.replace("\r\n", "\n")
+
+
+def comparable_text(text: str) -> str:
+    """The text as compared: on Windows, \\ reads as /."""
+    return text.replace("\\", "/") if IS_WINDOWS else text
+
+
+def comparable_data(data: Any) -> Any:
+    """Parsed JSON/YAML as compared: on Windows, \\ reads as / in its strings.
+    Done after parsing: in the JSON text, it would break the escapes (\\\\, \\")."""
+    if not IS_WINDOWS:
+        return data
+    if isinstance(data, str):
+        return data.replace("\\", "/")
+    if isinstance(data, list):
+        return [comparable_data(v) for v in data]
+    if isinstance(data, dict):
+        return {comparable_data(k): comparable_data(v) for k, v in data.items()}
+    return data
