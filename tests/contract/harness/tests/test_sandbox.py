@@ -77,3 +77,26 @@ def test_seeded_file_is_reported_only_when_the_command_changes_it(
 
     assert untouched == {}
     assert list(rewritten) == ["config/auth_config.yaml"]
+
+
+@posix_only
+def test_seeded_files_get_git_modes_whatever_the_checkout(tmp_path: Path) -> None:
+    """
+    GIVEN input files checked out with umask 002 (0664, and 0775 for a script)
+    WHEN they are copied into a sandbox
+    THEN they get the modes git stores: 0644, and 0755 for the executable one
+    """
+    test_folder = tmp_path / "test"
+    (test_folder / "home").mkdir(parents=True)
+    config = test_folder / "home" / ".gitguardian.yaml"
+    config.write_text("version: 2\n")
+    config.chmod(0o664)
+    script = test_folder / "home" / "hook.sh"
+    script.write_text("#!/bin/sh\n")
+    script.chmod(0o775)
+
+    sandbox = Sandbox.create(tmp_path / "sandbox")
+    sandbox.seed(test_folder, lambda text: text)
+
+    assert (sandbox.home / ".gitguardian.yaml").stat().st_mode & 0o777 == 0o644
+    assert (sandbox.home / "hook.sh").stat().st_mode & 0o777 == 0o755

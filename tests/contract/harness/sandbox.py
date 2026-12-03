@@ -82,7 +82,11 @@ class Sandbox:
 
     def seed(self, test_folder: Path, expand: Callable[[str], str]) -> None:
         """Copy the test's input folders into the tracked folders of the same
-        name, expanding placeholders in UTF-8 text files only."""
+        name, expanding placeholders in UTF-8 text files only.
+
+        Copied files get the modes git stores (0644, or 0755 when executable),
+        not the ones of the checkout, which depend on the umask of whoever
+        cloned the repo: a file the command rewrites keeps its mode."""
         for name, destination in self.tracked().items():
             source = test_folder / name
             if not source.is_dir():
@@ -91,6 +95,9 @@ class Sandbox:
             for path in destination.rglob("*"):
                 if not path.is_file():
                     continue
+                if CHECKS_PERMISSIONS:
+                    executable = path.stat().st_mode & stat.S_IXUSR
+                    path.chmod(0o755 if executable else 0o644)
                 data = path.read_bytes()
                 if b"{{" not in data:
                     continue
