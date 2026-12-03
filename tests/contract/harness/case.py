@@ -90,6 +90,16 @@ class ContractCase(pytest.Item):
                     for failure, count in counts.items()
                 ]
             )
+        if unreviewed := scrub.unreviewed_paths(recorder.recorded):
+            # Their answers would be saved unscrubbed, real values included
+            raise ContractFailure(
+                [
+                    "--record-api: no entry in scrub.yaml for these paths, nothing"
+                    " saved. Add one under response_json ({} if the answer holds"
+                    " nothing to replace):"
+                ]
+                + unreviewed
+            )
         if not recorder.recorded:
             # No API call: no api_calls.yaml
             self.api_calls_path.unlink(missing_ok=True)

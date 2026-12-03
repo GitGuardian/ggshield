@@ -38,6 +38,15 @@ RULES_PATH = Path(__file__).parent.parent / "scrub.yaml"
 MIN_MAPPED_VALUE_LENGTH = 4
 
 
+def unreviewed_paths(calls: List[Call]) -> List[str]:
+    """Paths answered by the API that have no entry under response_json in
+    scrub.yaml. An empty entry ({}) means "reviewed, nothing to replace"."""
+    rules = yaml.safe_load(read_utf8(RULES_PATH)) or {}
+    reviewed = rules.get("response_json") or {}
+    paths = {urlsplit(call.request.uri).path for call in calls}
+    return sorted(path for path in paths if path not in reviewed)
+
+
 def scrub(calls: List[Call]) -> List[Call]:
     """Replace personal and run-specific values (rules: scrub.yaml)."""
     rules = yaml.safe_load(read_utf8(RULES_PATH)) or {}

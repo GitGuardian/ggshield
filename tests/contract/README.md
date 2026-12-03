@@ -83,7 +83,9 @@ on all three.
   in later requests that sent it back) and saved. Then a replay against the
   scrubbed calls, whose output is saved as the expected output: it matches
   `api_calls.yaml`, and never contains a real value. If a request to the real
-  API fails, the test fails and nothing is saved.
+  API fails, or a path has no entry under `response_json` in `scrub.yaml`
+  (`{}` when its answer holds nothing to replace), the test fails and
+  nothing is saved.
 - Tests with `record_api: false` keep their hand-written `api_calls.yaml`
   (error answers the real API never gives a valid key: 401, 403, an HTML
   page): `--record-api` records their expected output like `--record`.

@@ -4,12 +4,20 @@
 #
 # Only listed fields change. Body fields are replaced per endpoint, never by
 # name everywhere: a broad rule could change values ggshield depends on.
+#
+# Every path recorded with --record-api needs an entry under response_json,
+# even an empty one ({}: reviewed, nothing to replace); otherwise recording
+# fails. Rules only reach top-level fields of a JSON object.
 
 response_headers:
   X-App-Version: v0.0.0-test
   X-Secrets-Engine-Version: 0.0.0-test
 
 response_json:
+  /v1/health: {} # {"detail": "..."}
+  # A list: top-level rules can't reach inside. incident_url holds the real
+  # workspace for a known secret; needs nested paths before such a test.
+  /v1/multiscan: {}
   /v1/metadata:
     version: v0.0.0-test
   /v1/api_tokens/self:

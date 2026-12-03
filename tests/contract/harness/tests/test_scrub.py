@@ -84,3 +84,21 @@ def test_scrubbed_values_are_replaced_in_chained_requests() -> None:
 
     assert chained.request.uri == f"/v1/workspaces/1/things?ref={neighbour}"
     assert chained.request.body == json.dumps({"workspace": 1, "count": member_id})
+
+
+def test_paths_without_scrub_entry_are_listed() -> None:
+    """
+    GIVEN recorded calls to reviewed paths (with or without a query, or an empty
+    entry) and to a path with no entry in scrub.yaml
+    WHEN unreviewed paths are listed
+    THEN only the path with no entry is returned, once
+    """
+    calls = [
+        _call("GET", "/v1/health"),  # empty entry: reviewed
+        _call("POST", "/v1/multiscan?all_secrets=True"),  # matched without query
+        _call("GET", "/v1/api_tokens/self"),
+        _call("GET", "/v1/new_route"),
+        _call("GET", "/v1/new_route"),
+    ]
+
+    assert scrub.unreviewed_paths(calls) == ["/v1/new_route"]
