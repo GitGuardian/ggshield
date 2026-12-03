@@ -1,0 +1,36 @@
+use serde::Serialize;
+
+use crate::error::Error;
+use crate::scan_pipeline::{Scannable, Skipped};
+
+/// The content a command scans.
+///
+/// An input yields scannables without reading them, so that the scanner can skip
+/// content over its size limit before reading it.
+pub trait ScanInput {
+    /// What a scan reports about the input. It serializes to a structure of strings,
+    /// numbers and booleans.
+    type Metadata: Serialize;
+
+    /// The type of the scan, as reports name it.
+    const SCAN_TYPE: &'static str;
+
+    /// Returns the metadata of the input.
+    fn metadata(&self) -> Self::Metadata;
+
+    /// Returns the number of scannables, for the progress bar, if the input knows
+    /// it without reading its content.
+    fn total(&self) -> Option<usize>;
+
+    /// Returns the scannables of the input, and the content it cannot provide. An
+    /// error ends the scan.
+    fn scannables(self) -> impl Iterator<Item = Result<InputItem, Error>>;
+}
+
+/// An item of an input.
+pub enum InputItem {
+    /// Content to scan.
+    Scannable(Scannable),
+    /// Content the input cannot provide.
+    Skipped(Skipped),
+}
