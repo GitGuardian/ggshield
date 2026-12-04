@@ -1,8 +1,9 @@
 use std::borrow::Cow;
 use std::path::PathBuf;
+use std::thread;
 use std::time::Duration;
 
-use gg_credential_store::{CredentialStore, ReadRequest};
+use gg_credential_store::{Cause as TokenStoreCause, CredentialStore, ReadRequest};
 use gg_fs::locations::{Dir, Locations};
 use gg_url::ApiUrl;
 use gitguardian_api::ApiConfig;
@@ -64,16 +65,25 @@ impl Services {
     /// Returns the services for `config`, with `ui` for the messages and the progress.
     pub fn new(config: &Config, ui: Ui) -> Result<Self, Error> {
         let ca_bundle = config.ca_bundle.value().map(PathBuf::as_path);
+        let insecure = *config.insecure.value();
+        if insecure && ca_bundle.is_none() {
+            ui.warning(
+                "SSL verification is disabled. Your connection to the GitGuardian API is NOT \
+                 encrypted and is vulnerable to man-in-the-middle attacks. Traffic, including \
+                 API keys and scan results, can be intercepted and modified.",
+            );
+            ui.warning(
+                "To securely use self-signed certificates, disable this option and install \
+                 your certificate in your system's trust store. See: \
+                 https://docs.gitguardian.com/ggshield-docs/configuration#support-for-self-signed-certificates",
+            );
+        }
         let cache_directory = Locations::current()
             .dir(Dir::Cache)
             .inspect_err(|error| warn!("no cache is used: {error}"))
             .ok();
         Ok(Self {
-            agent: tls::agent(
-                *config.insecure.value(),
-                ca_bundle,
-                config.api_timeout.value().duration(),
-            )?,
+            agent: tls::agent(insecure, ca_bundle, config.api_timeout.value().duration())?,
             credential_store: CredentialStore::new()?,
             auth_check_cache: cache_directory.as_deref().map(AuthCheckCache::new),
             scan_cache: cache_directory
@@ -89,7 +99,8 @@ impl Services {
     /// Fails if no token is available, the API rejects it or a scope is missing.
     ///
     /// A successful check of the token is kept for five minutes, with the limits of
-    /// the instance. While it is valid, the API is not asked again.
+    /// the instance. While it is valid, the API is not asked again. Otherwise the
+    /// token and the limits are requested at the same time.
     pub fn api_client(
         &self,
         config: &Config,
@@ -102,7 +113,25 @@ impl Services {
         if let Some(explicit_token) = config.api_key.value() {
             read_request = read_request.with_explicit_token(explicit_token.expose());
         }
-        let credential = self.credential_store.read(instance, &read_request)?;
+        let credential = self
+            .credential_store
+            .read(instance, &read_request)
+            .map_err(|error| {
+                let no_token = matches!(
+                    error.cause(),
+                    TokenStoreCause::NoToken | TokenStoreCause::MachineTokenSkipped(_)
+                );
+                let error = Error::from(error);
+                match no_token {
+                    true => error
+                        .context("A GitGuardian API key is needed to use ggshield.")
+                        .context(
+                            "To get one, run `ggshield auth login`, or set the \
+                             GITGUARDIAN_API_KEY environment variable.",
+                        ),
+                    false => error,
+                }
+            })?;
 
         let api_url = ApiUrl::from(instance.clone());
         let mut api_config = ApiConfig::with_api_url(&credential.token, &api_url)
@@ -137,8 +166,23 @@ impl Services {
             });
         }
 
-        let (current_token, versions) = client.send(&WithVersions(RetrieveCurrentApiToken))?;
-        let current_token = current_token.map_err(ClientError::Api)?;
+        let token_call = WithVersions(RetrieveCurrentApiToken);
+        let (token_response, metadata) = match &cached {
+            Some(_) => (client.send(&token_call), None),
+            None => thread::scope(|scope| {
+                let metadata = scope.spawn(|| client.send(&RetrieveMetadata));
+                let token_response = client.send(&token_call);
+                (token_response, metadata.join().ok())
+            }),
+        };
+        let (current_token, versions) = token_response?;
+        let current_token = current_token.map_err(|error| {
+            let error = Error::from(ClientError::Api(error));
+            match error.is_unauthorized() {
+                true => error.context("Invalid GitGuardian API key."),
+                false => error,
+            }
+        })?;
         let missing_scopes: Vec<ApiTokenScope> = required_scopes
             .iter()
             .filter(|scope| !current_token.scopes.contains(scope))
@@ -148,14 +192,12 @@ impl Services {
             return Err(Cause::MissingScopes(missing_scopes).into());
         }
 
-        let instance_check = match cached {
-            Some(check) => Some(check),
-            None => client
-                .send(&RetrieveMetadata)
+        let instance_check = cached.or_else(|| {
+            metadata?
                 .inspect_err(|error| warn!("the scan limits could not be fetched: {error}"))
                 .ok()
-                .map(|metadata| AuthCheck::from(&metadata)),
-        };
+                .map(|metadata| AuthCheck::from(&metadata))
+        });
         let mut scopes: Vec<String> = current_token
             .scopes
             .iter()
