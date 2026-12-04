@@ -159,7 +159,6 @@ impl Sources {
         Ok(parameter)
     }
 
-    #[expect(dead_code)]
     pub fn list<T: DeserializeOwned>(
         &self,
         key: &'static str,

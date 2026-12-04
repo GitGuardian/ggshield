@@ -92,7 +92,6 @@ impl<T, D: DefaultState> ConfigParameter<T, D> {
         self.values.sort_by_key(ConfigParameterValue::rank);
     }
 
-    #[cfg_attr(not(test), expect(dead_code))]
     pub fn all(&self) -> impl Iterator<Item = &T> {
         self.values.iter().map(ConfigParameterValue::get)
     }

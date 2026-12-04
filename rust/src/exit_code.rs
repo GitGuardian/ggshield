@@ -59,8 +59,16 @@ impl ExitCodePolicy {
     }
 
     /// Returns the exit code that the cause of `error` leads to.
+    ///
+    /// Several scan failures lead to the exit code of the first one that is not a server
+    /// outage, so that `fail_on_server_error` cannot hide another failure.
     fn exit_code_of(error: &Error) -> ExitCode {
         match error.cause() {
+            Cause::ScanFailures(failures) => failures
+                .iter()
+                .map(Self::exit_code_of)
+                .find(|code| *code != ExitCode::ServerUnavailable)
+                .unwrap_or(ExitCode::ServerUnavailable),
             Cause::HookInput(_) => ExitCode::HookInputFailure,
             Cause::Unauthorized | Cause::CredentialStore(_) | Cause::TokenStore(_) => {
                 ExitCode::AuthenticationFailure
@@ -128,6 +136,14 @@ mod tests {
                 ExitCode::GenericFailure,
             ),
             (Cause::Internal, ExitCode::GenericFailure),
+            (
+                Cause::ScanFailures(vec![server_error().into(), Cause::Unauthorized.into()]),
+                ExitCode::AuthenticationFailure,
+            ),
+            (
+                Cause::ScanFailures(vec![server_error().into(), server_error().into()]),
+                ExitCode::ServerUnavailable,
+            ),
         ] {
             let error = Error::from(cause);
             assert_eq!(ExitCodePolicy::exit_code_of(&error), expected, "{error}");

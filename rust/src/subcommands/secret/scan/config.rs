@@ -1,0 +1,176 @@
+#![allow(dead_code, reason = "no scan command has these options yet")]
+
+use std::num::NonZeroUsize;
+use std::path::PathBuf;
+use std::thread::available_parallelism;
+
+use clap::Args;
+use uuid::Uuid;
+
+use crate::config::ConfigParameterValue::CommandArg;
+use crate::config::{Config, Setting, Sources};
+use crate::error::Error;
+use crate::scan_pipeline::{IgnoredMatch, OutputFormat, SecretScanConfig};
+
+#[derive(Debug, Default, Args)]
+pub struct SecretScanArgs {
+    /// Shorthand for `--format json`.
+    #[arg(long, overrides_with = "format", global = true)]
+    pub json: bool,
+    /// Format to use for the output.
+    #[arg(long, value_enum, overrides_with = "json", global = true)]
+    pub format: Option<OutputFormat>,
+    /// Redirect ggshield output to PATH.
+    #[arg(long, short, value_name = "PATH", global = true)]
+    pub output: Option<PathBuf>,
+    /// Show secrets in plaintext instead of hiding them.
+    #[arg(long, global = true)]
+    pub show_secrets: bool,
+    /// Do not scan paths that match the specified glob-like patterns.
+    #[arg(long, value_name = "PATTERNS", global = true)]
+    pub exclude: Vec<String>,
+    /// Ignore secrets already known by GitGuardian dashboard.
+    #[arg(long, global = true)]
+    pub ignore_known_secrets: bool,
+    /// Exclude results from a detector.
+    #[arg(long, short = 'b', value_name = "DETECTOR", global = true)]
+    pub banlist_detector: Vec<String>,
+    /// Do not ignore any secret. Possible ignore-reason is shown as well.
+    #[arg(long, global = true)]
+    pub all_secrets: bool,
+    /// Send only the file name (not the full path) to GitGuardian, so incidents record just the filename.
+    #[arg(long, global = true)]
+    pub filename_only: bool,
+    /// Identifier of the custom source in GitGuardian. If used, incidents will be created and visible on the dashboard. Requires the 'scan:create-incidents' scope.
+    #[arg(long, global = true)]
+    pub source_uuid: Option<String>,
+    /// Return a 0 (non-error) status code, even if incidents are found. An error status code will still be returned for other errors, such as connection errors. This option can also be set with the `GITGUARDIAN_EXIT_ZERO` environment variable.
+    #[arg(long, global = true)]
+    pub exit_zero: bool,
+}
+
+/// The largest number of requests sent in parallel when no setting changes it.
+const DEFAULT_MAXIMUM_WORKERS: NonZeroUsize = NonZeroUsize::new(32).expect("32 is not zero");
+
+impl SecretScanArgs {
+    /// Returns the secret scan config of these arguments and of the settings in
+    /// `sources`, with `global` as its global config.
+    pub fn into_config(self, sources: &Sources, global: Config) -> Result<SecretScanConfig, Error> {
+        let flag = |option: &'static str, key: &'static str| {
+            let setting = Setting::new().option(option).key(key).default_value(false);
+            *sources.flag(setting).value()
+        };
+
+        let mut ignored_detectors = sources.list::<String>("secret.ignored_detectors")?;
+        ignored_detectors.push(CommandArg(self.banlist_detector));
+        let mut ignored_paths = sources.list::<String>("secret.ignored_paths")?;
+        ignored_paths.push(CommandArg(self.exclude));
+        let ignored_matches = sources.list::<IgnoredMatch>("secret.ignored_matches")?;
+
+        let prereceive_remediation_message = sources
+            .setting::<String, _>(Setting::new().key("secret.prereceive_remediation_message"))?;
+        let source_uuid = sources.setting::<Uuid, _>(
+            Setting::new()
+                .option("source_uuid")
+                .key("secret.source_uuid"),
+        )?;
+        let maximum_document_size = sources.setting(Setting::new().variable("GG_MAX_DOC_SIZE"))?;
+        let maximum_documents_per_scan = sources.setting(Setting::new().variable("GG_MAX_DOCS"))?;
+        let maximum_workers = sources.setting(
+            Setting::new()
+                .variable("GG_MAX_WORKERS")
+                .default_value(DEFAULT_MAXIMUM_WORKERS),
+        )?;
+        let cpu_count = available_parallelism().unwrap_or(NonZeroUsize::MIN);
+
+        let output_format = if self.json {
+            OutputFormat::Json
+        } else {
+            self.format.unwrap_or_default()
+        };
+
+        Ok(SecretScanConfig {
+            global,
+            output_format,
+            output: self.output,
+            show_secrets: flag("show_secrets", "secret.show_secrets"),
+            ignored_detectors: ignored_detectors.all().flatten().cloned().collect(),
+            ignored_matches: ignored_matches.all().flatten().cloned().collect(),
+            ignored_paths: ignored_paths.all().flatten().cloned().collect(),
+            ignore_known_secrets: flag("ignore_known_secrets", "secret.ignore_known_secrets"),
+            with_incident_details: false,
+            all_secrets: flag("all_secrets", "secret.all_secrets"),
+            prereceive_remediation_message: prereceive_remediation_message
+                .value()
+                .cloned()
+                .unwrap_or_default(),
+            source_uuid: source_uuid.value().copied(),
+            filename_only: flag("filename_only", "secret.filename_only"),
+            maximum_document_size: maximum_document_size.value().copied(),
+            maximum_documents_per_scan: maximum_documents_per_scan.value().copied(),
+            maximum_workers: (*maximum_workers.value()).min(cpu_count),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use super::*;
+    use crate::test_support::secret_config;
+
+    /// GIVEN ignore lists in the config file and on the command line
+    /// WHEN the secret config is built
+    /// THEN each list holds the values of both.
+    #[test]
+    fn ignore_lists_merge_the_file_and_the_command_line() {
+        let config = secret_config(
+            "version: 2\nsecret:\n  ignored_detectors: [AWS Keys]\n  ignored_paths: [vendor/**]\n  \
+             ignored_matches:\n  - name: token\n    match: abcdef\n",
+            &["-b", "Generic Password", "--exclude", "dist/**"],
+        );
+
+        assert_eq!(
+            config.ignored_detectors,
+            BTreeSet::from(["AWS Keys".to_string(), "Generic Password".to_string()])
+        );
+        assert_eq!(
+            config.ignored_paths,
+            BTreeSet::from(["dist/**".to_string(), "vendor/**".to_string()])
+        );
+        assert_eq!(
+            config.ignored_matches,
+            [IgnoredMatch {
+                name: Some("token".to_string()),
+                value: "abcdef".to_string(),
+            }]
+        );
+    }
+
+    /// GIVEN no setting for the number of workers
+    /// WHEN the secret config is built
+    /// THEN the number of workers is at most the number of CPUs.
+    #[test]
+    fn the_workers_do_not_exceed_the_cpus() {
+        let config = secret_config("version: 2\n", &[]);
+
+        let cpu_count = available_parallelism().expect("CPU count");
+        assert!(config.maximum_workers <= cpu_count);
+    }
+
+    /// GIVEN a flag set to false in the config file and given on the command line
+    /// WHEN the secret config is built
+    /// THEN the command line wins, and flags only in the file keep their value.
+    #[test]
+    fn a_command_line_flag_overrides_the_file() {
+        let config = secret_config(
+            "version: 2\nsecret:\n  show_secrets: false\n  ignore_known_secrets: true\n",
+            &["--show-secrets"],
+        );
+
+        assert!(config.show_secrets);
+        assert!(config.ignore_known_secrets);
+        assert!(!config.all_secrets);
+    }
+}
