@@ -41,6 +41,12 @@ pub enum Cause {
     MissingScopes(Vec<ApiTokenScope>),
     #[error(transparent)]
     ApiClient(gitguardian_client::Error),
+    #[error("GitGuardian did not scan the content: {0}")]
+    NotScanned(String),
+    #[error("the custom source was not found in GitGuardian")]
+    SourceNotFound,
+    #[error("the GitGuardian quota has no API calls left")]
+    QuotaLimitReached,
     #[error("ggshield could not load its configuration")]
     Config(#[from] ConfigError),
     #[error("Invalid scheme for {kind} URL '{url}', expected HTTPS")]

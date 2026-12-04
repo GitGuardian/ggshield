@@ -578,6 +578,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "crossbeam-channel"
+version = "0.5.17"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "98b0cc327b5bc766e7fda9c9260cc0fa81b43a8e240440422dff70788e3f9ef1"
+dependencies = [
+ "crossbeam-utils",
+]
+
+[[package]]
 name = "crossbeam-deque"
 version = "0.8.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -964,6 +973,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "gg_machine_info"
+version = "0.1.0"
+source = "git+https://github.com/GitGuardian/rust-libraries?tag=gg_machine_info-v0.1.0#fc838b4d4f33e5b7927b120d7ff249763eb6ed86"
+dependencies = [
+ "core-foundation",
+ "gg_fs",
+ "libc",
+ "thiserror",
+ "uuid",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "gg_url"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -987,12 +1009,14 @@ dependencies = [
  "dotenv-ng",
  "gg_credential_store",
  "gg_fs",
+ "gg_machine_info",
  "gg_url",
  "gitguardian-api",
  "gitguardian-client",
  "indexmap",
  "indicatif",
  "libc",
+ "pariter",
  "rcgen",
  "regex",
  "rustls",
@@ -1580,6 +1604,15 @@ checksum = "9aa2b01e1d916879f73a53d01d1d6cee68adbb31d6d9177a8cfce093cced1d50"
 dependencies = [
  "futures-core",
  "pin-project-lite",
+]
+
+[[package]]
+name = "pariter"
+version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4a4548b881022fd7440d48482a4e0a9f2fcdcb43a11be596a297256a1fa8199f"
+dependencies = [
+ "crossbeam-channel",
 ]
 
 [[package]]
@@ -2475,6 +2508,7 @@ version = "1.24.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "bf3923a6f5c4c6382e0b653c4117f48d631ea17f38ed86e2a828e6f7412f5239"
 dependencies = [
+ "getrandom 0.4.3",
  "js-sys",
  "serde_core",
  "wasm-bindgen",

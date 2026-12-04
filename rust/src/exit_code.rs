@@ -76,7 +76,7 @@ impl ExitCodePolicy {
             Cause::InvalidUrlScheme { .. } | Cause::Usage(_) | Cause::InvalidSetting(_) => {
                 ExitCode::UsageFailure
             }
-            Cause::ServerUnavailable(_) => ExitCode::ServerUnavailable,
+            Cause::ServerUnavailable(_) | Cause::NotScanned(_) => ExitCode::ServerUnavailable,
             Cause::UnrecognizedAgent
             | Cause::Config(_)
             | Cause::FileSystem(_)
@@ -86,7 +86,9 @@ impl ExitCodePolicy {
             | Cause::Internal
             | Cause::Unsupported(_)
             | Cause::MissingScopes(_)
-            | Cause::ApiClient(_) => ExitCode::GenericFailure,
+            | Cause::ApiClient(_)
+            | Cause::SourceNotFound
+            | Cause::QuotaLimitReached => ExitCode::GenericFailure,
         }
     }
 }

@@ -23,7 +23,7 @@ pub use pipeline::{Pipeline, Summary};
 pub use scan_cache::{CacheKey, ScanCache};
 pub use scan_input::{InputItem, ScanInput};
 pub use scannable::{Document, Origin, ReportScan, Scannable, SkipReason, Skipped};
-pub use scanner::{ScanEvent, ScanLimits, Scanned, Scanner, ScannerInfo};
+pub use scanner::{ApiScanner, ScanEvent, ScanLimits, Scanned, Scanner, ScannerInfo};
 pub use secret::{
     ExtendedMatch, IgnoreKind, IgnoreReason, MatchSpan, Secret, Vault, censor_string,
 };
