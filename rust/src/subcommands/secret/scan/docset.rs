@@ -1,12 +1,13 @@
-use std::io::{BufReader, Read, stdin};
+use std::io::{BufRead, BufReader, Read, stdin};
 use std::path::{Path, PathBuf};
 
-use clap::Args;
+use clap::error::ErrorKind;
+use clap::{Args, CommandFactory};
 use gg_fs::File;
+use serde::de::Error as _;
 use serde::{Deserialize, Serialize};
-use serde_json::Deserializer;
 
-use crate::cli::CommandInfo;
+use crate::cli::{CommandInfo, GGShield};
 use crate::config::{Config, Sources};
 use crate::error::{Cause, Error};
 use crate::exit_code::ExitCode;
@@ -70,7 +71,8 @@ pub struct Docset {
 
 impl Docset {
     /// Opens the docset files at `paths`. The path `-` is standard input, and its
-    /// docset is named `<stdin>`.
+    /// docset is named `<stdin>`. A path that is a directory or cannot be opened
+    /// is a usage error.
     pub fn open(paths: &[PathBuf]) -> Result<Self, Error> {
         let files = paths
             .iter()
@@ -79,7 +81,20 @@ impl Docset {
                     let file: Box<dyn Read> = Box::new(stdin());
                     return Ok((PathBuf::from(STDIN_NAME), file));
                 }
-                let file: Box<dyn Read> = Box::new(File::open(path)?);
+                if path.is_dir() {
+                    let message = format!("the docset file '{}' is a directory", path.display());
+                    return Err(GGShield::command()
+                        .error(ErrorKind::ValueValidation, message)
+                        .into());
+                }
+                let file: Box<dyn Read> = Box::new(File::open(path).map_err(|error| {
+                    let cause = error.cause();
+                    let message = format!(
+                        "the docset file '{}' cannot be opened: {cause}",
+                        path.display()
+                    );
+                    GGShield::command().error(ErrorKind::ValueValidation, message)
+                })?);
                 Ok((path.clone(), file))
             })
             .collect::<Result<_, Error>>()?;
@@ -117,7 +132,7 @@ impl ScanInput for Docset {
     }
 
     fn total(&self) -> Option<usize> {
-        None
+        Some(self.files.len())
     }
 
     fn scannables(self) -> impl Iterator<Item = Result<InputItem, Error>> {
@@ -127,32 +142,80 @@ impl ScanInput for Docset {
     }
 }
 
-/// Returns the documents of the docset file `file` at `path`.
+/// Returns the documents of the docset file `file` at `path`. Each line of the
+/// file is one JSON value, so a blank line is an error.
 fn documents(path: PathBuf, file: impl Read) -> impl Iterator<Item = Result<InputItem, Error>> {
-    Deserializer::from_reader(BufReader::new(file))
-        .into_iter::<DocsetLine>()
-        .flat_map(move |line| match line {
-            Ok(line) => line
-                .documents
-                .into_iter()
-                .map(|document| {
-                    let origin = Origin {
-                        name: document.id,
-                        path: None,
-                        scan: ReportScan::SubScan(path.display().to_string()),
+    BufReader::new(file)
+        .split(b'\n')
+        .enumerate()
+        .flat_map(move |(index, line)| {
+            let line = line
+                .map_err(serde_json::Error::custom)
+                .and_then(|line| serde_json::from_slice::<DocsetLine>(&line));
+            match line {
+                Ok(line) => line
+                    .documents
+                    .into_iter()
+                    .map(|document| {
+                        let origin = Origin {
+                            path: Some(report_path(&document.id)),
+                            name: document.id,
+                            scan: ReportScan::SubScan(path.display().to_string()),
+                        };
+                        Ok(InputItem::Scannable(Scannable::text(
+                            origin,
+                            document.content,
+                        )))
+                    })
+                    .collect(),
+                Err(source) => {
+                    let cause = Cause::InvalidJson {
+                        path: path.clone(),
+                        source,
                     };
-                    Ok(InputItem::Scannable(Scannable::text(
-                        origin,
-                        document.content,
-                    )))
-                })
-                .collect(),
-            Err(source) => vec![Err(Cause::InvalidJson {
-                path: path.clone(),
-                source,
+                    let line_number = index + 1;
+                    vec![Err(
+                        Error::from(cause).context(format!("The error is in line {line_number}."))
+                    )]
+                }
             }
-            .into())],
         })
+}
+
+/// Returns the path of the document id `id` read as a URL, without its query and
+/// fragment. The JSON report shows it as the file name of the document, as the
+/// Python ggshield does. An id without a path gives `.`.
+fn report_path(id: &str) -> String {
+    let id = id.split(['#', '?']).next().unwrap_or(id);
+    let rest = match id.split_once(':') {
+        Some((scheme, rest))
+            if scheme.starts_with(|first: char| first.is_ascii_alphabetic())
+                && scheme.chars().all(|character| {
+                    character.is_ascii_alphanumeric() || "+-.".contains(character)
+                }) =>
+        {
+            rest
+        }
+        _ => id,
+    };
+    let path = match rest.strip_prefix("//") {
+        Some(authority) => authority.find('/').map_or("", |start| &authority[start..]),
+        None => rest,
+    };
+    let last_segment = path.rfind('/').unwrap_or(0);
+    let path = match path[last_segment..].find(';') {
+        Some(parameters) => &path[..last_segment + parameters],
+        None => path,
+    };
+    let segments: Vec<&str> = path
+        .split('/')
+        .filter(|segment| !segment.is_empty() && *segment != ".")
+        .collect();
+    match (path.starts_with('/'), segments.is_empty()) {
+        (true, _) => format!("/{}", segments.join("/")),
+        (false, true) => ".".to_string(),
+        (false, false) => segments.join("/"),
+    }
 }
 
 #[cfg(test)]
@@ -166,8 +229,8 @@ mod tests {
 
     /// GIVEN a docset file
     /// WHEN its documents are read
-    /// THEN each document of each line is a scannable, and invalid JSON is an error
-    /// with the path of the file that ends the reading.
+    /// THEN each document of each line is a scannable, and a line that is blank or
+    /// not valid JSON is an error with the path of the file.
     #[parameterized(
         documents_of_one_line = {
             r#"{"documents": [{"id": "a", "content": "x"}, {"id": "b", "content": "y"}]}"#,
@@ -183,7 +246,13 @@ mod tests {
             "{\"documents\": [{\"id\": \"a\", \"content\": \"x\"}]}\n\
              not json\n\
              {\"documents\": [{\"id\": \"b\", \"content\": \"y\"}]}\n",
-            &[Ok(("a", "x")), Err(())]
+            &[Ok(("a", "x")), Err(()), Ok(("b", "y"))]
+        },
+        blank_line = {
+            "{\"documents\": [{\"id\": \"a\", \"content\": \"x\"}]}\n\
+             \n\
+             {\"documents\": [{\"id\": \"b\", \"content\": \"y\"}]}\n",
+            &[Ok(("a", "x")), Err(()), Ok(("b", "y"))]
         },
     )]
     fn each_document_is_a_scannable(content: &str, expected: &[Result<(&str, &str), ()>]) {
@@ -211,5 +280,38 @@ mod tests {
             .map(|item| item.map(|(id, content)| (id.to_string(), content.to_string())))
             .collect();
         assert_eq!(items, expected);
+    }
+
+    /// GIVEN a document id
+    /// WHEN its path for the JSON report is read
+    /// THEN it is the path of the id as a URL, or the id if it is no URL.
+    #[parameterized(
+        url_with_fragment = { "https://example.com/org/repo/issues/1#comment-2", "/org/repo/issues/1" },
+        url_with_query = { "https://example.com/a//b/?page=2", "/a/b" },
+        url_with_parameters = { "https://example.com/a/b;version=1", "/a/b" },
+        url_without_path = { "https://example.com", "." },
+        scheme_without_host = { "issue:42", "42" },
+        no_url = { "doc-1", "doc-1" },
+        relative_path = { "notes/./café.md", "notes/café.md" },
+    )]
+    fn report_path_is_the_url_path_of_the_id(id: &str, expected: &str) {
+        assert_eq!(report_path(id), expected);
+    }
+
+    /// GIVEN a path that does not exist or is a directory
+    /// WHEN the docset files are opened
+    /// THEN the command fails with a usage error.
+    #[parameterized(
+        missing_file = { "missing.jsonl" },
+        directory = { "" },
+    )]
+    fn an_unreadable_path_is_a_usage_error(name: &str) {
+        let directory = tempdir().expect("tempdir");
+        let path = directory.path().join(name);
+
+        let result = Docset::open(&[path]);
+
+        let error = result.err().expect("an error");
+        assert!(matches!(error.cause(), Cause::Usage(_)));
     }
 }
