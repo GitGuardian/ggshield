@@ -1,0 +1,7 @@
+# --instance wins over GITGUARDIAN_INSTANCE (which points nowhere).
+command: [quota, --json, --instance, '{{mock_url}}']
+env:
+  GITGUARDIAN_API_URL: null
+  GITGUARDIAN_INSTANCE: http://localhost:1
+# api_calls.yaml is hand-written: a recorded answer would hold the usage of a workspace.
+record_api: false

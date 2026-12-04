@@ -1,0 +1,4 @@
+# With --json, an HTML page with status 200 writes the page and the status 200 as JSON to stdout.
+command: [quota, --json]
+# api_calls.yaml is hand-written: the real API never gives this answer to a valid key.
+record_api: false
