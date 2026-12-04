@@ -1,0 +1,2 @@
+# With a global and a local user config, only the global one is written. The local keys are not copied into it ({{work}}/.gitguardian.yaml stays unchanged).
+command: [config, set, instance, 'https://dashboard.example.com']

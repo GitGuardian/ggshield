@@ -1,0 +1,10 @@
+# The value is checked before the instance is looked up: an invalid lifetime for an unknown instance is a usage error, not an unknown instance error.
+command:
+  [
+    config,
+    set,
+    default_token_lifetime,
+    not-a-number,
+    --instance,
+    'https://dashboard.example.com',
+  ]

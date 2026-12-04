@@ -1,0 +1,2 @@
+# The global user config may be named .gitguardian.yml: that file is updated and no .gitguardian.yaml is created.
+command: [config, set, instance, 'https://dashboard.example.com']

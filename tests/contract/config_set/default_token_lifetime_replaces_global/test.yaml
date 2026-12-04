@@ -1,0 +1,2 @@
+# An existing global lifetime in auth_config.yaml is replaced. The instance and its lifetime are left unchanged.
+command: [config, set, default_token_lifetime, '30']
