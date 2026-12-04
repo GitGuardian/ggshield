@@ -125,7 +125,9 @@ printed instead of a `/` is only caught on Linux and macOS.
 API requests must start with `/exposed`: ggshield treats the mock, on localhost,
 as a self-hosted instance. The mock removes the prefix, and `api_calls.yaml`
 stores paths without it. They must match `api_calls.yaml` (method, path, query,
-JSON body), in any order; an unexpected or missing call fails the test. The headers a call
+JSON body), in any order; an unexpected or missing call fails the test. Two
+forms that the API reads alike are equal: `True` and `true` in a query parameter,
+and a null member and a missing member in a JSON body. The headers a call
 lists are checked too: a value is compared exactly (`Token {{api_key}}`
 for the fake key), `'*'` only requires the header to be present, `null` requires it to be absent
 (`--record-api` writes `null` for the `absence_recorded` headers of

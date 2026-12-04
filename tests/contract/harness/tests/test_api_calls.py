@@ -43,3 +43,30 @@ def test_missing_file_means_no_call(tmp_path: Path) -> None:
     THEN there are none: any API call will fail the test
     """
     assert api_calls.load(tmp_path / "api_calls.yaml") == []
+
+
+def test_requests_the_api_reads_alike_are_the_same_request() -> None:
+    """
+    GIVEN two requests that differ in the case of a boolean query parameter and in
+    a null member of the body
+    WHEN they are compared
+    THEN they are the same request, and a different value is another request
+    """
+    recorded = Request(
+        method="POST",
+        uri="/v1/multiscan?all_secrets=True",
+        body='[{"document": "text", "filename": "a", "location": null}]',
+    )
+    same = Request(
+        method="POST",
+        uri="/v1/multiscan?all_secrets=true",
+        body='[{"document": "text", "filename": "a"}]',
+    )
+    other = Request(
+        method="POST",
+        uri="/v1/multiscan?all_secrets=false",
+        body='[{"document": "text", "filename": "a"}]',
+    )
+
+    assert same.key() == recorded.key()
+    assert other.key() != recorded.key()
