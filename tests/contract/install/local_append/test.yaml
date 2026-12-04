@@ -1,0 +1,4 @@
+# --append adds the ggshield lines after an existing pre-commit hook, and makes it owner-only (0700).
+setup:
+  - [git, init, --template=template]
+command: [install, -m, local, --append]

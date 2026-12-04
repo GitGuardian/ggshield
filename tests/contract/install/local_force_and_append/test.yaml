@@ -1,0 +1,4 @@
+# --force with --append: append wins, the existing hook is kept.
+setup:
+  - [git, init, --template=template]
+command: [install, -m, local, -f, -a]

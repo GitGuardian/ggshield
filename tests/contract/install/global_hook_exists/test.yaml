@@ -1,0 +1,2 @@
+# The global hook already exists: the install fails, but git's global core.hooksPath is set anyway.
+command: [install, -m, global]

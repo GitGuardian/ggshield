@@ -1,0 +1,1 @@
+pre-commit successfully added in {{home}}/hooks/pre-commit

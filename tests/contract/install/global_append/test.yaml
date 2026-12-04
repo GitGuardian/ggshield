@@ -1,0 +1,2 @@
+# --append adds the global ggshield lines after an existing global hook.
+command: [install, -m, global, -a]

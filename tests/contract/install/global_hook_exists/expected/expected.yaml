@@ -1,0 +1,9 @@
+exit_code: 128
+stdout: full
+stderr:
+  contains:
+  - already exists
+files:
+  home/.gitconfig: full
+file_modes:
+  home/.gitconfig: '0644'

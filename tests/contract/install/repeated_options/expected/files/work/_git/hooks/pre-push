@@ -1,0 +1,4 @@
+#!/bin/sh
+
+# ggshield-hook-version: 2
+ggshield secret scan pre-push "$@"
