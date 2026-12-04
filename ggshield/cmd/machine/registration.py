@@ -1,6 +1,7 @@
 import queue
 import threading
 import time
+from typing import Any, Dict, List, Mapping, Optional
 
 import requests
 from requests.adapters import HTTPAdapter
@@ -20,7 +21,14 @@ from ggshield.verticals.honeytoken.targets import resolve_targets
 _REGISTRATION_BUDGET = 5.0
 
 
-def register_endpoint(config: Config) -> str:
+def register_endpoint(
+    config: Config, agent_reports: Optional[Mapping[str, List[Dict[str, Any]]]] = None
+) -> str:
+    """Register this machine and its users, each with the AI agents in agent_reports.
+
+    The message never says the agents were stored: a server that predates them
+    drops the field and still answers 204.
+    """
     opt_out = endpoint_registration_opt_out(config.user_config.endpoint_registration)
     if opt_out:
         return f"skipped (disabled by {opt_out})"
@@ -32,7 +40,7 @@ def register_endpoint(config: Config) -> str:
 
     def run() -> None:
         try:
-            message = _register(config, deadline)
+            message = _register(config, deadline, agent_reports or {})
         except (TimeoutError, requests.Timeout):
             message = "warning: endpoint registration timed out"
         except Exception:
@@ -55,7 +63,9 @@ def _remaining(deadline: float) -> float:
     return remaining
 
 
-def _register(config: Config, deadline: float) -> str:
+def _register(
+    config: Config, deadline: float, agent_reports: Mapping[str, List[Dict[str, Any]]]
+) -> str:
     targets = resolve_targets(None, None)
     _remaining(deadline)
     machine_id = _get_machine_id()
@@ -76,7 +86,7 @@ def _register(config: Config, deadline: float) -> str:
                 "machine_id": machine_id,
                 "hostname": hostname,
                 "users": [
-                    {"username": target.username}
+                    _user(target.username, agent_reports)
                     for target in targets[start : start + 200]
                 ],
             }
@@ -100,3 +110,13 @@ def _register(config: Config, deadline: float) -> str:
                 response.close()
             _remaining(deadline)
     return f"registered {len(targets)} user(s)"
+
+
+def _user(
+    username: str, agent_reports: Mapping[str, List[Dict[str, Any]]]
+) -> Dict[str, Any]:
+    # A user without agents sends none: absent means not inspected, not "no hook".
+    user: Dict[str, Any] = {"username": username}
+    if agent_reports.get(username):
+        user["agents"] = agent_reports[username]
+    return user
