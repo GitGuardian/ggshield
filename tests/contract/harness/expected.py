@@ -13,12 +13,14 @@
     stdout: full                 # compared exactly with stdout.json or stdout.txt
     stderr:
       contains: [--recursive]    # hand-written: only these words must appear
+      matches: ['^Usage: ']      # hand-written: each regex must match a part
     files: ...                   # written files: see expected_files.py
 """
 
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Union
@@ -32,7 +34,10 @@ from .text import canonical_json, comparable_data, comparable_text, diff, indent
 
 
 STREAMS = ("stdout", "stderr")
-# A stream's mode in expected.yaml: "full", or {"contains": [...]}
+# The hand-written modes of a stream, which check only parts of it
+PARTIAL_MODES = {CompareMode.CONTAINS.value, CompareMode.MATCHES.value}
+# A stream's mode in expected.yaml: "full", or {"contains": [...], "matches": [...]}
+# with one or both keys
 StreamMode = Union[str, Dict[str, List[str]]]
 
 
@@ -62,7 +67,8 @@ def _load_spec(expected_dir: Path) -> Dict[str, Any]:
 
 
 def record(expected_dir: Path, outputs: Outputs) -> None:
-    """Save outputs as the expected output. Hand-written `contains` modes are kept."""
+    """Save outputs as the expected output. Hand-written `contains` and `matches`
+    modes are kept."""
     expected_dir.mkdir(parents=True, exist_ok=True)
     previous = _load_spec(expected_dir)
     spec: Dict[str, Any] = {"exit_code": outputs.exit_code}
@@ -108,8 +114,13 @@ def compare(expected_dir: Path, outputs: Outputs) -> List[str]:
         mode: StreamMode = spec.get(stream, CompareMode.FULL.value)
         if mode == CompareMode.FULL:
             failure = _compare_full(expected_dir, stream, actual)
-        elif isinstance(mode, dict) and CompareMode.CONTAINS in mode:
-            failure = _compare_contains(stream, mode[CompareMode.CONTAINS], actual)
+        elif isinstance(mode, dict) and mode and set(mode) <= PARTIAL_MODES:
+            failure = _compare_partial(
+                stream,
+                mode.get(CompareMode.CONTAINS, []),
+                mode.get(CompareMode.MATCHES, []),
+                actual,
+            )
         else:
             failure = f"{stream}: unknown compare mode {mode!r} in expected.yaml"
         if failure:
@@ -144,12 +155,19 @@ def _compare_full(expected_dir: Path, stream: str, actual: str) -> Optional[str]
     return f"{stream}:\n" + diff(expected, actual, f"expected/{txt_path.name}")
 
 
-def _compare_contains(stream: str, words: List[str], actual: str) -> Optional[str]:
-    missing = [
-        word for word in words if comparable_text(word) not in comparable_text(actual)
+def _compare_partial(
+    stream: str, words: List[str], patterns: List[str], actual: str
+) -> Optional[str]:
+    """Each word must appear in `actual`, and each regex must match a part of it.
+    `^` and `$` match at each line. A regex is searched in the text as compared: on
+    Windows, write / for a path separator."""
+    text = comparable_text(actual)
+    missing = [repr(word) for word in words if comparable_text(word) not in text]
+    missing += [
+        f"/{pattern}/"
+        for pattern in patterns
+        if not re.search(pattern, text, re.MULTILINE)
     ]
     if not missing:
         return None
-    return f"{stream}: missing {', '.join(repr(w) for w in missing)} in:\n" + indent(
-        actual or "<empty>"
-    )
+    return f"{stream}: missing {', '.join(missing)} in:\n" + indent(actual or "<empty>")
