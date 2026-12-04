@@ -61,6 +61,8 @@ def run(
             umask=COMMAND_UMASK,  # Ignored on Windows
         )
         written, deleted = changes(before, sandbox.snapshot())
+    if len(mock.command_ids) == 1:
+        placeholders = placeholders.with_value("command_id", *mock.command_ids)
 
     def output(data: bytes) -> str:
         return placeholders.collapse(clean(data.decode("utf-8", "replace")))

@@ -63,6 +63,11 @@ of `work/`, and turned back into placeholders in the outputs: `{{work}}`,
 most specific placeholder wins: a file in the cache shows as `{{cache}}/...`,
 not `{{tmp}}/cache/...`.
 
+`{{command_id}}` only appears in outputs. ggshield sends a random id in the
+`GGShield-Command-Id` header on every run, and JSON output repeats it. When the
+command sent exactly one id to the mock, that id shows as `{{command_id}}` in
+outputs and written files.
+
 ## Running
 
 ```
