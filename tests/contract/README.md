@@ -116,6 +116,12 @@ stderr: full
 
 `--record` updates the exit code and `full` outputs, and keeps `contains` lists.
 
+On Windows, `\` and `/` are compared as the same character, in outputs and
+written files: Windows prints paths with `\` (`.git\hooks\pre-commit`), and
+recordings come from Linux or macOS. In JSON output and files compared as
+`data`, this applies to the parsed strings, so JSON escapes are left alone. A `\`
+printed instead of a `/` is only caught on Linux and macOS.
+
 API requests must start with `/exposed`: ggshield treats the mock, on localhost,
 as a self-hosted instance. The mock removes the prefix, and `api_calls.yaml`
 stores paths without it. They must match `api_calls.yaml` (method, path, query,
