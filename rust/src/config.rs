@@ -140,6 +140,16 @@ impl FromStr for ApiTimeout {
     }
 }
 
+/// The instance that `--instance` names: only its scheme, host and port are kept,
+/// and a SaaS API URL becomes its dashboard URL.
+fn instance_from_option(DashboardUrl(url): DashboardUrl) -> DashboardUrl {
+    let origin = url.origin().ascii_serialization();
+    origin
+        .parse::<ApiUrl>()
+        .map(DashboardUrl::from)
+        .unwrap_or(DashboardUrl(url))
+}
+
 impl fmt::Debug for ApiKey {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("ApiKey(..)")
@@ -155,11 +165,15 @@ impl Config {
 
         let mut instance = sources.setting(
             Setting::new()
-                .option("instance")
                 .variable("GITGUARDIAN_INSTANCE")
                 .key("instance")
                 .default_value(DashboardUrl::default()),
         )?;
+        let instance_option =
+            sources.setting::<DashboardUrl, _>(Setting::new().option("instance"))?;
+        for value in instance_option.values() {
+            instance.push(value.clone().map(instance_from_option));
+        }
         let api_url =
             sources.setting::<ApiUrl, _>(Setting::new().variable("GITGUARDIAN_API_URL"))?;
         let instance_in_environment = instance
@@ -362,6 +376,67 @@ mod tests {
             config.ca_bundle.value().map(PathBuf::as_path),
             expected.map(Path::new)
         );
+    }
+
+    /// GIVEN an instance with a path, a port, a query or a SaaS API host
+    /// WHEN it is given with `--instance`, or in `GITGUARDIAN_INSTANCE`
+    /// THEN the option keeps only the scheme, the host and the port, and turns a SaaS
+    /// API URL into its dashboard URL. The variable keeps its path.
+    #[parameterized(
+        path = {
+            &[],
+            &["--instance", "https://gg.example.com/some/path"],
+            "https://gg.example.com"
+        },
+        port_and_query = {
+            &[],
+            &["--instance", "https://gg.example.com:8443/a?b=c#d"],
+            "https://gg.example.com:8443"
+        },
+        saas_api = {
+            &[],
+            &["--instance", "https://api.gitguardian.com"],
+            "https://dashboard.gitguardian.com"
+        },
+        saas_regional_api = {
+            &[],
+            &["--instance", "https://api.eu1.gitguardian.com/v1"],
+            "https://dashboard.eu1.gitguardian.com"
+        },
+        saas_api_with_port = {
+            &[],
+            &["--instance", "https://api.gitguardian.com:8443"],
+            "https://dashboard.gitguardian.com:8443"
+        },
+        other_saas_api = {
+            &[],
+            &["--instance", "https://api.staging.gitguardian.tech"],
+            "https://dashboard.staging.gitguardian.tech"
+        },
+        numbered_saas_api = {
+            &[],
+            &["--instance", "https://api-1234.gitguardian.com"],
+            "https://dashboard-1234.gitguardian.com"
+        },
+        saas_dashboard = {
+            &[],
+            &["--instance", "https://dashboard.gitguardian.com/workspace/1"],
+            "https://dashboard.gitguardian.com"
+        },
+        variable_with_path = {
+            &[("GITGUARDIAN_INSTANCE", "https://gg.example.com/some/path")],
+            &[],
+            "https://gg.example.com/some/path"
+        },
+    )]
+    fn the_instance_option_keeps_only_the_origin(
+        variables: &[(&str, &str)],
+        arguments: &[&str],
+        expected: &str,
+    ) {
+        let (config, _) = config(variables, arguments);
+
+        assert_eq!(config.instance.value().to_string(), expected);
     }
 
     /// GIVEN the deprecated `--allow-self-signed` option
