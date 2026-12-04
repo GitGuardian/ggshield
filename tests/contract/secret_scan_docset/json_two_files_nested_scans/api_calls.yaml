@@ -76,7 +76,9 @@ calls:
       mode: docset
     body: '[{"filename": "https://github.com/foo/bar/issues/1", "document": "Deploy fails on staging",
       "location": null}, {"filename": "https://github.com/foo/bar/issues/1#issuecomment-42", "document":
-      "Try with GITHUB_CLIENT_SECRET=7dfc7a8b97409e216c35b21e4008938d599def9a", "location": null}]'
+      "Try with GITHUB_CLIENT_SECRET=7dfc7a8b97409e216c35b21e4008938d599def9a", "location": null}, {"filename":
+      "https://github.com/foo/bar/issues/2", "document": "Typo in the README", "location": null}, {"filename":
+      "https://github.com/foo/bar/issues/2#issuecomment-7", "document": "Fixed, thanks", "location": null}]'
   response:
     status: 200
     headers:
@@ -85,32 +87,5 @@ calls:
       x-secrets-engine-version: 0.0.0-test
     body: '[{"policy_break_count":0,"policies":["Secrets detection"],"policy_breaks":[],"is_diff":false},{"policy_break_count":1,"policies":["Secrets
       detection"],"policy_breaks":[{"type":"Generic High Entropy Secret","detector_name":"generic_high_entropy_secret","detector_group_name":"generic_high_entropy_secret","documentation_url":"https://docs.gitguardian.com/secrets-detection/secrets-detection-engine/detectors/generics/generic_high_entropy_secret","policy":"Secrets
-      detection","matches":[{"type":"apikey","match":"7dfc7a8b97409e216c35b21e4008938d599def9a","index_start":30,"index_end":69,"line_start":1,"line_end":1}],"is_excluded":false,"exclude_reason":null,"diff_kind":null,"is_vaulted":false,"known_secret":true,"incident_url":"https://dashboard.gitguardian.com/workspace/8/incidents/39897847","validity":"no_checker"}],"is_diff":false}]'
-- request:
-    method: POST
-    uri: /v1/multiscan?all_secrets=True
-    headers:
-      Authorization: Token {{api_key}}
-      Content-Type: application/json
-      GGShield-Command-Id: '*'
-      GGShield-Command-Path: ggshield secret scan docset
-      GGShield-Machine-Hostname: null
-      GGShield-Machine-Id: '*'
-      GGShield-Machine-Username: '*'
-      GGShield-OS-Name: '*'
-      GGShield-OS-Version: '*'
-      GGShield-Repository-URL: null
-      GGShield-Version: '*'
-      User-Agent: '*'
-      mode: docset
-    body: '[{"filename": "https://github.com/foo/bar/issues/2", "document": "Typo in the README", "location":
-      null}, {"filename": "https://github.com/foo/bar/issues/2#issuecomment-7", "document": "Fixed, thanks",
-      "location": null}]'
-  response:
-    status: 200
-    headers:
-      content-type: application/json
-      x-app-version: v0.0.0-test
-      x-secrets-engine-version: 0.0.0-test
-    body: '[{"policy_break_count":0,"policies":["Secrets detection"],"policy_breaks":[],"is_diff":false},{"policy_break_count":0,"policies":["Secrets
-      detection"],"policy_breaks":[],"is_diff":false}]'
+      detection","matches":[{"type":"apikey","match":"7dfc7a8b97409e216c35b21e4008938d599def9a","index_start":30,"index_end":69,"line_start":1,"line_end":1}],"is_excluded":false,"exclude_reason":null,"diff_kind":null,"is_vaulted":false,"known_secret":true,"incident_url":"https://dashboard.gitguardian.com/workspace/8/incidents/39897847","validity":"no_checker"}],"is_diff":false},{"policy_break_count":0,"policies":["Secrets
+      detection"],"policy_breaks":[],"is_diff":false},{"policy_break_count":0,"policies":["Secrets detection"],"policy_breaks":[],"is_diff":false}]'
