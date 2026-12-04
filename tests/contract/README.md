@@ -116,10 +116,15 @@ differ between Python and Rust, write `expected/expected.yaml` by hand:
 exit_code: 0
 stdout:
   contains: [--json, --instance]
+  absent: [--all]
 stderr: full
 ```
 
-`--record` updates the exit code and `full` outputs, and keeps `contains` lists.
+`absent` is optional and lists words that must not appear. It checks that a
+value stays hidden, such as a secret that must be masked: `contains` asks for
+its first characters, `absent` for the full value.
+`--record` updates the exit code and `full` outputs, and keeps `contains` and
+`absent` lists.
 
 On Windows, `\` and `/` are compared as the same character, in outputs and
 written files: Windows prints paths with `\` (`.git\hooks\pre-commit`), and
