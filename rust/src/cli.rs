@@ -15,7 +15,6 @@ use crate::subcommands::secret::{SecretCommand, SecretSubcommand};
 /// ggshield's command-line interface.
 #[derive(Debug, Parser)]
 #[command(
-    name = "ggshield",
     version = env!("GGSHIELD_VERSION"),
     args_override_self = true
 )]
