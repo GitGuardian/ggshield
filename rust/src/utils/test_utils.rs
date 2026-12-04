@@ -10,7 +10,7 @@ use tempfile::tempdir;
 use crate::cli::GlobalOptions;
 use crate::config::{Config, Sources};
 use crate::scan_pipeline::{
-    ExtendedMatch, IgnoreKind, IgnoreReason, Origin, Scanned, Secret, SecretScanConfig,
+    ExtendedMatch, IgnoreKind, IgnoreReason, Origin, ReportScan, Scanned, Secret, SecretScanConfig,
 };
 use crate::subcommands::secret::scan::config::SecretScanArgs;
 
@@ -56,6 +56,7 @@ pub fn secret(detector: &str, value: &str) -> Secret {
         ignore_reason: None,
         validity: None,
         incident_url: None,
+        incident_details: None,
         documentation_url: None,
         vault: None,
     }
@@ -70,12 +71,13 @@ pub fn ignored_secret(detector: &str, value: &str, kind: IgnoreKind) -> Secret {
     }
 }
 
-/// Returns the scan result of the docset document `id` with `secrets`.
-pub fn scanned(id: &str, secrets: Vec<Secret>) -> Scanned {
+/// Returns the scan result of the scannable `name` with `secrets`.
+pub fn scanned(name: &str, secrets: Vec<Secret>) -> Scanned {
     Scanned {
-        origin: Origin::Document {
-            docset: "docset.jsonl".into(),
-            id: id.to_string(),
+        origin: Origin {
+            name: name.to_string(),
+            path: None,
+            scan: ReportScan::Command,
         },
         secrets,
         ignored_secrets: Vec::new(),

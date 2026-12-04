@@ -38,6 +38,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "annotate-snippets"
+version = "0.12.18"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0258346f92c78dbc5b336b9a5b27c64447aa10643bc64e651db2edb145361564"
+dependencies = [
+ "anstyle",
+ "memchr",
+ "unicode-width",
+]
+
+[[package]]
 name = "anstream"
 version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -967,6 +978,7 @@ dependencies = [
 name = "ggshield"
 version = "0.1.0"
 dependencies = [
+ "annotate-snippets",
  "anstream",
  "anstyle",
  "chrono",
@@ -978,6 +990,7 @@ dependencies = [
  "gg_url",
  "gitguardian-api",
  "gitguardian-client",
+ "indexmap",
  "indicatif",
  "libc",
  "rcgen",
@@ -991,6 +1004,7 @@ dependencies = [
  "serde_yaml_ng",
  "sha2 0.10.9",
  "tempfile",
+ "terminal_size",
  "thiserror",
  "toml",
  "tracing",
@@ -2157,6 +2171,16 @@ dependencies = [
  "fastrand",
  "getrandom 0.4.3",
  "once_cell",
+ "rustix",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "terminal_size"
+version = "0.4.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "230a1b821ccbd75b185820a1f1ff7b14d21da1e442e22c0863ea5f08771a8874"
+dependencies = [
  "rustix",
  "windows-sys 0.61.2",
 ]

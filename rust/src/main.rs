@@ -9,6 +9,7 @@ mod config;
 mod dispatch;
 mod error;
 mod exit_code;
+mod output;
 mod scan_pipeline;
 mod services;
 mod subcommands;

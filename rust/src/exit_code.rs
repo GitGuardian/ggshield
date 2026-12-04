@@ -80,6 +80,7 @@ impl ExitCodePolicy {
             Cause::UnrecognizedAgent
             | Cause::Config(_)
             | Cause::FileSystem(_)
+            | Cause::Output(_)
             | Cause::Tls(_)
             | Cause::UnexpectedResponse(_)
             | Cause::Internal

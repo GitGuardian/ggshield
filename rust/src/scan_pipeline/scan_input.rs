@@ -18,8 +18,9 @@ pub trait ScanInput {
     /// Returns the metadata of the input.
     fn metadata(&self) -> Self::Metadata;
 
-    /// Returns the number of scannables, for the progress bar, if the input knows
-    /// it without reading its content.
+    /// Returns the number of steps of the progress bar, if the input knows it
+    /// without reading its content: its sub-scans if its scannables belong to
+    /// sub-scans, or else its scannables.
     fn total(&self) -> Option<usize>;
 
     /// Returns the scannables of the input, and the content it cannot provide. An

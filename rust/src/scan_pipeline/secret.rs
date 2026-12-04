@@ -1,5 +1,6 @@
 use std::fmt;
 
+use gitguardian_api::models::secret_incident::SecretIncident;
 use gitguardian_api::models::validity::Validity;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -28,6 +29,8 @@ pub struct Secret {
     pub validity: Option<Validity>,
     /// The URL of the incident on the dashboard, if the secret is known.
     pub incident_url: Option<String>,
+    /// The details of the incident on the dashboard, if the scan fetches them.
+    pub incident_details: Option<Box<SecretIncident>>,
     /// The URL of the documentation of the detector.
     pub documentation_url: Option<String>,
     /// Where a vault stores the secret, if a vault known to GitGuardian does.

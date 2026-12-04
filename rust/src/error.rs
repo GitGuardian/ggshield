@@ -4,6 +4,7 @@
 //! An error cause should not refer to a specific command. Callers should instead
 //! use the `context` vector to add context-specific information to an error.
 use std::error::Error as StdError;
+use std::io;
 
 use gitguardian_api::models::api_token::scope::ApiTokenScope;
 
@@ -46,6 +47,8 @@ pub enum Cause {
     InvalidUrlScheme { kind: &'static str, url: String },
     #[error(transparent)]
     FileSystem(#[from] gg_fs::Error),
+    #[error("ggshield could not write the result")]
+    Output(#[source] io::Error),
     #[error(
         "some content could not be scanned:{}",
         .0.iter().map(|error| format!("\n  {error}")).collect::<String>()
