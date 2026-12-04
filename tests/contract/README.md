@@ -24,6 +24,11 @@ tests/contract/api_status/json_output/
       config/auth_config.yaml
 ```
 
+Tests are grouped by command. `configuration/` adds cases of the configuration
+that every command shares (the `.env` file, config files, environment variables,
+global options). Like the source tests in `api_status/`, they run `api-status`,
+which shows where the instance and the API key come from.
+
 Files the command writes are found by comparing the sandbox before and after
 the run (the cache folder is left out). In a `.git` folder, only `config` and
 `hooks/` are compared: the index, logs and refs change whenever git runs. A `.git` folder is stored as `_git` under

@@ -1,0 +1,4 @@
+# --instance keeps only the scheme and the host of the URL: the path is dropped.
+command: [api-status, --json, --instance, '{{mock_url}}/some/path']
+env:
+  GITGUARDIAN_API_URL: null

@@ -1,0 +1,7 @@
+exit_code: 0
+stdout: full
+stderr:
+  contains:
+  - 'version: 2'
+  - config migrate
+  - SSL verification is disabled

@@ -1,0 +1,6 @@
+# GITGUARDIAN_DOTENV_PATH names a missing file: an error is shown, and the command
+# runs without a .env file, even though the current folder has one.
+command: [api-status]
+env:
+  GITGUARDIAN_DONT_LOAD_ENV: null
+  GITGUARDIAN_DOTENV_PATH: '{{work}}/missing.env'

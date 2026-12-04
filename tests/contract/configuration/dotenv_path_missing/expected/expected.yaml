@@ -1,0 +1,6 @@
+exit_code: 0
+stdout: full
+stderr:
+  contains:
+  - GITGUARDIAN_DOTENV_PATH
+  - valid .env file
