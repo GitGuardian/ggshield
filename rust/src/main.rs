@@ -1,4 +1,4 @@
-//! `ggshield`: `secret scan ai-hook` natively, everything else to Python.
+//! `ggshield`: `secret scan ai-hook` and `api-status` in Rust, everything else in Python.
 //!
 //! This is the `ggshield` the standalone bundle puts on the PATH, so a bug in
 //! `dispatch` breaks every ggshield command, not just the hook. See
@@ -65,6 +65,11 @@ fn main() {
 
 fn run(matches: ArgMatches) -> Result<ExitCode, Error> {
     let cli = GGShield::from_arg_matches(&matches)?;
+    if cli.command.asks_for_help() {
+        // Before the config is loaded: the help shows even if the config is broken.
+        let _ = cli::print_help(&matches);
+        return Ok(ExitCode::Success);
+    }
     let sources = Sources::load(matches)?.check_versions()?;
     let exit_code_policy = cli.command.exit_code_policy(&sources);
     let (config, warnings) = Config::load(&sources)?;
