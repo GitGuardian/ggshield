@@ -48,6 +48,7 @@ def build_env(
             # Not a terminal: no colours, no prompts expected
             "NO_COLOR": "1",
             "PYTHONIOENCODING": "utf-8",
+            "PYTHONUTF8": "1",
             # Git: same commit hashes on every machine and run
             "GIT_CONFIG_NOSYSTEM": "1",
             "GIT_AUTHOR_NAME": "Contract Test",

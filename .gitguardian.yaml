@@ -28,6 +28,8 @@ secret:
       name: Fake secret in test_ignored_secret_context_leak.py
     - match: 5af590dc986688e893c7cb22638a4175d8e3b3268a9499c4fb007d5f43cf3b8b
       name: Fake secret in test_ignored_secret_context_leak.py
+    - match: 00a48f033f342801618d08ab70903e7a44872edb27ef643acce698ddc6b7d4fe
+      name: Fake secret in the stdin of the secret scan docset contract tests
 
   ignored_paths:
     - '**/README.md'

@@ -1,0 +1,2 @@
+{"type": "github_issue", "id": "https://github.com/foo/bar/issues/2", "documents": [{"id": "https://github.com/foo/bar/issues/2", "content": "Typo in the README", "authors": [{"id": "user"}]}, {"id": "https://github.com/foo/bar/issues/2#issuecomment-7", "content": "Fixed, thanks", "authors": [{"id": "user"}]}]}
+{"type": "github_issue", "id": "x", "documents": [{"id": "x", "content": "ÿ"}]}

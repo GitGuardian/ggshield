@@ -1,0 +1,14 @@
+exit_code: 3
+stdout:
+  contains: []
+  absent:
+  - 7dfc7a8b97409e216c35b21e4008938d599def9a
+  - Rk7pQ2zX9mW4vL8n
+  - No secrets have been found
+stderr:
+  contains:
+  - API key is needed
+  - auth login
+  absent:
+  - 7dfc7a8b97409e216c35b21e4008938d599def9a
+  - Rk7pQ2zX9mW4vL8n

@@ -1,0 +1,76 @@
+{
+  "id": "{{command_id}}",
+  "scans": [
+    {
+      "entities_with_incidents": [
+        {
+          "filename": "/foo/bar/issues/2",
+          "incidents": [],
+          "mode": "FILE",
+          "total_incidents": 0,
+          "total_occurrences": 0
+        },
+        {
+          "filename": "/foo/bar/issues/2",
+          "incidents": [],
+          "mode": "FILE",
+          "total_incidents": 0,
+          "total_occurrences": 0
+        }
+      ],
+      "id": "a.jsonl",
+      "total_incidents": 0,
+      "total_occurrences": 0,
+      "type": "docset"
+    },
+    {
+      "entities_with_incidents": [
+        {
+          "filename": "/foo/bar/issues/1",
+          "incidents": [],
+          "mode": "FILE",
+          "total_incidents": 0,
+          "total_occurrences": 0
+        },
+        {
+          "filename": "/foo/bar/issues/1",
+          "incidents": [
+            {
+              "detector_documentation": "https://docs.gitguardian.com/secrets-detection/secrets-detection-engine/detectors/generics/generic_high_entropy_secret",
+              "ignore_reason": null,
+              "ignore_sha": "00a48f033f342801618d08ab70903e7a44872edb27ef643acce698ddc6b7d4fe",
+              "incident_url": "https://dashboard.gitguardian.com/workspace/8/incidents/39897847",
+              "known_secret": true,
+              "occurrences": [
+                {
+                  "index_end": 70,
+                  "index_start": 30,
+                  "line_end": 1,
+                  "line_start": 1,
+                  "match": "7dfc7a8**************************99def9a",
+                  "type": "apikey"
+                }
+              ],
+              "policy": "Secrets detection",
+              "secret_vaulted": false,
+              "total_occurrences": 1,
+              "type": "Generic High Entropy Secret",
+              "validity": "no_checker"
+            }
+          ],
+          "mode": "FILE",
+          "total_incidents": 1,
+          "total_occurrences": 1
+        }
+      ],
+      "id": "<stdin>",
+      "total_incidents": 1,
+      "total_occurrences": 1,
+      "type": "docset"
+    }
+  ],
+  "secrets_engine_version": "0.0.0-test",
+  "total_incidents": 1,
+  "total_occurrences": 1,
+  "type": "docset"
+}

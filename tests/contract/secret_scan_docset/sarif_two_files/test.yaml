@@ -1,0 +1,8 @@
+command:
+  - secret
+  - scan
+  - docset
+  - a.jsonl
+  - b.jsonl
+  - --format
+  - sarif
