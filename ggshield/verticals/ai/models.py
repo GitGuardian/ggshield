@@ -321,6 +321,10 @@ class Agent(ABC):
         one more step before it will actually load the hooks."""
         return None
 
+    def hooks_disabled_reason(self, project: Path) -> Optional[str]:
+        """Which setting turns every hook off in ``project``, if one does."""
+        return None
+
     @property
     def settings_template(self) -> Dict[str, Any]:
         """

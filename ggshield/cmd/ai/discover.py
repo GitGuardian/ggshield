@@ -11,7 +11,6 @@ from pygitguardian.models import AIDiscovery
 
 from ggshield.cmd.utils.common_options import add_common_options
 from ggshield.cmd.utils.context_obj import ContextObj
-from ggshield.core import ui
 from ggshield.core.client import create_client_from_config
 from ggshield.core.errors import APIKeyCheckError, UnknownInstanceError
 from ggshield.core.text_utils import STYLE, format_text, pluralize
@@ -26,6 +25,7 @@ from ggshield.verticals.ai.discovery import (
     submit_ai_discovery,
 )
 from ggshield.verticals.ai.history import BackfillReport, backfill_mcp_history
+from ggshield.verticals.ai.installation import hook_file_status
 from ggshield.verticals.ai.models import Scope
 
 
@@ -73,20 +73,13 @@ def discover_cmd(
 
     config = discover_ai_configuration()
 
-    ctx_obj = ContextObj.get(ctx)
-    try:
-        client = create_client_from_config(ctx_obj.config)
-    except (APIKeyCheckError, UnknownInstanceError) as exc:
-        ui.display_warning(
-            f"Skipping upload of AI discovery to GitGuardian ({exc}). "
-            "Authenticate with `ggshield auth login` to enable upload."
-        )
-        return
-
     backfill_report = BackfillReport()
     activity_report: Optional[AgentActivityReport] = None
+    upload = ""
     try:
+        client = create_client_from_config(ContextObj.get(ctx).config)
         config = submit_ai_discovery(client, config)
+        upload = "sent"
         save_discovery_cache(config)
         if scan_history:
             backfill_report = backfill_mcp_history(client, config)
@@ -94,16 +87,24 @@ def discover_cmd(
             activity_report = collect_agent_activity(
                 client, config.user, AGENTS.values()
             )
+    except (APIKeyCheckError, UnknownInstanceError) as exc:
+        reason = str(exc).partition("\n")[0]
+        upload = (
+            f"skipped: {reason} "
+            "Authenticate with `ggshield auth login` to enable it."
+        )
     except Exception as exc:
         if "missing the following scope:" in str(exc):
             scope = str(exc).split("missing the following scope:")[1].strip()
             reason = f'this command requires the {scope} scope. Run ggshield auth login --scopes "{scope}" to grant it.'
         else:
             reason = str(exc)
-        ui.display_warning(f"Could not upload AI discovery to GitGuardian: {reason}")
+        # The history backfill and activity run after the discovery is sent.
+        upload = f"sent, then failed: {reason}" if upload else f"failed: {reason}"
 
     # Summarize after sending to GIM, so we can benefit from its fixes.
     summary = _summarize_discovery(config, backfill_report, activity_report)
+    summary["upload"] = upload
 
     if use_json:
         click.echo(json.dumps(summary, indent=2))
@@ -144,6 +145,7 @@ def _summarize_discovery(
             {
                 "name": AGENTS[agent.name].display_name,
                 "hooks_installed": agent.hooks_installed,
+                "hook_status": hook_file_status(agent.name, "global").state,
             }
             for agent in config.agents
         ),
@@ -176,20 +178,31 @@ def print_summary(summary: Dict[str, Any]) -> None:
     nb_servers = len(servers)
     nb_agents = len(agents)
 
-    if nb_servers == 0:
-        click.echo(format_text("No MCP servers discovered", STYLE["no_secret"]))
-        return
-
-    def _format_agent(agent: Dict[str, Any]) -> str:
-        name = format_text(agent.get("name", "unknown"), STYLE["heading"])
-        status = "hooks installed" if agent.get("hooks_installed") else "no hooks"
-        return f"{name} ({status})"
-
     click.echo(
         f"\n{format_text('Agents discovered:', STYLE['key'])} "
-        f"{', '.join(_format_agent(agent) for agent in agents) if agents else 'none'} "
-        f"({nb_agents} {pluralize('agent', nb_agents)})"
+        + (f"{nb_agents} {pluralize('agent', nb_agents)}" if agents else "none")
     )
+    for agent in agents:
+        state = agent.get("hook_status", "not configured")
+        mark = {"configured": "✓", "partial": "!"}.get(state, "✗")
+        name = format_text(agent.get("name", "unknown"), STYLE["heading"])
+        click.echo(f"  {mark} {name}  hook {state}")
+    if any(agent.get("hook_status") != "configured" for agent in agents):
+        click.echo("  Run `ggshield machine doctor` for details.")
+
+    if nb_servers == 0:
+        click.echo(format_text("No MCP servers discovered", STYLE["no_secret"]))
+    else:
+        _print_servers(servers)
+    _print_backfill(summary)
+    if "upload" in summary:
+        click.echo(
+            f"{format_text('Upload to GitGuardian:', STYLE['key'])} {summary['upload']}"
+        )
+
+
+def _print_servers(servers: List[Dict[str, Any]]) -> None:
+    nb_servers = len(servers)
     click.echo(
         f"{format_text('MCP servers found:', STYLE['key'])} "
         f"{nb_servers} {pluralize('server', nb_servers)}\n"
@@ -219,6 +232,8 @@ def print_summary(summary: Dict[str, Any]) -> None:
 
     click.echo()
 
+
+def _print_backfill(summary: Dict[str, Any]) -> None:
     history = summary.get("history")
     if history and history.get("parsed"):
         click.echo(f"{format_text('Backfilling MCP usage history…', STYLE['key'])}")
