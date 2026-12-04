@@ -1,0 +1,115 @@
+{
+  "$schema": "https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json",
+  "runs": [
+    {
+      "results": [
+        {
+          "hostedViewerUri": "https://dashboard.example.com/workspace/1/incidents/1001",
+          "level": "error",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "https://github.com/foo/bar/issues/1#issuecomment-42"
+                },
+                "region": {
+                  "endColumn": 71,
+                  "endLine": 1,
+                  "startColumn": 31,
+                  "startLine": 1
+                }
+              }
+            }
+          ],
+          "message": {
+            "markdown": "Secret detected: [Generic High Entropy Secret](https://docs.gitguardian.com/secrets-detection/secrets-detection-engine/detectors/generics/generic_high_entropy_secret)\nSecret found in vault: No\nMatches:\n- [apikey](0)",
+            "text": "Secret detected: Generic High Entropy Secret.\nMatches: [apikey](0)"
+          },
+          "partialFingerprints": {
+            "secret/v1": "00a48f033f342801618d08ab70903e7a44872edb27ef643acce698ddc6b7d4fe"
+          },
+          "relatedLocations": [
+            {
+              "id": 0,
+              "message": {
+                "text": "apikey"
+              },
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "https://github.com/foo/bar/issues/1#issuecomment-42"
+                },
+                "region": {
+                  "endColumn": 71,
+                  "endLine": 1,
+                  "startColumn": 31,
+                  "startLine": 1
+                }
+              }
+            }
+          ],
+          "ruleId": "Generic High Entropy Secret"
+        },
+        {
+          "level": "error",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "https://github.com/foo/bar/issues/8"
+                },
+                "region": {
+                  "endColumn": 46,
+                  "endLine": 1,
+                  "startColumn": 30,
+                  "startLine": 1
+                }
+              }
+            }
+          ],
+          "message": {
+            "markdown": "Secret detected: [Generic Password](https://docs.gitguardian.com/secrets-detection/secrets-detection-engine/detectors/generics/generic_password)\nSecret found in vault: No\nMatches:\n- [password](0)",
+            "text": "Secret detected: Generic Password.\nMatches: [password](0)"
+          },
+          "partialFingerprints": {
+            "secret/v1": "7809e0781c6c94b342aa266a5e554daf08b245ff854d903dcced520eb699574f"
+          },
+          "relatedLocations": [
+            {
+              "id": 0,
+              "message": {
+                "text": "password"
+              },
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "https://github.com/foo/bar/issues/8"
+                },
+                "region": {
+                  "endColumn": 46,
+                  "endLine": 1,
+                  "startColumn": 30,
+                  "startLine": 1
+                }
+              }
+            }
+          ],
+          "ruleId": "Generic Password"
+        }
+      ],
+      "tool": {
+        "driver": {
+          "informationUri": "https://github.com/GitGuardian/ggshield",
+          "name": "ggshield",
+          "organization": "GitGuardian",
+          "version": "1.57.0"
+        },
+        "extensions": [
+          {
+            "name": "secret",
+            "version": "0.0.0-test"
+          }
+        ]
+      }
+    }
+  ],
+  "version": "2.1.0"
+}

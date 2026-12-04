@@ -97,6 +97,11 @@ on all three.
   API fails, or a path has no entry under `response_json` in `scrub.yaml`
   (`{}` when its answer holds nothing to replace), the test fails and
   nothing is saved.
+- A `response_json` rule in `scrub.yaml` names a field by its path in the
+  answer: `version` for a top-level field, `[].policy_breaks[].incident_url`
+  for a field inside lists, where `[]` stands for every item. A missing field
+  is skipped. An empty value (`null`, `""`) is kept, as it can carry meaning,
+  such as an unknown secret that has no incident.
 - Tests with `record_api: false` keep their hand-written `api_calls.yaml`
   (error answers the real API never gives a valid key: 401, 403, an HTML
   page): `--record-api` records their expected output like `--record`.

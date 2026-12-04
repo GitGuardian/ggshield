@@ -1,0 +1,99 @@
+{
+  "id": "{{command_id}}",
+  "scans": [
+    {
+      "entities_with_incidents": [
+        {
+          "filename": "/foo/bar/issues/1",
+          "incidents": [],
+          "mode": "FILE",
+          "total_incidents": 0,
+          "total_occurrences": 0
+        },
+        {
+          "filename": "/foo/bar/issues/1",
+          "incidents": [
+            {
+              "detector_documentation": "https://docs.gitguardian.com/secrets-detection/secrets-detection-engine/detectors/generics/generic_high_entropy_secret",
+              "ignore_reason": null,
+              "ignore_sha": "00a48f033f342801618d08ab70903e7a44872edb27ef643acce698ddc6b7d4fe",
+              "incident_details": {
+                "assignee_email": null,
+                "assignee_id": null,
+                "custom_tags": null,
+                "date": "2026-01-01T00:00:00+00:00",
+                "detector": {
+                  "detector_group_display_name": "Generic High Entropy Secret",
+                  "detector_group_name": "generic_high_entropy_secret",
+                  "display_name": "Generic High Entropy Secret",
+                  "family": "Any",
+                  "name": "generic_high_entropy_secret",
+                  "nature": "generic"
+                },
+                "feedback_list": [],
+                "gitguardian_url": "https://dashboard.example.com/workspace/1/incidents/1001",
+                "hmsl_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+                "id": 1001,
+                "ignore_reason": null,
+                "ignored_at": null,
+                "ignorer_api_token_id": null,
+                "ignorer_id": null,
+                "occurrences": null,
+                "occurrences_count": 1,
+                "regression": false,
+                "resolved_at": null,
+                "resolver_api_token_id": null,
+                "resolver_id": null,
+                "secret_hash": "00a48f033f342801618d08ab70903e7a44872edb27ef643acce698ddc6b7d4fe",
+                "secret_presence": {
+                  "files_fixed": 0,
+                  "files_pending_merge": 0,
+                  "files_requiring_code_fix": 0,
+                  "in_vcs": 0,
+                  "outside_vcs": 1,
+                  "removed_in_vcs": 0,
+                  "removed_outside_vcs": 0
+                },
+                "secret_revoked": false,
+                "severity": "high",
+                "share_url": null,
+                "status": "TRIGGERED",
+                "tags": [],
+                "triggered_at": "2026-01-01T00:00:00+00:00",
+                "validity": "no_checker"
+              },
+              "incident_url": "https://dashboard.example.com/workspace/1/incidents/1001",
+              "known_secret": true,
+              "occurrences": [
+                {
+                  "index_end": 70,
+                  "index_start": 30,
+                  "line_end": 1,
+                  "line_start": 1,
+                  "match": "7dfc7a8**************************99def9a",
+                  "type": "apikey"
+                }
+              ],
+              "policy": "Secrets detection",
+              "secret_vaulted": false,
+              "total_occurrences": 1,
+              "type": "Generic High Entropy Secret",
+              "validity": "no_checker"
+            }
+          ],
+          "mode": "FILE",
+          "total_incidents": 1,
+          "total_occurrences": 1
+        }
+      ],
+      "id": "docset.jsonl",
+      "total_incidents": 1,
+      "total_occurrences": 1,
+      "type": "docset"
+    }
+  ],
+  "secrets_engine_version": "0.0.0-test",
+  "total_incidents": 1,
+  "total_occurrences": 1,
+  "type": "docset"
+}
