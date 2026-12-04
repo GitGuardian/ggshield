@@ -41,11 +41,14 @@ fn reason(error: &Error) -> String {
         | Cause::ScanFailures(_)
         | Cause::Usage(_)
         | Cause::InvalidSetting(_)
-        | Cause::Unsupported(_) => summary.to_string(),
+        | Cause::Unsupported(_)
+        | Cause::SourceNotFound
+        | Cause::QuotaLimitReached => summary.to_string(),
         Cause::InvalidUrlScheme { .. }
         | Cause::Tls(_)
         | Cause::ServerUnavailable(_)
         | Cause::ApiClient(_)
+        | Cause::NotScanned(_)
         | Cause::UnexpectedResponse(_)
         | Cause::Internal => format!("ggshield could not scan ({summary})"),
     }
@@ -64,7 +67,9 @@ fn remediation(cause: &Cause) -> Option<String> {
         | Cause::ScanFailures(_)
         | Cause::Usage(_)
         | Cause::InvalidSetting(_)
-        | Cause::Unsupported(_) => None,
+        | Cause::Unsupported(_)
+        | Cause::SourceNotFound
+        | Cause::QuotaLimitReached => None,
         Cause::UnrecognizedAgent => {
             Some("Update ggshield, as this agent may need a newer version.".into())
         }
@@ -85,6 +90,7 @@ fn remediation(cause: &Cause) -> Option<String> {
         | Cause::Tls(_)
         | Cause::ServerUnavailable(_)
         | Cause::ApiClient(_)
+        | Cause::NotScanned(_)
         | Cause::UnexpectedResponse(_)
         | Cause::Internal => Some("Run 'ggshield api-status' to diagnose.".into()),
     }

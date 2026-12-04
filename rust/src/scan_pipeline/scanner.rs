@@ -1,13 +1,17 @@
-use std::iter::Empty;
-
 use serde::{Deserialize, Serialize};
 
 use crate::error::Error;
+pub use crate::scan_pipeline::scanner::api_scanner::ApiScanner;
 use crate::scan_pipeline::{CacheKey, Origin, ScanCache, ScanInput, Secret, Skipped};
 
-/// Scans content for secrets. It has no variant yet.
+mod api_scanner;
+
+/// Scans content for secrets.
 #[derive(Debug)]
-pub enum Scanner {}
+pub enum Scanner {
+    /// Scans with the GitGuardian API.
+    Api(ApiScanner),
+}
 
 impl Scanner {
     /// Scans the content of `input`, reusing fresh results from `cache` when one is
@@ -16,14 +20,17 @@ impl Scanner {
     /// The first event describes the scanner. Then each scannable yields one event,
     /// except a group the scanner could not scan, which yields one error event. An
     /// error of the input is yielded as is.
-    pub fn scan<I: ScanInput>(
-        &self,
-        _input: I,
-        _cache: Option<&ScanCache>,
-    ) -> Empty<Result<ScanEvent, Error>> {
-        match *self {}
+    pub fn scan<'scan, I: ScanInput>(
+        &'scan self,
+        input: I,
+        cache: Option<&'scan ScanCache>,
+    ) -> impl Iterator<Item = Result<ScanEvent, Error>> + use<'scan, I> {
+        match self {
+            Self::Api(scanner) => scanner.scan(input, cache),
+        }
     }
 }
+
 /// What a report shows about the scanner of a scan.
 #[derive(Debug, Clone, Default)]
 pub struct ScannerInfo {

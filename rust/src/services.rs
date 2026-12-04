@@ -43,7 +43,6 @@ pub struct Services {
 }
 
 /// A client of the GitGuardian API, with the instance and the token it uses.
-#[expect(dead_code)]
 pub struct ApiClient {
     /// The client.
     pub client: Client,
