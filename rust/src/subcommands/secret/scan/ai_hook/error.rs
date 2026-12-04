@@ -30,6 +30,7 @@ fn reason(error: &Error) -> String {
         Cause::HookInput(_)
         | Cause::UnrecognizedAgent
         | Cause::Unauthorized
+        | Cause::MissingApiKey
         | Cause::CredentialStore(_)
         | Cause::TokenStore(_)
         | Cause::MissingScopes(_)
@@ -52,6 +53,7 @@ fn reason(error: &Error) -> String {
 fn remediation(cause: &Cause) -> Option<String> {
     match cause {
         Cause::HookInput(_)
+        | Cause::MissingApiKey
         | Cause::TokenStore(_)
         | Cause::MissingScopes(_)
         | Cause::Config(_)
