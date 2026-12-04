@@ -90,12 +90,14 @@ pub struct Sources {
     dot_env: Option<Env>,
     local: Option<ConfigFile>,
     global: Option<ConfigFile>,
+    warnings: Vec<String>,
 }
 
 impl Sources {
     pub fn load(args: ArgMatches) -> Result<Self, Error> {
         let process = Env::process();
-        let dot_env = Env::dot_env(&process)?;
+        let mut warnings = Vec::new();
+        let dot_env = Env::dot_env(&process, &mut warnings)?;
         let (local, global) = match argument(&args, "config_path") {
             Some(path) => (None, Some(ConfigFile::read(PathBuf::from(path))?)),
             None => (ConfigFile::local()?, ConfigFile::global()?),
@@ -106,7 +108,14 @@ impl Sources {
             dot_env,
             local,
             global,
+            warnings,
         })
+    }
+
+    /// What the user should know about how the sources were read, such as a
+    /// `GITGUARDIAN_DOTENV_PATH` that names no file.
+    pub fn warnings(&self) -> &[String] {
+        &self.warnings
     }
 
     /// Returns the sources if their config files are version 2 configs. The native
@@ -270,7 +279,7 @@ mod tests {
             set_var("GITGUARDIAN_DOTENV_PATH", &dot_env_path);
         }
         let process = Env::process();
-        let dot_env = Env::dot_env(&process);
+        let dot_env = Env::dot_env(&process, &mut Vec::new());
         unsafe {
             remove_var(VARIABLE);
             remove_var("GITGUARDIAN_DOTENV_PATH");
@@ -284,6 +293,7 @@ mod tests {
             dot_env: dot_env.expect(".env"),
             local: Some(ConfigFile::read(local).expect("local config")),
             global: Some(ConfigFile::read(global).expect("global config")),
+            warnings: Vec::new(),
         }
     }
 

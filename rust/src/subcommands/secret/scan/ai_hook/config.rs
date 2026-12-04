@@ -449,6 +449,11 @@ pub fn env_override(key: &'static str) -> Option<String> {
 pub fn resolve() -> Result<Config, Error> {
     let user = user_config::load()?;
     let sources = Sources::load(ArgMatches::default())?;
+    // Printed now: an error that follows, such as a missing token, may come from
+    // what the warning reports.
+    for warning in sources.warnings() {
+        eprintln!("Warning: {warning}");
+    }
 
     let instance = instance_name(&user, &sources)?;
     let api_url = ApiUrl::from(instance.clone()).to_string();
