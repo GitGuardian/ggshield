@@ -1,0 +1,9 @@
+command:
+  - secret
+  - scan
+  - docset
+  - docset.jsonl
+  - --instance
+  - '{{mock_url}}'
+env:
+  GITGUARDIAN_API_URL: null

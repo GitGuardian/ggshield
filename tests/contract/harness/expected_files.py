@@ -32,7 +32,14 @@ import yaml
 
 from .files import decode_text, read_utf8, write_utf8
 from .sandbox import CHECKS_PERMISSIONS, FileState
-from .text import canonical_json, diff, indent, unix_newlines
+from .text import (
+    canonical_json,
+    comparable_data,
+    comparable_text,
+    diff,
+    indent,
+    unix_newlines,
+)
 
 
 class BinaryFileWritten(Exception):
@@ -184,7 +191,7 @@ def _canonical_data(text: str) -> Optional[str]:
         data = yaml.safe_load(_PLACEHOLDER.sub(r"__\1__", text))
     except yaml.YAMLError:
         return None
-    return canonical_json(data)
+    return canonical_json(comparable_data(data))
 
 
 def stored_path(key: str) -> str:
@@ -217,7 +224,7 @@ def _compare_content(
     if mode == CompareMode.DATA:
         return _compare_file_data(key, recorded_text, content)
     if mode == CompareMode.FULL:
-        if recorded_text == content:
+        if comparable_text(recorded_text) == comparable_text(content):
             return None
         return f"file {key}:\n" + diff(
             recorded_text, content, f"expected/files/{stored_path(key)}"

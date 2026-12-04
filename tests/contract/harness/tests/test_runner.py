@@ -14,7 +14,7 @@ from tests.contract.harness.spec import Spec
 
 SCRIPT = """
 import os, sys
-sys.stdout.write("\\x1b[32m" + os.getcwd() + "\\x1b[0m\\r\\n")
+sys.stdout.buffer.write(("\\x1b[32m" + os.getcwd() + "\\x1b[0m\\r\\n").encode())
 with open("out.txt", "w") as f:
     f.write("written")
 sys.exit(3)
@@ -133,3 +133,43 @@ def test_request_with_sandbox_path_matches_recorded_call(tmp_path: Path) -> None
     assert outputs.exit_code == 0, outputs.stderr
     assert mock.errors == []
     assert mock.unused() == []
+
+
+COMMAND_ID_SCRIPT = """
+import json, os, sys, urllib.request
+command_id = "3f2b6c1e-0d4a-4e8b-9c7f-5a1d2e3b4c5d"
+request = urllib.request.Request(
+    os.environ["GITGUARDIAN_API_URL"] + "/exposed/v1/multiscan",
+    data=b"[]",
+    headers={"Content-Type": "application/json", "GGShield-Command-Id": command_id},
+)
+urllib.request.urlopen(request, timeout=10)
+with open("out.json", "w") as f:
+    json.dump({"id": command_id}, f)
+sys.stdout.write(json.dumps({"id": command_id}))
+"""
+
+
+def test_command_id_sent_to_the_api_becomes_a_placeholder(tmp_path: Path) -> None:
+    """
+    GIVEN a command that sends a GGShield-Command-Id header, then prints the id
+    and writes it to a file
+    WHEN it is run
+    THEN the id shows as {{command_id}} in the output and in the written file
+    """
+    call = Call(
+        request=Request(method="POST", uri="/v1/multiscan", body="[]"),
+        response=Response(status=200, body="[]"),
+    )
+
+    outputs = run(
+        Spec(command=[]),
+        tmp_path / "test",
+        [sys.executable, "-c", COMMAND_ID_SCRIPT],
+        ReplayMockServer([call]),
+        tmp_path / "sandbox",
+    )
+
+    assert outputs.exit_code == 0, outputs.stderr
+    assert outputs.stdout == '{"id": "{{command_id}}"}'
+    assert outputs.written.files == {"work/out.json": '{"id": "{{command_id}}"}'}

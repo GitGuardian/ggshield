@@ -1,0 +1,18 @@
+exit_code: 0
+stdout:
+  contains:
+  - FILES
+  - --json
+  - --format
+  - --output
+  - --show-secrets
+  - --exit-zero
+  - --exclude
+  - --ignore-known-secrets
+  - --banlist-detector
+  - --with-incident-details
+  - --instance
+  - --all-secrets
+  - --filename-only
+  - --source-uuid
+stderr: full
