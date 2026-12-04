@@ -107,6 +107,49 @@ def test_backslashes_read_as_slashes_on_windows_only(
         assert len(failures) == 4
 
 
+@pytest.mark.parametrize("is_windows", [True, False])
+def test_escaped_backslashes_read_as_slashes_on_windows_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, is_windows: bool
+) -> None:
+    """
+    GIVEN a git config file recorded with / (on Linux or macOS)
+    WHEN a run writes it on Windows, where git escapes each \\ of a path as \\\\
+    THEN it matches on Windows, and fails elsewhere
+    """
+    monkeypatch.setattr(text, "IS_WINDOWS", is_windows)
+    expected_dir = tmp_path / "expected"
+    expected.record(
+        expected_dir,
+        expected.Outputs(
+            exit_code=0,
+            stdout="",
+            stderr="",
+            written=WrittenFiles(
+                files={"home/.gitconfig": "[core]\n\thooksPath = {{data}}/git-hooks\n"}
+            ),
+        ),
+    )
+
+    failures = expected.compare(
+        expected_dir,
+        expected.Outputs(
+            exit_code=0,
+            stdout="",
+            stderr="",
+            written=WrittenFiles(
+                files={
+                    "home/.gitconfig": "[core]\n\thooksPath = {{data}}\\\\git-hooks\n"
+                }
+            ),
+        ),
+    )
+
+    if is_windows:
+        assert failures == []
+    else:
+        assert len(failures) == 1
+
+
 @pytest.mark.parametrize(
     "stdout, failure_word",
     [
