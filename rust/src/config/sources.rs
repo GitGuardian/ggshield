@@ -119,6 +119,18 @@ impl Sources {
         })
     }
 
+    /// Returns the command that the command line selects, without its options and
+    /// arguments, for example `ggshield secret scan docset`.
+    pub fn command_path(&self) -> String {
+        let mut path = vec![env!("CARGO_PKG_NAME")];
+        let mut level = &self.args;
+        while let Some((name, subcommand)) = level.subcommand() {
+            path.push(name);
+            level = subcommand;
+        }
+        path.join(" ")
+    }
+
     pub fn setting<T, D: DefaultState>(
         &self,
         setting: Setting<T, D>,
@@ -270,7 +282,7 @@ mod tests {
         }
         let command = Command::new("ggshield")
             .arg(Arg::new("value").long("value").global(true))
-            .subcommand(Command::new("scan"));
+            .subcommand(Command::new("scan").subcommand(Command::new("docset")));
         Sources {
             args: command.try_get_matches_from(arguments).expect("arguments"),
             process,
@@ -329,5 +341,15 @@ mod tests {
             .expect("setting");
 
         assert_eq!(parameter.value().map(String::as_str), Some("cli"));
+    }
+
+    /// GIVEN a command line with options before and between the subcommands
+    /// WHEN the command path is read
+    /// THEN it is the program and the subcommands, without the options.
+    #[test]
+    fn the_command_path_lists_the_subcommands() {
+        let sources = sources(&["ggshield", "--value", "a", "scan", "--value", "b", "docset"]);
+
+        assert_eq!(sources.command_path(), "ggshield scan docset");
     }
 }

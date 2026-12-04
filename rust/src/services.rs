@@ -9,8 +9,7 @@ use gitguardian_api::ApiConfig;
 use gitguardian_api::api::v1::api_token::RetrieveCurrentApiToken;
 use gitguardian_api::api::v1::metadata::RetrieveMetadata;
 use gitguardian_api::error::ApiError;
-use gitguardian_api::http::header::USER_AGENT;
-use gitguardian_api::http::{HeaderValue, StatusCode};
+use gitguardian_api::http::StatusCode;
 use gitguardian_api::models::api_token::scope::ApiTokenScope;
 use gitguardian_api::versions::WithVersions;
 use gitguardian_client::ureq::Client;
@@ -23,6 +22,7 @@ use crate::config::Config;
 use crate::error::{Cause, Error};
 use crate::scan_pipeline::{ScanCache, ScanLimits};
 use crate::subcommands::secret::scan::ai_hook::ApiError as ServerError;
+use crate::telemetry::Telemetry;
 use crate::tls;
 use crate::ui::Ui;
 
@@ -84,7 +84,8 @@ impl Services {
     }
 
     /// Returns a client for the instance of `config`, with a token that has
-    /// `required_scopes`. The client retries a failed request up to five times.
+    /// `required_scopes`. The client sends `telemetry` with every request and
+    /// retries a failed request up to five times.
     /// Fails if no token is available, the API rejects it or a scope is missing.
     ///
     /// A successful check of the token is kept for five minutes, with the limits of
@@ -93,6 +94,7 @@ impl Services {
         &self,
         config: &Config,
         required_scopes: &[ApiTokenScope],
+        telemetry: &Telemetry,
     ) -> Result<ApiClient, Error> {
         let instance = config.instance.value();
         let mut read_request = ReadRequest::default()
@@ -105,15 +107,7 @@ impl Services {
         let api_url = ApiUrl::from(instance.clone());
         let mut api_config = ApiConfig::with_api_url(&credential.token, &api_url)
             .map_err(|error| Error::from(Cause::InvalidSetting(Box::new(error))))?;
-        let user_agent = match config.user_agent.value() {
-            Some(integration) => format!("ggshield/{} {integration}", env!("GGSHIELD_VERSION")),
-            None => format!("ggshield/{}", env!("GGSHIELD_VERSION")),
-        };
-        // TODO: add the name of the operating system, from the separate crate for the
-        // platform and the machine identity.
-        if let Ok(user_agent) = HeaderValue::try_from(user_agent) {
-            api_config.headers_mut().insert(USER_AGENT, user_agent);
-        }
+        api_config.headers_mut().extend(telemetry.headers());
         let retry_policy = RetryPolicy::new(5)
             .with_initial_backoff(Duration::from_secs(1))
             .with_max_backoff(Duration::from_secs(8))

@@ -5,22 +5,18 @@ use std::mem::take;
 use std::num::NonZeroUsize;
 use std::thread::available_parallelism;
 
-use gg_machine_info::{MachineId, OperatingSystem, User};
 use gitguardian_api::api::v1::multiscan::MultiScan;
 use gitguardian_api::api::v1::scan_create_incidents::ScanCreateIncidents;
 use gitguardian_api::api::v1::secret_incident::RetrieveSecretIncident;
 use gitguardian_api::error::ApiError;
-use gitguardian_api::http::{HeaderMap, HeaderName, HeaderValue, StatusCode};
+use gitguardian_api::http::{HeaderMap, StatusCode};
 use gitguardian_api::models::diff_kind::DiffKind;
 use gitguardian_api::models::scan_result::ScanResult;
 use gitguardian_api::models::secret_incident::SecretIncident;
 use gitguardian_client::Error as ClientError;
 use gitguardian_client::ureq::Client;
 use pariter::IteratorExt;
-use serde::Serialize;
-use serde_json::Value;
 use tracing::debug;
-use uuid::Uuid;
 
 use crate::error::{Cause, Error};
 use crate::scan_pipeline::{
@@ -29,6 +25,7 @@ use crate::scan_pipeline::{
     Skipped, Vault,
 };
 use crate::services::ApiClient;
+use crate::telemetry::to_headers;
 
 /// The size in bytes reserved in a request for the data around the documents.
 const SIZE_METADATA_OVERHEAD: usize = 10_240;
@@ -38,10 +35,6 @@ const API_PATH_MAX_LENGTH: usize = 256;
 
 /// The size in bytes of the separator between two documents in a request.
 const LIST_SEPARATOR_SIZE: usize = 2;
-
-/// The header value sent for an operating system version or a user name that is
-/// not known.
-const UNKNOWN: &str = "unknown";
 
 /// Scans content for secrets with the GitGuardian API, with one instance and one
 /// token.
@@ -57,17 +50,14 @@ pub struct ApiScanner {
     scope: CacheKey,
     /// The secret scan settings of the command.
     secret_config: SecretScanConfig,
-    /// The headers sent with every scan request of the command.
-    headers: HeaderMap,
     /// What the report shows about the scanner.
     info: ScannerInfo,
 }
 
 impl ApiScanner {
-    /// Returns a scanner that sends its requests with `api_client`, as part of the
-    /// command `command_id`. The limits of the instance apply unless `secret_config`
-    /// overrides them.
-    pub fn new(api_client: ApiClient, secret_config: &SecretScanConfig, command_id: Uuid) -> Self {
+    /// Returns a scanner that sends its requests with `api_client`. The limits of
+    /// the instance apply unless `secret_config` overrides them.
+    pub fn new(api_client: ApiClient, secret_config: &SecretScanConfig) -> Self {
         let ApiClient {
             client,
             api_url,
@@ -76,7 +66,6 @@ impl ApiScanner {
             mut limits,
         } = api_client;
         let key = CacheKey::new(&[&api_url.to_string(), &token]);
-        let headers = Self::command_headers(command_id);
         if let Some(size) = secret_config.maximum_document_size {
             limits.maximum_document_size = size.get();
         }
@@ -86,7 +75,7 @@ impl ApiScanner {
 
         let processors = available_parallelism().unwrap_or(NonZeroUsize::MIN);
         let workers = processors.min(secret_config.maximum_workers);
-        debug!(%command_id, workers, ?limits, "the API scanner is ready");
+        debug!(workers, ?limits, "the API scanner is ready");
 
         Self {
             client,
@@ -94,7 +83,6 @@ impl ApiScanner {
             workers,
             scope: key,
             secret_config: secret_config.clone(),
-            headers,
             info: ScannerInfo {
                 secrets_engine_version,
             },
@@ -120,8 +108,7 @@ impl ApiScanner {
         let client = self.client.clone();
         let secret_config = self.secret_config.clone();
         let workers = self.workers.get();
-        let mut headers = self.headers.clone();
-        headers.extend(Self::metadata_headers(&input.metadata()));
+        let headers = to_headers(&input.metadata());
         let items = input.scannables();
         let started = ScanEvent::Started(self.info.clone());
         let events = self
@@ -201,58 +188,6 @@ impl ApiScanner {
     fn incident_id(secret: &Secret) -> Option<u32> {
         let url = secret.incident_url.as_deref()?;
         url.rsplit('/').next()?.parse().ok()
-    }
-
-    /// Returns the headers that identify the command, the operating system, the
-    /// machine and the user. The machine identifier is left out if it cannot be
-    /// determined.
-    fn command_headers(command_id: Uuid) -> HeaderMap {
-        let OperatingSystem { id, version, .. } = OperatingSystem::current();
-        let os_name = if id == "macos" { "darwin" } else { &id };
-        let values = [
-            (
-                "ggshield-version",
-                Some(env!("GGSHIELD_VERSION").to_owned()),
-            ),
-            ("ggshield-command-id", Some(command_id.to_string())),
-            ("ggshield-os-name", Some(os_name.to_owned())),
-            (
-                "ggshield-os-version",
-                Some(version.unwrap_or_else(|| UNKNOWN.to_owned())),
-            ),
-            (
-                "ggshield-machine-id",
-                MachineId::current().ok().map(|id| id.to_string()),
-            ),
-            (
-                "ggshield-machine-username",
-                Some(User::current().name.unwrap_or_else(|| UNKNOWN.to_owned())),
-            ),
-        ];
-        values
-            .into_iter()
-            .filter_map(|(name, value)| {
-                Some((HeaderName::from_static(name), latin1_header_value(&value?)?))
-            })
-            .collect()
-    }
-
-    /// Returns the headers of `metadata`, whose fields are named after their headers.
-    /// A field that is not a string or not a valid header is left out.
-    fn metadata_headers(metadata: &impl Serialize) -> HeaderMap {
-        let Ok(Value::Object(fields)) = serde_json::to_value(metadata) else {
-            return HeaderMap::new();
-        };
-        fields
-            .into_iter()
-            .filter_map(|(name, value)| {
-                let Value::String(value) = value else {
-                    return None;
-                };
-                let name = HeaderName::try_from(name).ok()?;
-                Some((name, HeaderValue::try_from(value).ok()?))
-            })
-            .collect()
     }
 
     /// Turns `items` into events that need no request and batches of documents to send.
@@ -554,16 +489,6 @@ enum Batched {
     Batch(Vec<ApiDocument>),
 }
 
-/// Returns `value` as a header value in latin-1, which is how the server reads
-/// headers, or `None` if latin-1 cannot hold it.
-fn latin1_header_value(value: &str) -> Option<HeaderValue> {
-    let bytes: Option<Vec<u8>> = value
-        .chars()
-        .map(|character| u8::try_from(character).ok())
-        .collect();
-    HeaderValue::from_bytes(&bytes?).ok()
-}
-
 #[cfg(test)]
 mod tests {
     use serde_json::json;
@@ -573,20 +498,6 @@ mod tests {
     use crate::exit_code::{ExitCode, ExitCodePolicy};
     use crate::scan_pipeline::ReportScan;
     use crate::utils::test_utils::{secret, secret_config, status_error};
-
-    /// GIVEN a value with an accent, and a value that latin-1 cannot hold
-    /// WHEN the header value is built
-    /// THEN the accent is one latin-1 byte, and the other value has no header.
-    #[parameterized(
-        ascii = { "user", Some(b"user".as_slice()) },
-        accent = { "café", Some(b"caf\xe9".as_slice()) },
-        outside_latin1 = { "用户", None },
-    )]
-    fn header_values_are_latin1(value: &str, expected: Option<&[u8]>) {
-        let header = latin1_header_value(value);
-
-        assert_eq!(header.as_ref().map(HeaderValue::as_bytes), expected);
-    }
 
     /// GIVEN a secret with or without an incident URL
     /// WHEN the id of its incident is read

@@ -26,6 +26,27 @@ pub struct GGShield {
     pub command: Subcommand,
 }
 
+/// A run of a command.
+#[derive(Debug, Clone)]
+pub struct CommandInfo {
+    /// Identifies the run. The API requests and the JSON report of the command
+    /// carry it.
+    pub id: Uuid,
+    /// The command without its options and arguments, for example
+    /// `ggshield secret scan docset`.
+    pub path: String,
+}
+
+impl CommandInfo {
+    /// Returns a new run of the command that the command line of `sources` selects.
+    pub fn new(sources: &Sources) -> Self {
+        Self {
+            id: Uuid::new_v4(),
+            path: sources.command_path(),
+        }
+    }
+}
+
 /// Subcommands of the ggshield CLI
 #[derive(Debug, clap::Subcommand)]
 pub enum Subcommand {
@@ -49,7 +70,7 @@ impl Subcommand {
         sources: &Sources,
         config: Config,
     ) -> Result<ExitCode, Error> {
-        let command_id = Uuid::new_v4();
+        let command_info = CommandInfo::new(sources);
         match self {
             Subcommand::Secret(SecretCommand {
                 command:
@@ -57,7 +78,7 @@ impl Subcommand {
                         args: scan_args,
                         command: SecretScanSubcommand::Docset(args),
                     }),
-            }) => docset::run(args, scan_args, sources, config, services, command_id),
+            }) => docset::run(args, scan_args, sources, config, services, command_info),
         }
     }
 }

@@ -17,7 +17,9 @@ mod scannable;
 mod scanner;
 mod secret;
 
-pub use config::{IgnoredMatch, OutputFormat, SecretScanConfig};
+pub use config::{
+    AiHookFailurePolicy, DEFAULT_IGNORED_PATHS, IgnoredMatch, OutputFormat, SecretScanConfig,
+};
 pub use output_handler::{OutputHandler, output_handlers};
 pub use pipeline::{Pipeline, Summary};
 pub use scan_cache::{CacheKey, ScanCache};

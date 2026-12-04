@@ -11,6 +11,8 @@ use std::time::{Duration, Instant};
 
 use ureq::http::HeaderValue;
 
+use crate::utils::latin1_header_value;
+
 /// Bounds the system-id subprocesses, so a hung WMI service cannot freeze the hook.
 const SUBPROCESS_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -72,7 +74,7 @@ pub fn headers(config_opt_out: bool) -> Vec<Header> {
     }
     values
         .into_iter()
-        .filter_map(|(name, value)| Some((name, latin1_header(&value)?)))
+        .filter_map(|(name, value)| Some((name, latin1_header_value(&value)?)))
         .collect()
 }
 
@@ -80,14 +82,6 @@ pub fn headers(config_opt_out: bool) -> Vec<Header> {
 thread_local! {
     /// How many times this thread built the headers, for the tests.
     pub static HEADERS_BUILT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
-fn latin1_header(value: &str) -> Option<HeaderValue> {
-    let bytes: Option<Vec<u8>> = value
-        .chars()
-        .map(|c| u8::try_from(u32::from(c)).ok())
-        .collect();
-    HeaderValue::from_bytes(&bytes?).ok()
 }
 
 fn env_is_set(name: &str) -> bool {
@@ -528,19 +522,6 @@ fn write_fallback(path: &Path, id: &str) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// GIVEN names latin-1 can hold, one it cannot, and a control character
-    /// WHEN they are turned into header values
-    /// THEN `Clément` is sent as latin-1 bytes, the others are left out.
-    #[test]
-    fn header_values_are_latin1_or_left_out() {
-        assert_eq!(
-            latin1_header("Clément").expect("latin-1").as_bytes(),
-            b"Cl\xe9ment"
-        );
-        assert!(latin1_header("Łukasz").is_none());
-        assert!(latin1_header("a\nb").is_none());
-    }
 
     /// GIVEN no opt-out, a config opt-out, the env opt-out, or any CI variable
     /// WHEN deciding whether to send the hostname

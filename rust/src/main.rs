@@ -14,6 +14,7 @@ mod output;
 mod scan_pipeline;
 mod services;
 mod subcommands;
+mod telemetry;
 mod tls;
 mod ui;
 mod utils;
