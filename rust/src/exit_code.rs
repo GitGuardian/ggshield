@@ -77,12 +77,16 @@ impl ExitCodePolicy {
     /// Returns the exit code that the cause of `error` leads to.
     ///
     /// Several scan failures lead to the exit code of the first one that is not a server
-    /// outage, so that `fail_on_server_error` cannot hide another failure.
+    /// outage, so that `fail_on_server_error` cannot hide another failure. A token
+    /// that a scan request rejected is a usage failure, as in the Python ggshield.
     fn exit_code_of(error: &Error) -> ExitCode {
         match error.cause() {
             Cause::ScanFailures(failures) => failures
                 .iter()
-                .map(Self::exit_code_of)
+                .map(|failure| match failure.cause() {
+                    Cause::Unauthorized => ExitCode::UsageFailure,
+                    _ => Self::exit_code_of(failure),
+                })
                 .find(|code| *code != ExitCode::ServerUnavailable)
                 .unwrap_or(ExitCode::ServerUnavailable),
             Cause::HookInput(_) => ExitCode::HookInputFailure,
@@ -149,7 +153,7 @@ mod tests {
             (Cause::Internal, ExitCode::GenericFailure),
             (
                 Cause::ScanFailures(vec![server_error().into(), Cause::Unauthorized.into()]),
-                ExitCode::AuthenticationFailure,
+                ExitCode::UsageFailure,
             ),
             (
                 Cause::ScanFailures(vec![server_error().into(), server_error().into()]),

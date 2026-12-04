@@ -190,7 +190,9 @@ impl ApiScanner {
         url.rsplit('/').next()?.parse().ok()
     }
 
-    /// Turns `items` into events that need no request and batches of documents to send.
+    /// Turns `items` into events that need no request and batches of documents to
+    /// send. An error of the input ends the batching, and the documents not yet
+    /// sent are dropped.
     fn batch_scannables<'scan, S: Iterator<Item = Result<InputItem, Error>>>(
         &'scan self,
         items: S,
@@ -201,11 +203,19 @@ impl ApiScanner {
         let maximum_payload_size = self.maximum_payload_size();
         let mut items = items;
         let mut batch: Vec<ApiDocument> = Vec::new();
+        let mut failed = false;
         from_fn(move || 'batching: {
+            if failed {
+                break 'batching None;
+            }
             for item in items.by_ref() {
                 let item = match item {
                     Ok(item) => item,
-                    Err(error) => break 'batching Some(Batched::Failed(error)),
+                    Err(error) => {
+                        failed = true;
+                        batch.clear();
+                        break 'batching Some(Batched::Failed(error));
+                    }
                 };
                 let document = match self.api_document_from_input(item, cache) {
                     Ok(document) => document,
@@ -438,6 +448,7 @@ impl ApiScanner {
     /// Returns the error of a request for `files` that failed with `error`. An
     /// unreachable server or an error status means that GitGuardian did not scan
     /// the content, except for a rejected token, a used-up quota or a missing source.
+    /// The error shows the status and the message of the API, unless it is a page.
     fn scan_failure(error: ClientError, files: &[Origin]) -> Error {
         let (status, detail) = match &error {
             ClientError::Ureq(_) => return Cause::NotScanned(error.to_string()).into(),
@@ -446,11 +457,18 @@ impl ApiScanner {
             }
             _ => return error.into(),
         };
-        let not_scanned = Error::from(Cause::NotScanned(status.to_string()));
+        let mut description = format!("HTTP {}", status.as_u16());
+        if !detail.is_empty() && !detail.trim_start().starts_with('<') {
+            let words: Vec<&str> = detail.split_whitespace().collect();
+            let message: String = words.join(" ").chars().take(100).collect();
+            description.push_str(&format!(": {message}"));
+        }
+        let not_scanned = Error::from(Cause::NotScanned(description));
         match status {
             StatusCode::BAD_REQUEST if detail.contains("Source") => Cause::SourceNotFound.into(),
             StatusCode::BAD_REQUEST => error.into(),
-            StatusCode::UNAUTHORIZED => Cause::Unauthorized.into(),
+            StatusCode::UNAUTHORIZED if detail.is_empty() => Cause::Unauthorized.into(),
+            StatusCode::UNAUTHORIZED => Error::from(Cause::Unauthorized).context(detail),
             StatusCode::FORBIDDEN if detail == "Quota limit reached." => {
                 Cause::QuotaLimitReached.into()
             }
@@ -491,13 +509,62 @@ enum Batched {
 
 #[cfg(test)]
 mod tests {
+    use gitguardian_api::ApiConfig;
     use serde_json::json;
     use yare::parameterized;
 
     use super::*;
     use crate::exit_code::{ExitCode, ExitCodePolicy};
-    use crate::scan_pipeline::ReportScan;
+    use crate::scan_pipeline::{ReportScan, Scannable};
     use crate::utils::test_utils::{secret, secret_config, status_error};
+
+    /// GIVEN documents, an input error, and one more document
+    /// WHEN they are batched
+    /// THEN the error ends the batching, and no document is sent.
+    #[test]
+    fn an_input_error_ends_the_batching() {
+        let scanner = ApiScanner {
+            client: Client::new(ApiConfig::new("token").expect("config")),
+            limits: ScanLimits::default(),
+            workers: NonZeroUsize::MIN,
+            scope: CacheKey::new(&[]),
+            secret_config: secret_config("version: 2\n", &[]),
+            info: ScannerInfo {
+                secrets_engine_version: None,
+            },
+        };
+        let document = |name: &str| {
+            let origin = Origin {
+                name: name.to_string(),
+                path: None,
+                scan: ReportScan::Command,
+            };
+            Ok(InputItem::Scannable(Scannable::text(
+                origin,
+                "content".to_string(),
+            )))
+        };
+        let items = vec![
+            document("a"),
+            document("b"),
+            Err(Cause::Internal.into()),
+            document("c"),
+        ];
+
+        let batches: Vec<Result<Vec<String>, ()>> = scanner
+            .batch_scannables(items.into_iter(), None)
+            .map(|batched| match batched {
+                Batched::Batch(documents) => Ok(documents
+                    .into_iter()
+                    .map(|document| document.origin.name)
+                    .collect()),
+                Batched::Failed(_) => Err(()),
+                Batched::Event(_) => panic!("expected no event"),
+            })
+            .collect();
+
+        assert_eq!(batches, [Err(())]);
+    }
 
     /// GIVEN a secret with or without an incident URL
     /// WHEN the id of its incident is read
@@ -603,14 +670,14 @@ mod tests {
     /// GIVEN a request that failed with an error status or without a response
     /// WHEN its events are built
     /// THEN documents the API rejected are skipped, and other failures exit with the
-    /// code of the failure.
+    /// code of the failure as a scan failure.
     #[parameterized(
         rejected_document = { status_error(400, r#"{"detail":"bad document"}"#), None },
         missing_source = {
             status_error(400, r#"{"detail":"Source not found"}"#),
             Some(ExitCode::GenericFailure)
         },
-        rejected_token = { status_error(401, ""), Some(ExitCode::AuthenticationFailure) },
+        rejected_token = { status_error(401, ""), Some(ExitCode::UsageFailure) },
         used_up_quota = {
             status_error(403, r#"{"detail":"Quota limit reached."}"#),
             Some(ExitCode::GenericFailure)
@@ -645,7 +712,8 @@ mod tests {
         let outcome = match events.into_iter().next() {
             Some(ScanEvent::Skipped(_)) => None,
             Some(ScanEvent::Error { error, .. }) => {
-                Some(ExitCodePolicy::default().apply_to(&Err(error)))
+                let failures = Cause::ScanFailures(vec![error]);
+                Some(ExitCodePolicy::default().apply_to(&Err(failures.into())))
             }
             _ => panic!("expected one skipped document or one error"),
         };
