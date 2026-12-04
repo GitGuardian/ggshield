@@ -42,6 +42,10 @@ class Placeholders:
             }
         )
 
+    def with_value(self, name: str, value: str) -> Placeholders:
+        """A copy that also turns `value` into `{{name}}`."""
+        return Placeholders({**self._values, name: value})
+
     def expand(self, text: str) -> str:
         for name, value in self._values.items():
             text = text.replace("{{" + name + "}}", value)

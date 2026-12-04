@@ -1,0 +1,8 @@
+command:
+  - secret
+  - scan
+  - docset
+  - docset.jsonl
+  - --with-incident-details
+  - --json
+record_api: false
