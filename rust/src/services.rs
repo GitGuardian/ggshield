@@ -2,7 +2,9 @@ use std::borrow::Cow;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use gg_credential_store::{Cause as StoreCause, Credential, CredentialStore, ReadRequest};
+use gg_credential_store::{
+    Cause as StoreCause, Credential, CredentialStore, ReadRequest, SkipReason,
+};
 use gg_fs::locations::{Dir, Locations};
 use gg_url::{ApiUrl, DashboardUrl};
 use gitguardian_api::ApiConfig;
@@ -112,13 +114,15 @@ impl Services {
     }
 
     /// Returns the token that `request` asks for, for the instance of `config`.
-    /// Without a token, the error tells how to get one.
+    /// Without a token, or with an expired one, the error tells how to get one.
     fn read_token(&self, config: &Config, request: &ReadRequest) -> Result<Credential, Error> {
         let instance = config.instance.value();
         self.credential_store
             .read(instance, request)
             .map_err(|error| match error.cause() {
-                StoreCause::NoToken => missing_api_key(instance),
+                StoreCause::NoToken => missing_api_key(instance, None),
+                StoreCause::MachineTokenSkipped(reason) => missing_api_key(instance, Some(reason)),
+                StoreCause::Expired(_) => authentication_expired(instance),
                 _ => Error::from(error),
             })
     }
@@ -160,22 +164,40 @@ impl Services {
     }
 }
 
-/// The error for an instance without a token, with how to get one.
-fn missing_api_key(instance: &DashboardUrl) -> Error {
-    let login = if *instance == DashboardUrl::default() {
+/// The command that logs in to `instance`.
+fn login_command(instance: &DashboardUrl) -> String {
+    if *instance == DashboardUrl::default() {
         "ggshield auth login".to_owned()
     } else {
         format!("ggshield auth login --instance {instance}")
-    };
-    Error::from(Cause::MissingApiKey)
+    }
+}
+
+/// The error for an instance without a token, with how to get one. When a machine
+/// token was skipped, the error first says why.
+fn missing_api_key(instance: &DashboardUrl, skipped: Option<&SkipReason>) -> Error {
+    let mut error = Error::from(Cause::MissingApiKey);
+    if let Some(reason) = skipped {
+        error = error.context(format!("The machine token was not used: {reason}."));
+    }
+    error
         .context(format!(
-            "To get one, authenticate to your dashboard by running: {login}"
+            "To get one, authenticate to your dashboard by running: {}",
+            login_command(instance)
         ))
         .context("Alternatively, set the GITGUARDIAN_API_KEY environment variable.")
         .context(
             "Read the following documentation for more information: \
              https://docs.gitguardian.com/ggshield-docs/reference/auth/login",
         )
+}
+
+/// The error for an instance whose token has expired, with how to get a new one.
+fn authentication_expired(instance: &DashboardUrl) -> Error {
+    Error::from(Cause::AuthenticationExpired(instance.clone())).context(format!(
+        "To get a new token, run: {}",
+        login_command(instance)
+    ))
 }
 
 impl From<ClientError> for Cause {
@@ -207,6 +229,52 @@ mod tests {
     use crate::utils::test_utils::status_error;
 
     const DETAIL: &str = r#"{"detail": "message"}"#;
+
+    /// GIVEN the SaaS instance and a self-hosted one
+    /// WHEN the error for an expired token is built
+    /// THEN it names the instance, and tells how to log in to it again.
+    #[test]
+    fn an_expired_token_tells_how_to_log_in_again() {
+        let self_hosted: DashboardUrl = "https://gg.example.com".parse().expect("URL");
+
+        let saas = authentication_expired(&DashboardUrl::default());
+        let other = authentication_expired(&self_hosted);
+
+        assert_eq!(
+            saas.to_string(),
+            "instance 'https://dashboard.gitguardian.com' authentication expired, please \
+             authenticate again\n  To get a new token, run: ggshield auth login"
+        );
+        assert_eq!(
+            other.to_string(),
+            "instance 'https://gg.example.com' authentication expired, please authenticate \
+             again\n  To get a new token, run: ggshield auth login --instance \
+             https://gg.example.com"
+        );
+    }
+
+    /// GIVEN a self-hosted instance, and a machine token that belongs to the SaaS
+    /// WHEN the error for a missing token is built
+    /// THEN it says why the machine token was not used, then how to log in.
+    #[test]
+    fn a_skipped_machine_token_tells_why_and_how_to_log_in() {
+        let instance: DashboardUrl = "https://gg.example.com".parse().expect("URL");
+        let reason = SkipReason::OtherInstance("https://dashboard.gitguardian.com".into());
+
+        let error = missing_api_key(&instance, Some(&reason));
+
+        assert_eq!(
+            error.context_lines()[..2],
+            [
+                "The machine token was not used: the machine token belongs to \
+                 https://dashboard.gitguardian.com."
+                    .to_owned(),
+                "To get one, authenticate to your dashboard by running: ggshield auth login \
+                 --instance https://gg.example.com"
+                    .to_owned(),
+            ]
+        );
+    }
 
     /// GIVEN errors of the API client
     /// WHEN they are converted to causes
