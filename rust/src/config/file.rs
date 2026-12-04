@@ -9,7 +9,9 @@ use gg_fs::read_to_string;
 use serde::de::DeserializeOwned;
 use serde_yaml_ng::{Mapping, Value, from_str, from_value};
 
-use crate::config::ConfigError;
+use gg_url::{ApiUrl, DashboardUrl, HttpUrl};
+
+use crate::config::{ConfigError, V1_PATH_WARNING, has_v1_path};
 use crate::error::Error;
 
 const FILE_NAMES: [&str; 3] = [".gitguardian", ".gitguardian.yml", ".gitguardian.yaml"];
@@ -111,52 +113,72 @@ impl ConfigFile {
         &self.warnings
     }
 
-    /// Returns the file if it is a version 2 config, with a root
-    /// `ignore_known_secrets` read under `secret` and `allow_self_signed` read as
-    /// `insecure`. Keys with dashes, which `get` reads under their names with
-    /// underscores, and `allow_self_signed` get deprecation warnings, kept in the
-    /// file's warnings. Fails for any other version.
+    /// Returns the file as a version 2 config. In a version 2 file, a root
+    /// `ignore_known_secrets` is read under `secret`, and `allow_self_signed` as
+    /// `insecure`. A file without `version` is a version 1 file, converted to version
+    /// 2. Keys with dashes are read under their names with underscores. The
+    /// deprecation warnings are kept in the file's warnings. Fails for any other
+    /// version.
     pub(super) fn check_version(self) -> Result<Self, Error> {
         if self.content.is_null() {
             return Ok(self);
         }
         let mut warnings = Vec::new();
         let version = match self.get("version") {
-            None => Ok(1),
-            Some(version) => from_value::<i64>(version.clone()),
+            None => Ok(None),
+            Some(version) => from_value::<i64>(version.clone()).map(Some),
         };
-        match version {
-            Ok(2) => {
-                let mut content = self.content;
+        let location = self.location("version");
+        let path = self.path.display();
+        let mut content = self.content;
+        if matches!(version, Ok(None)) {
+            warnings.push(format!(
+                "{path} does not declare a `version` value. Add `version: 2` to your config \
+                 to prevent ggshield from falling back to the legacy config format."
+            ));
+        }
+        let content = match version {
+            Ok(None | Some(1)) => {
+                let mut deprecations = vec![format!(
+                    "{path} uses a deprecated configuration file format. Run `ggshield \
+                     --config-path {path} config migrate` to migrate it to the latest version."
+                )];
+                let content = convert_v1(content, &mut warnings, &mut deprecations);
+                warnings.extend(deprecations);
+                content
+            }
+            Ok(Some(2)) => {
                 for key in dash_keys(&content) {
                     warnings.push(format!(
-                        "{}: Config key {key} is deprecated, use {} instead.",
-                        self.path.display(),
+                        "{path}: Config key {key} is deprecated, use {} instead.",
                         key.replace('-', "_")
                     ));
                 }
                 fix_ignore_known_secrets(&mut content);
                 if fix_allow_self_signed(&mut content) {
                     warnings.push(format!(
-                        "{}: The 'allow_self_signed' option is deprecated. Use 'insecure: true' \
-                         instead.",
-                        self.path.display()
+                        "{path}: The 'allow_self_signed' option is deprecated. Use 'insecure: \
+                         true' instead."
                     ));
                 }
-                Ok(Self {
-                    content,
-                    path: self.path,
-                    warnings,
-                })
+                content
             }
-            Ok(other) => Err(Error::from(ConfigError::UnsupportedVersion(other))
-                .context(self.location("version"))),
-            Err(source) => Err(Error::from(ConfigError::Parse {
-                path: self.path.clone(),
-                source,
-            })
-            .context(self.location("version"))),
-        }
+            Ok(Some(other)) => {
+                return Err(Error::from(ConfigError::UnsupportedVersion(other)).context(location));
+            }
+            Err(source) => {
+                return Err(Error::from(ConfigError::Parse {
+                    path: self.path.clone(),
+                    source,
+                })
+                .context(location));
+            }
+        };
+        Ok(Self {
+            content,
+            path: self.path,
+            warnings,
+        })
     }
 }
 
@@ -200,6 +222,92 @@ fn dash_keys(value: &Value) -> BTreeSet<String> {
             .collect(),
         Value::Sequence(items) => items.iter().flat_map(dash_keys).collect(),
         _ => BTreeSet::new(),
+    }
+}
+
+/// Converts a version 1 file to version 2: the keys it knows move to their
+/// version 2 place, and the others are dropped. A warning about a `/v1` path goes
+/// to `warnings`, and the messages about ignored options to `deprecations`.
+fn convert_v1(content: Value, warnings: &mut Vec<String>, deprecations: &mut Vec<String>) -> Value {
+    let Value::Mapping(mut v1) = content else {
+        return content;
+    };
+    if let Some(api_url) = remove(&mut v1, "api_url")
+        && !contains(&v1, "instance")
+    {
+        v1.insert("instance".into(), instance_from_api_url(api_url, warnings));
+    }
+    if contains(&v1, "all_policies") {
+        deprecations
+            .push("The `all_policies` option has been deprecated and is now ignored.".to_owned());
+    }
+    if contains(&v1, "ignore_default_excludes") {
+        deprecations.push(
+            "The `ignore_default_exclude` option has been deprecated and is now ignored."
+                .to_owned(),
+        );
+    }
+    let mut secret = Mapping::new();
+    if let Some(Value::Sequence(entries)) = remove(&mut v1, "matches_ignore")
+        && !entries.is_empty()
+    {
+        let entries = entries
+            .into_iter()
+            .map(convert_matches_ignore_entry)
+            .collect();
+        secret.insert("ignored_matches".into(), Value::Sequence(entries));
+    }
+    let mut v2 = Mapping::new();
+    for (to, from) in [
+        ("show_secrets", "show_secrets"),
+        ("ignored_detectors", "banlisted_detectors"),
+        ("ignored_paths", "paths_ignore"),
+    ] {
+        if let Some(value) = remove(&mut v1, from) {
+            secret.insert(to.into(), value);
+        }
+    }
+    v2.insert("secret".into(), Value::Mapping(secret));
+    for (to, from) in [
+        ("instance", "instance"),
+        ("exit_zero", "exit_zero"),
+        ("verbose", "verbose"),
+        ("insecure", "allow_self_signed"),
+        ("max_commits_for_hook", "max_commits_for_hook"),
+    ] {
+        if let Some(value) = remove(&mut v1, from) {
+            v2.insert(to.into(), value);
+        }
+    }
+    Value::Mapping(v2)
+}
+
+/// The dashboard URL of a version 1 `api_url`, with a warning about a `/v1` path.
+/// A value that is not an API URL is kept, to fail where `instance` is read.
+fn instance_from_api_url(api_url: Value, warnings: &mut Vec<String>) -> Value {
+    let Some(text) = api_url.as_str() else {
+        return api_url;
+    };
+    if text.parse::<HttpUrl>().is_ok_and(|url| has_v1_path(&url)) {
+        warnings.push(V1_PATH_WARNING.to_owned());
+    }
+    match text.parse::<ApiUrl>() {
+        Ok(url) => Value::String(DashboardUrl::from(url).to_string()),
+        Err(_) => api_url,
+    }
+}
+
+/// A version 1 `matches_ignore` entry may be the hash alone. Version 2 needs a
+/// mapping, with an empty name.
+fn convert_matches_ignore_entry(entry: Value) -> Value {
+    match entry {
+        Value::String(hash) => {
+            let mut mapping = Mapping::new();
+            mapping.insert("name".into(), "".into());
+            mapping.insert("match".into(), Value::String(hash));
+            Value::Mapping(mapping)
+        }
+        other => other,
     }
 }
 
@@ -365,20 +473,114 @@ mod tests {
         assert_eq!(file.warnings(), expected);
     }
 
-    /// GIVEN config files with `version: 1` and without a `version` key
-    /// WHEN they are read
-    /// THEN both are refused as version 1.
+    fn read_with_warnings(yaml: &str) -> (ConfigFile, Vec<String>, PathBuf) {
+        let directory = tempdir().expect("tempdir");
+        let path = directory.path().join(".gitguardian.yaml");
+        write(&path, yaml).expect("write");
+        let file = ConfigFile::read(path.clone())
+            .and_then(ConfigFile::check_version)
+            .expect("config");
+        let warnings = file.warnings().to_vec();
+        (file, warnings, path)
+    }
+
+    /// GIVEN a config file without `version`, with every version 1 key
+    /// WHEN it is read
+    /// THEN each key is read at its version 2 place, a hash alone in `matches_ignore`
+    /// gets an empty name, and the warnings ask to declare the version and migrate,
+    /// then name the ignored options.
     #[test]
-    fn a_file_without_version_2_is_refused() {
-        for yaml in [
-            "version: 1\npaths-ignore: [vendor/**]\n",
-            "secret:\n  show_secrets: true\n",
-        ] {
-            let error = read(yaml).expect_err("version 1");
-            assert!(matches!(
-                error.cause(),
-                Cause::Config(ConfigError::UnsupportedVersion(1))
-            ));
-        }
+    fn a_file_without_version_is_converted_from_version_1() {
+        let (file, warnings, path) = read_with_warnings(
+            "instance: https://gg.example.com\n\
+             all_policies: true\n\
+             ignore-default-excludes: true\n\
+             matches_ignore:\n- abc\n- name: n\n  match: def\n\
+             show_secrets: true\n\
+             banlisted_detectors: [d]\n\
+             paths-ignore: [p]\n\
+             exit_zero: true\n\
+             verbose: true\n\
+             allow_self_signed: true\n\
+             max_commits_for_hook: 5\n\
+             secret:\n  ignored_paths: [dropped]\n",
+        );
+
+        assert_eq!(
+            file.text("instance").as_deref(),
+            Some("https://gg.example.com")
+        );
+        let matches: Vec<Mapping> = file.list("secret.ignored_matches").expect("list");
+        let names: Vec<(&str, &str)> = matches
+            .iter()
+            .map(|entry| {
+                let text = |key: &str| entry.get(key).and_then(Value::as_str).unwrap_or("?");
+                (text("name"), text("match"))
+            })
+            .collect();
+        assert_eq!(names, [("", "abc"), ("n", "def")]);
+        assert_eq!(file.flag("secret.show_secrets"), Some(true));
+        let detectors: Vec<String> = file.list("secret.ignored_detectors").expect("list");
+        assert_eq!(detectors, ["d"]);
+        let paths: Vec<String> = file.list("secret.ignored_paths").expect("list");
+        assert_eq!(paths, ["p"]);
+        assert_eq!(file.flag("exit_zero"), Some(true));
+        assert_eq!(file.flag("verbose"), Some(true));
+        assert_eq!(file.flag("insecure"), Some(true));
+        assert_eq!(file.text("max_commits_for_hook").as_deref(), Some("5"));
+        let path = path.display();
+        assert_eq!(
+            warnings,
+            [
+                format!(
+                    "{path} does not declare a `version` value. Add `version: 2` to your \
+                     config to prevent ggshield from falling back to the legacy config format."
+                ),
+                format!(
+                    "{path} uses a deprecated configuration file format. Run `ggshield \
+                     --config-path {path} config migrate` to migrate it to the latest version."
+                ),
+                "The `all_policies` option has been deprecated and is now ignored.".to_owned(),
+                "The `ignore_default_exclude` option has been deprecated and is now ignored."
+                    .to_owned(),
+            ]
+        );
+    }
+
+    /// GIVEN a version 1 file with `api_url`, alone or next to `instance`
+    /// WHEN it is read
+    /// THEN `api_url` gives the dashboard URL as instance, with a warning about a `/v1`
+    /// path, unless `instance` is there.
+    #[parameterized(
+        saas = { "api_url: https://api.gitguardian.com\n", "https://dashboard.gitguardian.com", false },
+        self_hosted_v1 = {
+            "api_url: https://gg.example.com/exposed/v1\n",
+            "https://gg.example.com",
+            true
+        },
+        instance_wins = {
+            "api_url: https://api.gitguardian.com\ninstance: https://gg.example.com\n",
+            "https://gg.example.com",
+            false
+        },
+    )]
+    fn a_version_1_api_url_gives_the_instance(yaml: &str, expected: &str, v1_warning: bool) {
+        let (file, warnings, _) = read_with_warnings(&format!("version: 1\n{yaml}"));
+
+        assert_eq!(file.text("instance").as_deref(), Some(expected));
+        assert_eq!(warnings.contains(&V1_PATH_WARNING.to_owned()), v1_warning);
+    }
+
+    /// GIVEN a config file with `version: 3`
+    /// WHEN it is read
+    /// THEN it is refused.
+    #[test]
+    fn an_unknown_version_is_refused() {
+        let error = read("version: 3\n").expect_err("version 3");
+
+        assert!(matches!(
+            error.cause(),
+            Cause::Config(ConfigError::UnsupportedVersion(3))
+        ));
     }
 }

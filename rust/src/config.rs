@@ -140,6 +140,15 @@ impl FromStr for ApiTimeout {
     }
 }
 
+/// The warning about an API URL that ends with `/v1`, which parsing drops.
+const V1_PATH_WARNING: &str = "Unexpected /v1 path in your URL configuration";
+
+/// Whether `url` ends with `/v1`, after one trailing `/`.
+fn has_v1_path(url: &HttpUrl) -> bool {
+    let path = url.path();
+    path.strip_suffix('/').unwrap_or(path).ends_with("/v1")
+}
+
 /// The instance that `--instance` names: only its scheme, host and port are kept,
 /// and a SaaS API URL becomes its dashboard URL.
 fn instance_from_option(DashboardUrl(url): DashboardUrl) -> DashboardUrl {
@@ -188,13 +197,8 @@ impl Config {
             // when the API URL gives the instance.
             let raw_api_url =
                 sources.setting::<HttpUrl, _>(Setting::new().variable("GITGUARDIAN_API_URL"))?;
-            if instance_option.value().is_none()
-                && raw_api_url.value().is_some_and(|url| {
-                    let path = url.path();
-                    path.strip_suffix('/').unwrap_or(path).ends_with("/v1")
-                })
-            {
-                warnings.push("Unexpected /v1 path in your URL configuration".to_owned());
+            if instance_option.value().is_none() && raw_api_url.value().is_some_and(has_v1_path) {
+                warnings.push(V1_PATH_WARNING.to_owned());
             }
         }
 
