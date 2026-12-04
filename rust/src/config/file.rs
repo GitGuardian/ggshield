@@ -1,5 +1,6 @@
 //! Parse configuration options in gitguardian YAML config files.
 //! This reads both project as well as user-scoped configuration files.
+use std::collections::BTreeSet;
 use std::env::current_dir;
 use std::path::PathBuf;
 
@@ -110,9 +111,10 @@ impl ConfigFile {
         &self.warnings
     }
 
-    /// Returns the file if it is a version 2 config, with `allow_self_signed` read
-    /// as `insecure`. Its deprecation warning is kept in the file's warnings. Fails
-    /// for any other version.
+    /// Returns the file if it is a version 2 config, with `allow_self_signed` read as
+    /// `insecure`. Keys with dashes, which `get` reads under their names with
+    /// underscores, and `allow_self_signed` get deprecation warnings, kept in the
+    /// file's warnings. Fails for any other version.
     pub(super) fn check_version(self) -> Result<Self, Error> {
         if self.content.is_null() {
             return Ok(self);
@@ -125,6 +127,13 @@ impl ConfigFile {
         match version {
             Ok(2) => {
                 let mut content = self.content;
+                for key in dash_keys(&content) {
+                    warnings.push(format!(
+                        "{}: Config key {key} is deprecated, use {} instead.",
+                        self.path.display(),
+                        key.replace('-', "_")
+                    ));
+                }
                 if fix_allow_self_signed(&mut content) {
                     warnings.push(format!(
                         "{}: The 'allow_self_signed' option is deprecated. Use 'insecure: true' \
@@ -164,6 +173,24 @@ fn remove(mapping: &mut Mapping, name: &str) -> Option<Value> {
     mapping.remove(&key)
 }
 
+/// Returns the keys with dashes, at any depth, sorted.
+fn dash_keys(value: &Value) -> BTreeSet<String> {
+    match value {
+        Value::Mapping(mapping) => mapping
+            .iter()
+            .flat_map(|(key, child)| {
+                let own = key
+                    .as_str()
+                    .filter(|key| key.contains('-'))
+                    .map(str::to_owned);
+                own.into_iter().chain(dash_keys(child))
+            })
+            .collect(),
+        Value::Sequence(items) => items.iter().flat_map(dash_keys).collect(),
+        _ => BTreeSet::new(),
+    }
+}
+
 /// Reads `allow_self_signed: true` as `insecure: true`, and returns whether it did.
 fn fix_allow_self_signed(content: &mut Value) -> bool {
     if let Some(root) = content.as_mapping_mut()
@@ -186,6 +213,9 @@ mod tests {
     use super::*;
     use crate::error::Cause;
 
+    const ALLOW_SELF_SIGNED: &str =
+        "The 'allow_self_signed' option is deprecated. Use 'insecure: true' instead.";
+
     fn read(yaml: &str) -> Result<ConfigFile, Error> {
         let directory = tempdir().expect("tempdir");
         let path = directory.path().join(".gitguardian.yaml");
@@ -193,16 +223,72 @@ mod tests {
         ConfigFile::read(path).and_then(ConfigFile::check_version)
     }
 
+    /// GIVEN a version 2 config file with keys written with dashes, at the root, nested,
+    /// in a list, and next to the same key written with underscores
+    /// WHEN it is read
+    /// THEN each key is read under its name with underscores, the key written with
+    /// underscores wins, and each key with dashes gets one warning, in alphabetical
+    /// order.
+    #[test]
+    fn keys_with_dashes_are_read_with_underscores() {
+        let directory = tempdir().expect("tempdir");
+        let path = directory.path().join(".gitguardian.yaml");
+        let yaml = "version: 2\n\
+                    exit-zero: true\n\
+                    max-commits-for-hook: 10\n\
+                    max_commits_for_hook: 20\n\
+                    secret:\n  show-secrets: true\n  ignored-matches:\n  - match-name: x\n";
+        write(&path, yaml).expect("write");
+
+        let file = ConfigFile::read(path.clone())
+            .and_then(ConfigFile::check_version)
+            .expect("version 2");
+
+        assert_eq!(file.flag("exit_zero"), Some(true));
+        assert_eq!(file.text("max_commits_for_hook").as_deref(), Some("20"));
+        assert_eq!(file.flag("secret.show_secrets"), Some(true));
+        let matches: Vec<Mapping> = file.list("secret.ignored_matches").expect("list");
+        assert_eq!(matches.len(), 1);
+        let expected: Vec<String> = [
+            ("exit-zero", "exit_zero"),
+            ("ignored-matches", "ignored_matches"),
+            ("match-name", "match_name"),
+            ("max-commits-for-hook", "max_commits_for_hook"),
+            ("show-secrets", "show_secrets"),
+        ]
+        .iter()
+        .map(|(old, new)| {
+            format!(
+                "{}: Config key {old} is deprecated, use {new} instead.",
+                path.display()
+            )
+        })
+        .collect();
+        assert_eq!(file.warnings(), expected);
+    }
+
     /// GIVEN a version 2 config file with `allow_self_signed` set to true or false
     /// WHEN it is read
     /// THEN a true value is read as `insecure`, with a deprecation warning that names
-    /// the file, and a false value is dropped without a warning.
+    /// the file, and a false value is dropped without a warning. Written with dashes,
+    /// the key also gets the warning of keys with dashes.
     #[parameterized(
-        enabled = { "allow_self_signed: true", Some(true), true },
-        enabled_with_dashes = { "allow-self-signed: true", Some(true), true },
-        disabled = { "allow_self_signed: false", None, false },
+        enabled = { "allow_self_signed: true", Some(true), &[ALLOW_SELF_SIGNED] },
+        enabled_with_dashes = {
+            "allow-self-signed: true",
+            Some(true),
+            &[
+                "Config key allow-self-signed is deprecated, use allow_self_signed instead.",
+                ALLOW_SELF_SIGNED,
+            ]
+        },
+        disabled = { "allow_self_signed: false", None, &[] },
     )]
-    fn allow_self_signed_is_read_as_insecure(line: &str, insecure: Option<bool>, warned: bool) {
+    fn allow_self_signed_is_read_as_insecure(
+        line: &str,
+        insecure: Option<bool>,
+        expected: &[&str],
+    ) {
         let directory = tempdir().expect("tempdir");
         let path = directory.path().join(".gitguardian.yaml");
         write(&path, format!("version: 2\n{line}\n")).expect("write");
@@ -212,11 +298,10 @@ mod tests {
             .expect("version 2");
 
         assert_eq!(file.flag("insecure"), insecure);
-        let warning = format!(
-            "{}: The 'allow_self_signed' option is deprecated. Use 'insecure: true' instead.",
-            path.display()
-        );
-        let expected = if warned { vec![warning] } else { Vec::new() };
+        let expected: Vec<String> = expected
+            .iter()
+            .map(|warning| format!("{}: {warning}", path.display()))
+            .collect();
         assert_eq!(file.warnings(), expected);
     }
 
