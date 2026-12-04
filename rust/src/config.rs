@@ -146,10 +146,12 @@ impl fmt::Debug for ApiKey {
     }
 }
 
-impl TryFrom<&Sources> for Config {
-    type Error = Error;
-
-    fn try_from(sources: &Sources) -> Result<Self, Self::Error> {
+impl Config {
+    /// Returns the config that `sources` give, and what the person should know
+    /// about the settings: a key of a config file that is deprecated, written with
+    /// dashes or unknown, a `/v1` path in the API URL, and a deprecated option.
+    pub fn load(sources: &Sources) -> Result<(Self, Vec<String>), Error> {
+        let mut warnings = sources.config_file_warnings();
         let config_path = sources.setting(Setting::new().option("config_path"))?;
 
         let mut instance = sources.setting(
@@ -168,6 +170,13 @@ impl TryFrom<&Sources> for Config {
         if !instance_in_environment {
             for value in api_url.values() {
                 instance.push(value.clone().map(DashboardUrl::from));
+            }
+            let api_url_text =
+                sources.setting::<String, _>(Setting::new().variable("GITGUARDIAN_API_URL"))?;
+            if let Some(text) = api_url_text.value()
+                && text.trim_end_matches('/').ends_with("/v1")
+            {
+                warnings.push("Unexpected /v1 path in GITGUARDIAN_API_URL".to_string());
             }
         }
 
@@ -211,6 +220,9 @@ impl TryFrom<&Sources> for Config {
         let allow_self_signed = sources.flag(Setting::new().option("allow_self_signed"));
         if allow_self_signed.value() == Some(&true) {
             insecure.push(CommandArg(true));
+            warnings.push(
+                "The --allow-self-signed option is deprecated. Use --insecure instead.".to_string(),
+            );
         }
 
         let mut ca_bundle =
@@ -244,7 +256,7 @@ impl TryFrom<&Sources> for Config {
         )?;
         let user_agent = sources.setting(Setting::new().variable("GG_USER_AGENT"))?;
 
-        Ok(Config {
+        let config = Self {
             config_path,
             instance,
             verbosity,
@@ -255,7 +267,8 @@ impl TryFrom<&Sources> for Config {
             api_key,
             api_timeout,
             user_agent,
-        })
+        };
+        Ok((config, warnings))
     }
 }
 
@@ -294,7 +307,7 @@ mod tests {
         "GITGUARDIAN_DONT_LOAD_ENV",
     ];
 
-    fn config(variables: &[(&str, &str)], arguments: &[&str]) -> Config {
+    fn config(variables: &[(&str, &str)], arguments: &[&str]) -> (Config, Vec<String>) {
         let _guard = exclusive();
         let directory = tempdir().expect("tempdir");
         let path = directory.path().join(".gitguardian.yaml");
@@ -319,7 +332,7 @@ mod tests {
             .expect("arguments");
         let config = Sources::load(matches)
             .and_then(Sources::check_versions)
-            .and_then(|sources| Config::try_from(&sources));
+            .and_then(|sources| Config::load(&sources));
         unsafe {
             for (name, value) in saved {
                 match value {
@@ -351,7 +364,7 @@ mod tests {
         variables: &[(&str, &str)],
         expected: Option<&str>,
     ) {
-        let config = config(variables, &[]);
+        let (config, _) = config(variables, &[]);
 
         assert_eq!(
             config.ca_bundle.value().map(PathBuf::as_path),
@@ -371,7 +384,7 @@ mod tests {
         log_file = { &["-v", "--log-file", "run.log"], LevelFilter::TRACE },
     )]
     fn the_options_set_the_verbosity(arguments: &[&str], expected: LevelFilter) {
-        let config = config(&[], arguments);
+        let (config, _) = config(&[], arguments);
 
         assert_eq!(*config.verbosity.value(), expected);
     }
@@ -412,7 +425,7 @@ mod tests {
         arguments: &[&str],
         expected: Option<LogOutput>,
     ) {
-        let config = config(variables, arguments);
+        let (config, _) = config(variables, arguments);
 
         assert_eq!(config.log_output.value(), expected.as_ref());
     }
@@ -424,10 +437,46 @@ mod tests {
     fn the_api_url_gives_the_instance() {
         let api_url = "https://api.eu1.gitguardian.com";
 
-        let config = config(&[("GITGUARDIAN_API_URL", api_url)], &[]);
+        let (config, _) = config(&[("GITGUARDIAN_API_URL", api_url)], &[]);
 
         let expected = DashboardUrl::from(ApiUrl::from_str(api_url).expect("API URL"));
         assert_eq!(config.instance.value(), &expected);
+    }
+
+    /// GIVEN an API URL with or without a `/v1` path, an instance in the environment,
+    /// or the `--allow-self-signed` option
+    /// WHEN the config is loaded
+    /// THEN the path gives a warning only if the API URL is used, and the option
+    /// gives one.
+    #[parameterized(
+        without_v1 = { &[("GITGUARDIAN_API_URL", "https://api.eu1.gitguardian.com")], &[], &[] },
+        with_v1 = {
+            &[("GITGUARDIAN_API_URL", "https://api.eu1.gitguardian.com/v1/")],
+            &[],
+            &["Unexpected /v1 path in GITGUARDIAN_API_URL"],
+        },
+        with_v1_and_instance = {
+            &[
+                ("GITGUARDIAN_API_URL", "https://api.eu1.gitguardian.com/v1/"),
+                ("GITGUARDIAN_INSTANCE", "https://dashboard.example.com"),
+            ],
+            &[],
+            &[],
+        },
+        allow_self_signed = {
+            &[],
+            &["--allow-self-signed"],
+            &["The --allow-self-signed option is deprecated. Use --insecure instead."],
+        },
+    )]
+    fn warnings_name_the_v1_path_and_the_deprecated_option(
+        variables: &[(&str, &str)],
+        arguments: &[&str],
+        expected: &[&str],
+    ) {
+        let (_, warnings) = config(variables, arguments);
+
+        assert_eq!(warnings, expected);
     }
 
     /// GIVEN `GITGUARDIAN_INSTANCE` and `GITGUARDIAN_API_URL`
@@ -437,7 +486,7 @@ mod tests {
     fn the_instance_of_the_environment_wins_over_the_api_url() {
         let instance = "https://dashboard.example.com";
 
-        let config = config(
+        let (config, _) = config(
             &[
                 ("GITGUARDIAN_INSTANCE", instance),
                 ("GITGUARDIAN_API_URL", "https://api.eu1.gitguardian.com"),

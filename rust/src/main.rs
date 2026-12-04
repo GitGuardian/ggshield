@@ -69,8 +69,11 @@ fn run(matches: ArgMatches) -> Result<ExitCode, Error> {
     let cli = GGShield::from_arg_matches(&matches)?;
     let sources = Sources::load(matches)?.check_versions()?;
     let exit_code_policy = cli.command.exit_code_policy(&sources);
-    let config = Config::try_from(&sources)?;
+    let (config, warnings) = Config::load(&sources)?;
     let ui = Ui::new(*config.verbosity.value());
+    for warning in warnings {
+        ui.warning(warning);
+    }
     if let Some(output) = config.log_output.value() {
         write_log_lines(output, &ui)?;
     }

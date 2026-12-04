@@ -119,6 +119,15 @@ impl Sources {
         })
     }
 
+    /// Returns the warnings about the config files, those of the global file first.
+    pub fn config_file_warnings(&self) -> Vec<String> {
+        [&self.global, &self.local]
+            .into_iter()
+            .flatten()
+            .flat_map(ConfigFile::warnings)
+            .collect()
+    }
+
     /// Returns the command that the command line selects, without its options and
     /// arguments, for example `ggshield secret scan docset`.
     pub fn command_path(&self) -> String {
@@ -143,7 +152,10 @@ impl Sources {
         if let Some(name) = setting.option
             && let Some(text) = argument(&self.args, name)
         {
-            parameter.push(CommandArg(parse(&text, format!("option {name}"))?));
+            parameter.push(CommandArg(parse(
+                &text,
+                format!("option --{}", name.replace('_', "-")),
+            )?));
         }
         if let Some(name) = setting.variable {
             if let Some(text) = self.process.get(name) {
