@@ -112,10 +112,16 @@ impl Sources {
         })
     }
 
-    /// What the user should know about how the sources were read, such as a
-    /// `GITGUARDIAN_DOTENV_PATH` that names no file.
-    pub fn warnings(&self) -> &[String] {
-        &self.warnings
+    /// What the user should know about how the sources were read: a
+    /// `GITGUARDIAN_DOTENV_PATH` that names no file, then the warnings of the global
+    /// config file and of the local one.
+    pub fn warnings(&self) -> Vec<String> {
+        let files = [&self.global, &self.local].into_iter().flatten();
+        self.warnings
+            .iter()
+            .chain(files.flat_map(ConfigFile::warnings))
+            .cloned()
+            .collect()
     }
 
     /// Returns the sources if their config files are version 2 configs. The native
@@ -352,6 +358,42 @@ mod tests {
         assert_eq!(
             parameter.ok().map(|parameter| parameter.values().to_vec()),
             expected
+        );
+    }
+
+    /// GIVEN a local and a global config file, each with the deprecated
+    /// `allow_self_signed`
+    /// WHEN their versions are checked
+    /// THEN the global file's warning comes first.
+    #[test]
+    fn the_global_file_warns_first() {
+        let directory = tempdir().expect("tempdir");
+        let file = |name: &str| {
+            let path = directory.path().join(name);
+            write(&path, "version: 2\nallow_self_signed: true\n").expect("write");
+            ConfigFile::read(path).expect("config")
+        };
+        let sources = Sources {
+            args: Command::new("ggshield").get_matches_from(["ggshield"]),
+            process: Env::process(),
+            dot_env: None,
+            local: Some(file("local.yaml")),
+            global: Some(file("global.yaml")),
+            warnings: Vec::new(),
+        };
+
+        let sources = sources.check_versions().expect("version 2 files");
+
+        let warning = |name: &str| {
+            format!(
+                "{}: The 'allow_self_signed' option is deprecated. Use 'insecure: true' \
+                 instead.",
+                directory.path().join(name).display()
+            )
+        };
+        assert_eq!(
+            sources.warnings(),
+            [warning("global.yaml"), warning("local.yaml")]
         );
     }
 

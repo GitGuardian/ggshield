@@ -17,6 +17,9 @@ const FILE_NAMES: [&str; 3] = [".gitguardian", ".gitguardian.yml", ".gitguardian
 pub struct ConfigFile {
     path: PathBuf,
     content: Value,
+    /// What the user should know about how the file was read, such as a deprecated
+    /// key. `check_version` fills it.
+    warnings: Vec<String>,
 }
 
 impl ConfigFile {
@@ -52,7 +55,11 @@ impl ConfigFile {
     pub fn read(path: PathBuf) -> Result<Self, Error> {
         let text = read_to_string(&path)?;
         match from_str(&text) {
-            Ok(content) => Ok(Self { path, content }),
+            Ok(content) => Ok(Self {
+                path,
+                content,
+                warnings: Vec::new(),
+            }),
             Err(source) => Err(ConfigError::Parse { path, source }.into()),
         }
     }
@@ -98,21 +105,39 @@ impl ConfigFile {
         })
     }
 
+    /// What the user should know about how the file was read.
+    pub fn warnings(&self) -> &[String] {
+        &self.warnings
+    }
+
     /// Returns the file if it is a version 2 config, with `allow_self_signed` read
-    /// as `insecure`. Fails for any other version.
+    /// as `insecure`. Its deprecation warning is kept in the file's warnings. Fails
+    /// for any other version.
     pub(super) fn check_version(self) -> Result<Self, Error> {
         if self.content.is_null() {
             return Ok(self);
         }
+        let mut warnings = Vec::new();
         let version = match self.get("version") {
             None => Ok(1),
             Some(version) => from_value::<i64>(version.clone()),
         };
         match version {
-            Ok(2) => Ok(Self {
-                content: fix_allow_self_signed(self.content),
-                path: self.path,
-            }),
+            Ok(2) => {
+                let mut content = self.content;
+                if fix_allow_self_signed(&mut content) {
+                    warnings.push(format!(
+                        "{}: The 'allow_self_signed' option is deprecated. Use 'insecure: true' \
+                         instead.",
+                        self.path.display()
+                    ));
+                }
+                Ok(Self {
+                    content,
+                    path: self.path,
+                    warnings,
+                })
+            }
             Ok(other) => Err(Error::from(ConfigError::UnsupportedVersion(other))
                 .context(self.location("version"))),
             Err(source) => Err(Error::from(ConfigError::Parse {
@@ -139,14 +164,16 @@ fn remove(mapping: &mut Mapping, name: &str) -> Option<Value> {
     mapping.remove(&key)
 }
 
-fn fix_allow_self_signed(mut content: Value) -> Value {
+/// Reads `allow_self_signed: true` as `insecure: true`, and returns whether it did.
+fn fix_allow_self_signed(content: &mut Value) -> bool {
     if let Some(root) = content.as_mapping_mut()
         && let Some(insecure) = remove(root, "allow_self_signed")
         && insecure.as_bool() == Some(true)
     {
         root.insert("insecure".into(), insecure);
+        return true;
     }
-    content
+    false
 }
 
 #[cfg(test)]
@@ -154,6 +181,7 @@ mod tests {
     use std::fs::write;
 
     use tempfile::tempdir;
+    use yare::parameterized;
 
     use super::*;
     use crate::error::Cause;
@@ -163,6 +191,33 @@ mod tests {
         let path = directory.path().join(".gitguardian.yaml");
         write(&path, yaml).expect("write");
         ConfigFile::read(path).and_then(ConfigFile::check_version)
+    }
+
+    /// GIVEN a version 2 config file with `allow_self_signed` set to true or false
+    /// WHEN it is read
+    /// THEN a true value is read as `insecure`, with a deprecation warning that names
+    /// the file, and a false value is dropped without a warning.
+    #[parameterized(
+        enabled = { "allow_self_signed: true", Some(true), true },
+        enabled_with_dashes = { "allow-self-signed: true", Some(true), true },
+        disabled = { "allow_self_signed: false", None, false },
+    )]
+    fn allow_self_signed_is_read_as_insecure(line: &str, insecure: Option<bool>, warned: bool) {
+        let directory = tempdir().expect("tempdir");
+        let path = directory.path().join(".gitguardian.yaml");
+        write(&path, format!("version: 2\n{line}\n")).expect("write");
+
+        let file = ConfigFile::read(path.clone())
+            .and_then(ConfigFile::check_version)
+            .expect("version 2");
+
+        assert_eq!(file.flag("insecure"), insecure);
+        let warning = format!(
+            "{}: The 'allow_self_signed' option is deprecated. Use 'insecure: true' instead.",
+            path.display()
+        );
+        let expected = if warned { vec![warning] } else { Vec::new() };
+        assert_eq!(file.warnings(), expected);
     }
 
     /// GIVEN config files with `version: 1` and without a `version` key
