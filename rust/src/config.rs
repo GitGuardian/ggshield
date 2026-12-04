@@ -281,7 +281,7 @@ mod tests {
 
     use super::*;
     use crate::cli::GlobalOptions;
-    use crate::test_support::exclusive;
+    use crate::utils::test_utils::exclusive;
 
     const VARIABLES: [&str; 8] = [
         "GITGUARDIAN_INSTANCE",
