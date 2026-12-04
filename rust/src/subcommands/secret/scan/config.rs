@@ -1,5 +1,3 @@
-#![allow(dead_code, reason = "no scan command has these options yet")]
-
 use std::num::NonZeroUsize;
 use std::path::PathBuf;
 use std::thread::available_parallelism;
@@ -10,7 +8,9 @@ use uuid::Uuid;
 use crate::config::ConfigParameterValue::CommandArg;
 use crate::config::{Config, Setting, Sources};
 use crate::error::Error;
-use crate::scan_pipeline::{IgnoredMatch, OutputFormat, SecretScanConfig};
+use crate::scan_pipeline::{
+    AiHookFailurePolicy, DEFAULT_IGNORED_PATHS, IgnoredMatch, OutputFormat, SecretScanConfig,
+};
 
 #[derive(Debug, Default, Args)]
 pub struct SecretScanArgs {
@@ -35,6 +35,9 @@ pub struct SecretScanArgs {
     /// Exclude results from a detector.
     #[arg(long, short = 'b', value_name = "DETECTOR", global = true)]
     pub banlist_detector: Vec<String>,
+    /// Display full details about the dashboard incident if one is found (JSON and SARIF formats only). Requires the 'incidents:read' scope.
+    #[arg(long, global = true)]
+    pub with_incident_details: bool,
     /// Do not ignore any secret. Possible ignore-reason is shown as well.
     #[arg(long, global = true)]
     pub all_secrets: bool,
@@ -74,6 +77,16 @@ impl SecretScanArgs {
                 .option("source_uuid")
                 .key("secret.source_uuid"),
         )?;
+        let fail_on_server_error = sources.flag(
+            Setting::new()
+                .key("secret.fail_on_server_error")
+                .default_value(true),
+        );
+        let ai_hook_failure_policy = sources.setting(
+            Setting::new()
+                .key("secret.ai_hook_failure_policy")
+                .default_value(AiHookFailurePolicy::default()),
+        )?;
         let maximum_document_size = sources.setting(Setting::new().variable("GG_MAX_DOC_SIZE"))?;
         let maximum_documents_per_scan = sources.setting(Setting::new().variable("GG_MAX_DOCS"))?;
         let maximum_workers = sources.setting(
@@ -96,9 +109,14 @@ impl SecretScanArgs {
             show_secrets: flag("show_secrets", "secret.show_secrets"),
             ignored_detectors: ignored_detectors.all().flatten().cloned().collect(),
             ignored_matches: ignored_matches.all().flatten().cloned().collect(),
-            ignored_paths: ignored_paths.all().flatten().cloned().collect(),
+            ignored_paths: ignored_paths
+                .all()
+                .flatten()
+                .cloned()
+                .chain(DEFAULT_IGNORED_PATHS.map(str::to_string))
+                .collect(),
             ignore_known_secrets: flag("ignore_known_secrets", "secret.ignore_known_secrets"),
-            with_incident_details: false,
+            with_incident_details: flag("with_incident_details", "secret.with_incident_details"),
             all_secrets: flag("all_secrets", "secret.all_secrets"),
             prereceive_remediation_message: prereceive_remediation_message
                 .value()
@@ -106,6 +124,8 @@ impl SecretScanArgs {
                 .unwrap_or_default(),
             source_uuid: source_uuid.value().copied(),
             filename_only: flag("filename_only", "secret.filename_only"),
+            fail_on_server_error: *fail_on_server_error.value(),
+            ai_hook_failure_policy: *ai_hook_failure_policy.value(),
             maximum_document_size: maximum_document_size.value().copied(),
             maximum_documents_per_scan: maximum_documents_per_scan.value().copied(),
             maximum_workers: (*maximum_workers.value()).min(cpu_count),
@@ -118,11 +138,12 @@ mod tests {
     use std::collections::BTreeSet;
 
     use super::*;
-    use crate::test_support::secret_config;
+    use crate::utils::test_utils::secret_config;
 
     /// GIVEN ignore lists in the config file and on the command line
     /// WHEN the secret config is built
-    /// THEN each list holds the values of both.
+    /// THEN each list holds the values of both, and the ignored paths also hold the
+    /// default patterns.
     #[test]
     fn ignore_lists_merge_the_file_and_the_command_line() {
         let config = secret_config(
@@ -135,10 +156,12 @@ mod tests {
             config.ignored_detectors,
             BTreeSet::from(["AWS Keys".to_string(), "Generic Password".to_string()])
         );
-        assert_eq!(
-            config.ignored_paths,
-            BTreeSet::from(["dist/**".to_string(), "vendor/**".to_string()])
-        );
+        let expected_paths: BTreeSet<String> = ["dist/**", "vendor/**"]
+            .into_iter()
+            .chain(DEFAULT_IGNORED_PATHS)
+            .map(str::to_string)
+            .collect();
+        assert_eq!(config.ignored_paths, expected_paths);
         assert_eq!(
             config.ignored_matches,
             [IgnoredMatch {

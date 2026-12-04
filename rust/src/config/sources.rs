@@ -119,6 +119,27 @@ impl Sources {
         })
     }
 
+    /// Returns the warnings about the config files, those of the global file first.
+    pub fn config_file_warnings(&self) -> Vec<String> {
+        [&self.global, &self.local]
+            .into_iter()
+            .flatten()
+            .flat_map(ConfigFile::warnings)
+            .collect()
+    }
+
+    /// Returns the command that the command line selects, without its options and
+    /// arguments, for example `ggshield secret scan docset`.
+    pub fn command_path(&self) -> String {
+        let mut path = vec![env!("CARGO_PKG_NAME")];
+        let mut level = &self.args;
+        while let Some((name, subcommand)) = level.subcommand() {
+            path.push(name);
+            level = subcommand;
+        }
+        path.join(" ")
+    }
+
     pub fn setting<T, D: DefaultState>(
         &self,
         setting: Setting<T, D>,
@@ -131,7 +152,10 @@ impl Sources {
         if let Some(name) = setting.option
             && let Some(text) = argument(&self.args, name)
         {
-            parameter.push(CommandArg(parse(&text, format!("option {name}"))?));
+            parameter.push(CommandArg(parse(
+                &text,
+                format!("option --{}", name.replace('_', "-")),
+            )?));
         }
         if let Some(name) = setting.variable {
             if let Some(text) = self.process.get(name) {
@@ -243,7 +267,7 @@ mod tests {
 
     use super::*;
     use crate::config::config_parameter::ConfigParameterValue;
-    use crate::test_support::exclusive;
+    use crate::utils::test_utils::exclusive;
 
     const VARIABLE: &str = "GGSHIELD_TEST_SOURCES_VALUE";
 
@@ -270,7 +294,7 @@ mod tests {
         }
         let command = Command::new("ggshield")
             .arg(Arg::new("value").long("value").global(true))
-            .subcommand(Command::new("scan"));
+            .subcommand(Command::new("scan").subcommand(Command::new("docset")));
         Sources {
             args: command.try_get_matches_from(arguments).expect("arguments"),
             process,
@@ -329,5 +353,15 @@ mod tests {
             .expect("setting");
 
         assert_eq!(parameter.value().map(String::as_str), Some("cli"));
+    }
+
+    /// GIVEN a command line with options before and between the subcommands
+    /// WHEN the command path is read
+    /// THEN it is the program and the subcommands, without the options.
+    #[test]
+    fn the_command_path_lists_the_subcommands() {
+        let sources = sources(&["ggshield", "--value", "a", "scan", "--value", "b", "docset"]);
+
+        assert_eq!(sources.command_path(), "ggshield scan docset");
     }
 }

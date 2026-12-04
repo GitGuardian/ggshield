@@ -6,12 +6,44 @@ use std::path::PathBuf;
 use gg_fs::locations::{Dir, Locations, project_root};
 use gg_fs::read_to_string;
 use serde::de::DeserializeOwned;
-use serde_yaml_ng::{Mapping, Value, from_str, from_value};
+use serde_yaml_ng::{Value, from_str, from_value};
 
 use crate::config::ConfigError;
 use crate::error::Error;
 
 const FILE_NAMES: [&str; 3] = [".gitguardian", ".gitguardian.yml", ".gitguardian.yaml"];
+
+/// The keys that a version 2 config file can hold at its root.
+const ROOT_KEYS: [&str; 12] = [
+    "version",
+    "instance",
+    "exit_zero",
+    "verbose",
+    "insecure",
+    "allow_self_signed",
+    "max_commits_for_hook",
+    "api_timeout",
+    "secret",
+    "debug",
+    "endpoint_registration",
+    "ignore_known_secrets",
+];
+
+/// The keys that a version 2 config file can hold in `secret`.
+const SECRET_KEYS: [&str; 12] = [
+    "show_secrets",
+    "ignored_detectors",
+    "ignored_matches",
+    "ignored_paths",
+    "ignore_known_secrets",
+    "with_incident_details",
+    "all_secrets",
+    "prereceive_remediation_message",
+    "source_uuid",
+    "fail_on_server_error",
+    "filename_only",
+    "ai_hook_failure_policy",
+];
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ConfigFile {
@@ -88,6 +120,46 @@ impl ConfigFile {
         format!("{key} in {}", self.path.display())
     }
 
+    /// Returns the warnings about the keys of the file: keys written with dashes,
+    /// the deprecated `allow_self_signed` key, and keys that ggshield does not know.
+    pub fn warnings(&self) -> Vec<String> {
+        let path = self.path.display();
+        let root_keys = keys(Some(&self.content));
+        let secret_keys = keys(self.get("secret"));
+        let mut dash_keys: Vec<&str> = root_keys
+            .iter()
+            .chain(&secret_keys)
+            .copied()
+            .filter(|key| key.contains('-'))
+            .collect();
+        dash_keys.sort_unstable();
+        dash_keys.dedup();
+
+        let mut warnings = Vec::new();
+        for key in dash_keys {
+            let new_key = key.replace('-', "_");
+            warnings.push(format!(
+                "{path}: Config key {key} is deprecated, use {new_key} instead."
+            ));
+        }
+        if self.flag("allow_self_signed") == Some(true) {
+            warnings.push(format!(
+                "{path}: The 'allow_self_signed' option is deprecated. Use 'insecure: true' instead."
+            ));
+        }
+        for key in root_keys {
+            if !ROOT_KEYS.contains(&key.replace('-', "_").as_str()) {
+                warnings.push(format!("{path}: Unrecognized key in config: {key}"));
+            }
+        }
+        for key in secret_keys {
+            if !SECRET_KEYS.contains(&key.replace('-', "_").as_str()) {
+                warnings.push(format!("{path}: Unrecognized key in config: secret.{key}"));
+            }
+        }
+        warnings
+    }
+
     fn get(&self, key: &str) -> Option<&Value> {
         key.split('.').try_fold(&self.content, |value, name| {
             value.get(name).or_else(|| {
@@ -98,8 +170,8 @@ impl ConfigFile {
         })
     }
 
-    /// Returns the file if it is a version 2 config, with `allow_self_signed` read
-    /// as `insecure`. Fails for any other version.
+    /// Returns the file if it is a version 2 config, with `insecure` set if
+    /// `allow_self_signed` is. Fails for any other version.
     pub(super) fn check_version(self) -> Result<Self, Error> {
         if self.content.is_null() {
             return Ok(self);
@@ -109,10 +181,17 @@ impl ConfigFile {
             Some(version) => from_value::<i64>(version.clone()),
         };
         match version {
-            Ok(2) => Ok(Self {
-                content: fix_allow_self_signed(self.content),
-                path: self.path,
-            }),
+            Ok(2) => {
+                let allow_self_signed = self.flag("allow_self_signed") == Some(true);
+                let mut content = self.content;
+                if allow_self_signed && let Some(root) = content.as_mapping_mut() {
+                    root.insert("insecure".into(), true.into());
+                }
+                Ok(Self {
+                    content,
+                    path: self.path,
+                })
+            }
             Ok(other) => Err(Error::from(ConfigError::UnsupportedVersion(other))
                 .context(self.location("version"))),
             Err(source) => Err(Error::from(ConfigError::Parse {
@@ -124,29 +203,12 @@ impl ConfigFile {
     }
 }
 
-fn remove(mapping: &mut Mapping, name: &str) -> Option<Value> {
-    if let Some(value) = mapping.remove(name) {
-        return Some(value);
-    }
-    let key = mapping
-        .keys()
-        .find(|candidate| {
-            candidate
-                .as_str()
-                .is_some_and(|candidate| candidate.replace('-', "_") == name)
-        })?
-        .clone();
-    mapping.remove(&key)
-}
-
-fn fix_allow_self_signed(mut content: Value) -> Value {
-    if let Some(root) = content.as_mapping_mut()
-        && let Some(insecure) = remove(root, "allow_self_signed")
-        && insecure.as_bool() == Some(true)
-    {
-        root.insert("insecure".into(), insecure);
-    }
-    content
+/// Returns the keys of `value` that are text, if `value` is a mapping.
+fn keys(value: Option<&Value>) -> Vec<&str> {
+    let Some(mapping) = value.and_then(Value::as_mapping) else {
+        return Vec::new();
+    };
+    mapping.keys().filter_map(Value::as_str).collect()
 }
 
 #[cfg(test)]
@@ -154,6 +216,7 @@ mod tests {
     use std::fs::write;
 
     use tempfile::tempdir;
+    use yare::parameterized;
 
     use super::*;
     use crate::error::Cause;
@@ -180,5 +243,52 @@ mod tests {
                 Cause::Config(ConfigError::UnsupportedVersion(1))
             ));
         }
+    }
+
+    /// GIVEN a config file with `allow-self-signed: true` and `insecure: false`
+    /// WHEN it is read
+    /// THEN `insecure` is set.
+    #[test]
+    fn allow_self_signed_sets_insecure() {
+        let file = read("version: 2\ninsecure: false\nallow-self-signed: true\n").expect("file");
+
+        assert_eq!(file.flag("insecure"), Some(true));
+    }
+
+    /// GIVEN a version 2 config file
+    /// WHEN its warnings are read
+    /// THEN they name the keys with dashes, `allow_self_signed` and the unknown keys.
+    #[parameterized(
+        known_keys = {
+            "version: 2\ninsecure: true\nsecret:\n  show_secrets: true\n",
+            &[],
+        },
+        dash_keys = {
+            "version: 2\nexit-zero: true\nsecret:\n  show-secrets: true\n",
+            &[
+                "Config key exit-zero is deprecated, use exit_zero instead.",
+                "Config key show-secrets is deprecated, use show_secrets instead.",
+            ],
+        },
+        allow_self_signed = {
+            "version: 2\nallow_self_signed: true\n",
+            &["The 'allow_self_signed' option is deprecated. Use 'insecure: true' instead."],
+        },
+        unknown_keys = {
+            "version: 2\nunknown: 1\nsecret:\n  other: 1\n",
+            &[
+                "Unrecognized key in config: unknown",
+                "Unrecognized key in config: secret.other",
+            ],
+        },
+    )]
+    fn warnings_name_the_keys(yaml: &str, expected: &[&str]) {
+        let file = read(yaml).expect("file");
+
+        let expected: Vec<String> = expected
+            .iter()
+            .map(|warning| format!("{}: {warning}", file.path.display()))
+            .collect();
+        assert_eq!(file.warnings(), expected);
     }
 }

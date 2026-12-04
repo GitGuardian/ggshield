@@ -3,10 +3,11 @@
 mod progress;
 
 use std::fmt::Display;
+use std::io::{Result as IoResult, Write, stderr};
 
 use anstream::eprintln;
 use anstyle::{AnsiColor, Style};
-use log::LevelFilter;
+use tracing::level_filters::LevelFilter;
 
 use crate::error::{Cause, Error};
 use crate::ui::progress::Bars;
@@ -47,21 +48,20 @@ impl Ui {
     }
 
     /// Prints `message` as a warning.
-    #[allow(dead_code, reason = "no warning is printed yet")]
     pub fn warning(&self, message: impl Display) {
         self.print(format_args!("{WARNING}Warning:{WARNING:#} {message}"));
     }
 
     /// Prints `message`.
     pub fn info(&self, message: impl Display) {
-        if self.verbosity >= LevelFilter::Info {
+        if self.verbosity >= LevelFilter::INFO {
             self.print(message);
         }
     }
 
     /// Prints `message` if `-v` was given.
     pub fn verbose(&self, message: impl Display) {
-        if self.verbosity >= LevelFilter::Debug {
+        if self.verbosity >= LevelFilter::DEBUG {
             self.print(message);
         }
     }
@@ -72,8 +72,33 @@ impl Ui {
         self.bars.add(total)
     }
 
+    /// Returns a writer of log lines on stderr.
+    pub fn log_writer(&self) -> LogWriter {
+        LogWriter {
+            bars: self.bars.clone(),
+        }
+    }
+
     /// Prints `line` on stderr, above the progress bar if one is shown.
     fn print(&self, line: impl Display) {
         self.bars.suspend(|| eprintln!("{line}"));
+    }
+}
+
+/// Writes log lines on stderr, above the progress bar if one is shown. Each call
+/// to `write` writes all the bytes it receives.
+#[derive(Debug)]
+pub struct LogWriter {
+    bars: Bars,
+}
+
+impl Write for LogWriter {
+    fn write(&mut self, bytes: &[u8]) -> IoResult<usize> {
+        self.bars.suspend(|| stderr().write_all(bytes))?;
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> IoResult<()> {
+        stderr().flush()
     }
 }

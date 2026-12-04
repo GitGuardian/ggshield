@@ -67,7 +67,6 @@ calls:
       GGShield-Machine-Username: '*'
       GGShield-OS-Name: '*'
       GGShield-OS-Version: '*'
-      GGShield-Python-Version: '*'
       GGShield-Version: '*'
       User-Agent: '*'
       mode: pre_commit

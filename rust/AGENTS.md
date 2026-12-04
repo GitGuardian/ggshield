@@ -9,7 +9,7 @@ This crate builds the `ggshield` executable of the standalone bundle. It runs th
 `main` runs a command in these steps:
 
 1. `dispatch` decides whether the command runs in Rust or in Python.
-2. `main` parses the command line, loads `Sources`, gets the exit code policy of the command, and builds `Config` and `Services`.
+2. `main` parses the command line, loads `Sources`, gets the exit code policy of the command, and builds `Config`, the `Ui` and `Services`. Between the `Ui` and `Services` it starts the log output, if the config asks for one.
 3. The command runs and returns `Result<ExitCode, Error>`.
 4. `main` prints the error, if any, and applies the exit code policy to the result.
 
@@ -23,7 +23,9 @@ A command runs in Rust if clap parses its arguments. Other arguments, including 
 
 `GGShield` and `Subcommand` define the command line. The command line of a command mirrors the Python one: nested subcommands, and options accepted where Python accepts them. Options that Python accepts on every level are `global = true`.
 
-For each command, `Subcommand` provides `exit_code_policy(sources)` and `run(services, sources, config)`. A command is a function in a module under `subcommands/` whose path follows the command path, for example `subcommands::quota::run` for `ggshield quota`.
+For each command, `Subcommand` provides `exit_code_policy(sources)` and `run(services, sources, config)`. A command is a function in a module under `subcommands/` whose path follows the command path, for example `subcommands::secret::scan::docset::run` for `ggshield secret scan docset`.
+
+`Subcommand::run` creates the `CommandInfo` of a run: its ID, a UUID, and its path, such as `ggshield secret scan docset`. `Sources::command_path` reads the path from the command line. The API requests and the JSON report of the command use the ID.
 
 ### `config/`
 
@@ -33,50 +35,78 @@ Native commands accept version 2 config files only. `main` calls `Sources::check
 
 `Config` holds the settings that all commands use, such as the instance, the API key, the API timeout and the user agent. A command reads its own settings from `Sources`. A command has its own config type only when some of its settings come from more than the command line. Config types hold data only.
 
+`Config::load` returns the config together with what the person should know about the settings: a deprecated option, a key of a config file that is deprecated, written with dashes or unknown, and a `/v1` path in the API URL. A warning is produced where its setting is resolved. The config is built before the `Ui`, so config code does not print the warnings, and `Config` does not hold them. `main` prints them once the `Ui` exists. `config/file.rs` lists the keys that a config file can hold. A new key is added to that list.
+
 ### `services.rs` and `tls.rs`
 
-`Services` holds the HTTP agent, the credential store, the scan cache and the `Ui`. `main` creates them once from `Config`, and commands receive them.
+`Services` holds the HTTP agent, the credential store, the scan cache and the `Ui`. `main` creates them once from `Config`, and commands receive them. `main` creates the `Ui` before the other services, because the log output needs it. `Services::new` prints a warning if the config disables the TLS verification.
 
-`Services::api_client(config, scopes)` returns a client of the GitGuardian API for the instance of the config. It reads the token from the credential store, or uses `GITGUARDIAN_API_KEY`, checks the token and its scopes, and sets the retry policy and the user agent. It also returns the secrets engine version that the API reports. Commands that call the API use it instead of building a client themselves.
+`Services::api_client(config, scopes, telemetry)` returns a client of the GitGuardian API for the instance of the config. It reads the token from the credential store, or uses `GITGUARDIAN_API_KEY`, checks the token and its scopes, and sets the retry policy. The client sends the headers of the telemetry with every request. It also returns the secrets engine version that the API reports and the scan limits of the instance. Commands that call the API use it instead of building a client themselves.
+
+`auth_check_cache.rs` keeps the last successful check of a token in `auth_check.yaml`, in the cache directory of ggshield. The file, its format and its lifetime of five minutes are those of the Python ggshield, so both share their checks. It holds the scopes of the token, the secrets engine version, the scan limits and the remediation messages of the instance, for one instance and one token. Only `Services::api_client` uses it. While a check with the required scopes is valid, `api_client` sends no request. Otherwise it checks the token and stores the check. Unless the cache holds the metadata of the instance, it fetches it at the same time as it checks the token. `main` removes the check when a command fails because the API rejected the token.
+
+`telemetry.rs` holds what ggshield reports about itself with each API request. `Telemetry` has one field for each header: the user agent, the ggshield version, the command ID and path, the operating system, the machine identifier, the user name and, for a scan command, the scan options. The operating system, the machine identifier and the user name come from the `gg_machine_info` crate. A command builds one `Telemetry` and passes it to `Services::api_client`. `to_headers` turns the fields of a value into headers, named with `serde(rename)`.
 
 `tls.rs` builds the HTTP agent. It uses the platform verifier, plus the CA bundle of the config or, without one, the Mozilla roots. Connecting, and each read and write, fail after the API timeout.
 
-### `ui.rs`
+### `output.rs` and `ui.rs`
 
-`Ui` prints messages on stderr, by verbosity, and creates a `Progress`. Code that tells the person something receives a `&Ui`. Code that receives none prints nothing, and returns what it has to say as data.
+A command writes three kinds of text. `output.rs` and `ui.rs` each handle one kind and do not use each other. Log lines need no module.
 
-The result of a command is not a message. It goes to stdout or to the `--output` file, and is always written.
+| Kind                  | Module                        | Destination                    | Shown                          |
+| --------------------- | ----------------------------- | ------------------------------ | ------------------------------ |
+| Result                | `output.rs`                   | stdout, or the `--output` file | always                         |
+| Messages and progress | `ui.rs`                       | stderr                         | by verbosity                   |
+| Log lines             | none, the macros of `tracing` | stderr or the log file         | with `--debug` or `--log-file` |
 
-The `Ui` lives as long as the process. A `Progress` lives as long as a scan, in `ProgressOutputHandler`, and is removed from the terminal when it is dropped. The scan drops it before a report is written, and `main` prints an error after the command returned. So neither the result nor an error is printed while a bar is shown. A message can be, so messages are printed through the `Ui`.
+`Output` is where a command writes its result, as text or as JSON. `FormatArgs` and `Format` are the `--format` and `--json` options of a command whose result is text or JSON. The command matches on the format and calls `Output::text` or `Output::json`. `output.rs` also holds the text helpers that results share.
+
+`Ui` prints warnings, messages and verbose messages, and creates a `Progress`. Code that tells the person something receives a `&Ui`. Code that receives none prints nothing, and returns what it has to say as data or writes a log line.
+
+The values of these modules live as long as what they describe:
+
+| Lifetime | Values                                          |
+| -------- | ----------------------------------------------- |
+| Process  | `Ui` in `Services`                              |
+| Command  | `Output`, built from the options of the command |
+| Scan     | `Progress`, in `ProgressOutputHandler`          |
+
+A `Progress` is removed from the terminal when it is dropped. The scan drops it before the report is written, and `main` prints an error after the command returned. So neither the result nor an error is printed while a bar is shown. A message or a log line can be, so they are printed through the `Ui`.
 
 `ui/progress.rs` holds everything about progress bars, and is the only user of the `indicatif` crate. The `Ui` holds the set of bars and prints each message through it, so a message appears above a bar.
+
+Log lines are written with the macros of `tracing`. Without a log output they are dropped. `Config::log_output` is the log output: the file of `--log-file` or `GITGUARDIAN_LOG_FILE`, or else stderr with `--debug`, `--log-file -` or `debug: true` in a config file. A log output also sets the verbosity to its highest level. `main` installs the `tracing` subscriber for it before it builds `Services`, so lines written while the config is loaded are dropped. Lines for stderr are written through `Ui::log_writer`. Lines for a file are added at its end.
+
+The subscriber also receives the lines that dependencies write with the `log` crate, such as the HTTP client. It writes the lines of this crate at all levels, and the lines of dependencies up to the debug level. Dependencies must stay at debug: at the trace level the HTTP client writes whole requests, with the token and the scanned content.
+
+A failure that a command continues after, such as a scan cache that cannot be written, is logged with `warn!`.
 
 ### `error.rs` and `exit_code.rs`
 
 `Error` holds a `Cause` and context lines. A cause describes what failed and does not name a command. Commands add context lines instead.
 
-`exit_code.rs` contains the exit codes and how errors map to them. Its public items are `ExitCode` and `ExitCodePolicy`. `ExitCodePolicy::apply_to` returns the exit code of a command's result. The mapping from causes to exit codes is private to this module.
+`exit_code.rs` contains the exit codes and how errors map to them. Its public items are `ExitCode` and `ExitCodePolicy`. `ExitCodePolicy::apply_to` returns the exit code of a command's result. The mapping from causes to exit codes is private to this module. A token that a scan request rejects leads to the usage failure code, as in the Python ggshield. A token that the check before the scan rejects leads to the authentication failure code.
 
 ### `scan_pipeline/`
 
 The scan commands share the pipeline. The pipeline does not deal with exit codes.
 
-- `SecretScanConfig` holds the settings of a secret scan. `SecretScanArgs::into_config` builds it from the command line and `Sources`.
-- `ScanInput` is the content a command scans. It returns scannables, each of which can be an error, their number if it is known, and metadata of the scan. `SCAN_TYPE` is the type of the scan in the reports.
-- `Scanner` turns scannables into `ScanEvent`s. The first event, `Started`, holds what the reports show about the scanner, such as the version of the secrets engine. `Scanner` is an enum with one variant for each scanner. It has no variant yet. A scanner sets the ignore reason of each secret and leaves ignored secrets out of the secrets of a result, in `Scanned::ignored_secrets`, unless the config keeps all secrets. No other part of the pipeline decides whether a secret is ignored.
-- `ScanCache` keeps results without secrets on disk while they are fresh. `Services` owns it. A command that caches results passes it to `Pipeline::new`.
-- `Pipeline::new(result_cache)` returns the pipeline of a command. `Pipeline::run(scanner, input, output_handler)` passes the result cache to the scanner and stores each result without secrets and without ignored secrets in it, if the command gave one. It counts the secrets and the ignored secrets in the summary, passes each event to the output handler, and lets the handler finish. It does not know the output formats or the `Ui`. If no secret was found and some content could not be scanned, it returns all scan failures as an error and the handler does not finish, so no report is written.
+- `SecretScanConfig` holds the settings of a secret scan. `SecretScanArgs::into_config` builds it from the command line and `Sources`. Its ignored paths always include `DEFAULT_IGNORED_PATHS`.
+- `ScanInput` is the content a command scans. It returns scannables, each of which can be an error, their number if it is known, and metadata that the API scanner sends as request headers, with `to_headers`. `SCAN_TYPE` is the type of the scan in the reports. The input sets the `ReportScan` in the `Origin` of each scannable: `Command` for the scan of the command, or `SubScan(id)` for a scan within it, such as the scan of one docset file. The JSON report lists the results of each `SubScan` as a scan of its own. The input also sets the `path` of an `Origin` if the JSON report shows a file name other than the name of the scannable, as for the documents of a docset. The report handlers do not know which command runs.
+- `Scanner` turns scannables into `ScanEvent`s. The first event, `Started`, holds what the reports show about the scanner, such as the version of the secrets engine. The API scanner is the only scanner. It sends its requests with the client of `Services::api_client` and applies the scan limits of that client, unless the config overrides them. An error of the input ends the scan, and no request is sent after it. It sets the ignore reason of each secret and leaves ignored secrets out of the secrets of a result, in `Scanned::ignored_secrets`, unless the config keeps all secrets. No other part of the pipeline decides whether a secret is ignored. With `with_incident_details`, the API scanner also fetches the details of the dashboard incident of each reported secret, once per incident, and stores them in the secret. The JSON and SARIF reports show them. A secret has no details if the API refuses the request for a reason other than the token. Any other failed fetch ends the scan.
+- `ScanCache` keeps results without secrets on disk while they are fresh. `Services` owns it. A command that caches results passes it to `Pipeline::new`. `docset` does not cache results.
+- `Pipeline::new(result_cache)` returns the pipeline of a command. `Pipeline::run(scanner, input, output_handler)` passes the result cache to the scanner and stores each result without secrets and without ignored secrets in it, if the command gave one. It counts the secrets and the ignored secrets in the summary, passes each event to the output handler, and lets the handler finish. It does not know the output formats, the `Ui` or `.cache_ggshield`. If no secret was found and some content could not be scanned, it returns all scan failures as an error and the handler does not finish, so no report is written.
 - `Summary` is the outcome of a scan. It contains all errors. The command returns its result based on it.
-- `OutputHandler` is the trait for reporting the events of a scan. A pair of handlers is a handler: each event goes to the first and then to the second, and they finish in that order. Pairs nest, so a scan can have any number of handlers without boxing. `ProgressOutputHandler` shows a message for skipped content, a verbose message for scanned content, and the progress bar, on the `Ui`. It is first in a pair, so that the bar is removed before a report is written.
+- `OutputHandler` is the trait for reporting the events of a scan. It is specific to scans. Other commands write their result to an `Output` directly. A pair of handlers is a handler: each event goes to the first and then to the second, and they finish in that order. Pairs nest, so a scan can have any number of handlers without boxing. `ReportOutputHandler` is the text, JSON or SARIF handler, which builds the report and writes it to an `Output`. `ProgressOutputHandler` shows a message for skipped content, a verbose message for each sub-scan and for scanned content, and the progress bar, on the `Ui`. A step of the bar is a sub-scan for scannables that belong to one, and a scannable otherwise, and `ScanInput::total` counts the same steps. `LastFoundSecretsOutputHandler` lists the secrets found in `.cache_ggshield` and adds that file to `.gitignore`. A command gets all three from `output_handlers(secret_config, command_id, input, ui)`. The progress handler is first, so that the bar is removed before the report is written. The report handler is last, so that `.cache_ggshield` is updated even if the report cannot be written.
 
 ### `subcommands/`
 
-`subcommands/secret/scan/` contains `SecretScanArgs`, the options that the scan commands share.
+`subcommands/secret/scan/` contains the scan commands and `SecretScanArgs`. The options of `SecretScanArgs` are defined on `secret scan` and are `global = true`, so they are also accepted after the scan command, as in Python.
 
-`ai_hook` has its own config loading, error messages and mapping from errors to exit codes. It will be moved to the structure above last. Until then, do not change it. When a new `Cause` is added, add the match arms that its matches require, and nothing else.
+`ai_hook` has its own config loading, error messages and mapping from errors to exit codes. It will be moved to the structure above last. Until then, do not change it. It already takes `AiHookFailurePolicy` and `DEFAULT_IGNORED_PATHS` from `scan_pipeline` and `latin1_header_value` from `utils`, so that each exists once. When a new `Cause` is added, add the match arms that its matches require, and nothing else.
 
 ## Tests
 
 Tests cover logic that can be wrong. They do not reimplement the logic under test, repeat other tests, or test third-party crates. Parameterized cases use `yare`. Each test has a short GIVEN, WHEN, THEN docstring.
 
-Tests that change environment variables or the current directory hold `test_support::exclusive()` and restore what they changed. `test_support::secret_config` builds a `SecretScanConfig` from a config file and command-line arguments.
+Tests that change environment variables or the current directory hold `utils::test_utils::exclusive()` and restore what they changed. `utils::test_utils` holds the helpers that several test modules use. `secret_config` builds a `SecretScanConfig` from a config file and command-line arguments. `secret`, `ignored_secret` and `scanned` build a secret and the scan result of a document. `status_error` builds the error of an API request that failed with a status. A helper that only one test module needs stays in that module.
