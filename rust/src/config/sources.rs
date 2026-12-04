@@ -118,10 +118,11 @@ impl Sources {
         &self.warnings
     }
 
-    /// Returns the sources if their config files are version 2 configs. The native
+    /// Returns the sources with their config files read as version 2 configs, a
+    /// version 1 file being converted. Fails for any other version. The native
     /// commands call it after `load`. The AI hook reads its config files itself.
-    /// A deprecated key in a config file adds a warning. As in Python, the global
-    /// file is checked first, so its warnings come first.
+    /// A deprecated key or format in a config file adds a warning. The global file
+    /// is checked first, so its warnings come first.
     pub fn check_versions(self) -> Result<Self, Error> {
         let mut warnings = self.warnings;
         let global = self
