@@ -1,4 +1,5 @@
 //! The exit codes of ggshield, and how the configuration of a command changes them.
+use crate::config::{Setting, Sources};
 use crate::error::{Cause, Error};
 
 /// The exit codes of the ggshield command
@@ -46,6 +47,21 @@ impl Default for ExitCodePolicy {
 }
 
 impl ExitCodePolicy {
+    /// Returns the policy of a scan command, with `exit_zero` from `sources`.
+    pub fn new(sources: &Sources) -> Self {
+        let exit_zero = sources.flag(
+            Setting::new()
+                .option("exit_zero")
+                .variable("GITGUARDIAN_EXIT_ZERO")
+                .key("exit_zero")
+                .default_value(false),
+        );
+        Self {
+            exit_zero: *exit_zero.value(),
+            ..Self::default()
+        }
+    }
+
     /// Returns the exit code of a command that finished with `result`.
     pub fn apply_to(&self, result: &Result<ExitCode, Error>) -> ExitCode {
         match result {
@@ -83,6 +99,7 @@ impl ExitCodePolicy {
             | Cause::Config(_)
             | Cause::FileSystem(_)
             | Cause::Output(_)
+            | Cause::InvalidJson { .. }
             | Cause::Tls(_)
             | Cause::UnexpectedResponse(_)
             | Cause::Internal

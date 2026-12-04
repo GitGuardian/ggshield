@@ -3,12 +3,16 @@ use std::path::PathBuf;
 
 use clap::{ArgAction, Args, CommandFactory, Parser};
 use gg_url::DashboardUrl;
+use uuid::Uuid;
 
 use crate::config::{Config, Sources};
 use crate::error::Error;
 use crate::exit_code::{ExitCode, ExitCodePolicy};
 use crate::services::Services;
 use crate::subcommands::api_status::{self, ApiStatusArgs};
+use crate::subcommands::secret::scan::docset;
+use crate::subcommands::secret::scan::{SecretScanCommand, SecretScanSubcommand};
+use crate::subcommands::secret::{SecretCommand, SecretSubcommand};
 
 /// ggshield's command-line interface.
 #[derive(Debug, Parser)]
@@ -34,6 +38,7 @@ pub struct GGShield {
 pub enum Subcommand {
     /// Show API status and version, along with API key and instance sources.
     ApiStatus(ApiStatusArgs),
+    Secret(SecretCommand),
 }
 
 /// Returns whether a help request on the command line `args` (program name
@@ -54,20 +59,31 @@ where
 impl Subcommand {
     /// Returns how the configuration changes the exit code of the
     /// command.
-    pub fn exit_code_policy(&self, _sources: &Sources) -> ExitCodePolicy {
+    pub fn exit_code_policy(&self, sources: &Sources) -> ExitCodePolicy {
         match self {
             Self::ApiStatus(_) => ExitCodePolicy::default(),
+            Subcommand::Secret(SecretCommand {
+                command: SecretSubcommand::Scan(_),
+            }) => ExitCodePolicy::new(sources),
         }
     }
 
     pub fn run(
         self,
         services: &Services,
-        _sources: &Sources,
+        sources: &Sources,
         config: Config,
     ) -> Result<ExitCode, Error> {
+        let command_id = Uuid::new_v4();
         match self {
             Self::ApiStatus(args) => api_status::run(services, &config, &args),
+            Subcommand::Secret(SecretCommand {
+                command:
+                    SecretSubcommand::Scan(SecretScanCommand {
+                        args: scan_args,
+                        command: SecretScanSubcommand::Docset(args),
+                    }),
+            }) => docset::run(args, scan_args, sources, config, services, command_id),
         }
     }
 }

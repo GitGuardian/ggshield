@@ -406,7 +406,10 @@ mod tests {
         let arguments = ["ggshield", "api-status"].iter().chain(options);
         let Subcommand::ApiStatus(args) = GGShield::try_parse_from(arguments)
             .expect("arguments")
-            .command;
+            .command
+        else {
+            panic!("not api-status");
+        };
 
         assert_eq!(args.format.format() == Format::Json, expected);
     }

@@ -77,7 +77,6 @@ impl Services {
     /// Returns a client for the instance of `config`, with a token that has
     /// `required_scopes`. The client retries a failed request up to five times.
     /// Fails if no token is available, the API rejects it or a scope is missing.
-    #[expect(dead_code)]
     pub fn api_client(
         &self,
         config: &Config,
