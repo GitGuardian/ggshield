@@ -1,0 +1,2 @@
+# Config files accept dashes in keys, but this command does not: usage error that names the supported keys.
+command: [config, set, default-token-lifetime, '30']

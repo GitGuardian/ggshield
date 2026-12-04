@@ -1,0 +1,10 @@
+# --config-path does not change where the instance is saved: the global user config in {{home}} is written, the file named by the option is left unchanged.
+command:
+  [
+    --config-path,
+    '{{work}}/custom.yaml',
+    config,
+    set,
+    instance,
+    'https://dashboard.example.com',
+  ]

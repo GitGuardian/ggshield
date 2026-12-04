@@ -1,0 +1,2 @@
+# A global user config in the legacy format (version 1) is written back in the current format (version 2), and a warning names the legacy format.
+command: [config, set, instance, 'https://dashboard.example.com']

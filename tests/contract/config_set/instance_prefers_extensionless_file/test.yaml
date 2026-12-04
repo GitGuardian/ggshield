@@ -1,0 +1,2 @@
+# With both .gitguardian and .gitguardian.yaml in the home folder, the file without extension is the global user config: it is updated and the other one is left unchanged.
+command: [config, set, instance, 'https://dashboard.example.com']

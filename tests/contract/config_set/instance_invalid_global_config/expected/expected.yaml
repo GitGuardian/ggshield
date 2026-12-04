@@ -1,0 +1,5 @@
+exit_code: 128
+stdout: full
+stderr:
+  contains:
+  - is not a valid YAML file

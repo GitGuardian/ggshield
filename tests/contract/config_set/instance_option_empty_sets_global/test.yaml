@@ -1,0 +1,2 @@
+# An empty --instance counts as not given: the global lifetime in auth_config.yaml is set and the instance lifetime is left unchanged.
+command: [config, set, default_token_lifetime, '30', --instance, '']

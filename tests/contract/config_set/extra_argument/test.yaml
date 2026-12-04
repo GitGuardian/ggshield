@@ -1,0 +1,3 @@
+# A third argument: usage error.
+command:
+  [config, set, instance, 'https://dashboard.example.com', unexpected-value]
