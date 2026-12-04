@@ -161,7 +161,7 @@ impl Config {
     /// it, such as a deprecated setting or a URL that ggshield corrected.
     pub fn load(sources: &Sources) -> Result<(Self, Vec<String>), Error> {
         let config_path = sources.setting(Setting::new().option("config_path"))?;
-        let mut warnings = Vec::new();
+        let mut warnings = sources.warnings().to_vec();
 
         let mut instance = sources.setting(
             Setting::new()
