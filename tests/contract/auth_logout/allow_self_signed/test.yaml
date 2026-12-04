@@ -1,0 +1,4 @@
+# --allow-self-signed is deprecated: it warns and behaves like --insecure.
+command: [auth, logout, --allow-self-signed]
+# api_calls.yaml is hand-written: --record-api would send a real token to the real API.
+record_api: false

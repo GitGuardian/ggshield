@@ -1,0 +1,2 @@
+# An instance listed in auth_config.yaml without a token is an error. No API call is sent, even though GITGUARDIAN_API_KEY is set.
+command: [auth, logout]

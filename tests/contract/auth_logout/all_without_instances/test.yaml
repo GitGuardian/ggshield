@@ -1,0 +1,2 @@
+# With --all and no instance in auth_config.yaml, the command does nothing and succeeds.
+command: [auth, logout, --all]

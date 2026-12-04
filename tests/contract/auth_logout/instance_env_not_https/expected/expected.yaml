@@ -1,0 +1,7 @@
+exit_code: 2
+stdout: full
+stderr:
+  contains:
+  - Invalid scheme
+  - http://dashboard.example.com
+  - HTTPS

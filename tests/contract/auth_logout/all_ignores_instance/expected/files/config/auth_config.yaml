@@ -1,0 +1,12 @@
+default_token_lifetime: null
+instances:
+- accounts:
+  - null
+  default_token_lifetime: null
+  name: null
+  url: https://dashboard.example.com
+- accounts:
+  - null
+  default_token_lifetime: null
+  name: null
+  url: https://dashboard.eu.example.com

@@ -1,0 +1,7 @@
+# The default instance can come from a .env file in the current folder.
+command: [auth, logout]
+env:
+  GITGUARDIAN_API_URL: null
+  GITGUARDIAN_DONT_LOAD_ENV: null
+# api_calls.yaml is hand-written: --record-api would send a real token to the real API.
+record_api: false

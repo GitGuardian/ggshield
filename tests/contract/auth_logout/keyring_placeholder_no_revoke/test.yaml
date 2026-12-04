@@ -1,0 +1,2 @@
+# With --no-revoke, a token that lives in the keyring is forgotten without being read.
+command: [auth, logout, --no-revoke]

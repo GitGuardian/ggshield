@@ -1,0 +1,5 @@
+# Instances the user is logged in to (fabricated tokens).
+instances:
+- url: {{mock_url}}
+  accounts:
+  - null

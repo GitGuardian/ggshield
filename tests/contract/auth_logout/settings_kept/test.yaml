@@ -1,0 +1,2 @@
+# Logout keeps the other settings of auth_config.yaml: the token lifetimes and the instance name.
+command: [auth, logout, --no-revoke]

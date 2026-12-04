@@ -1,0 +1,4 @@
+# --insecure prints a warning and the logout proceeds.
+command: [auth, logout, --insecure]
+# api_calls.yaml is hand-written: --record-api would send a real token to the real API.
+record_api: false

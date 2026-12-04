@@ -1,0 +1,4 @@
+# The --revoke flag is the default and behaves like a plain logout.
+command: [auth, logout, --revoke]
+# api_calls.yaml is hand-written: --record-api would send a real token to the real API.
+record_api: false

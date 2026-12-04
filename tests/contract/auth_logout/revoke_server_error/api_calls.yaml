@@ -1,0 +1,13 @@
+calls:
+- request:
+    method: POST
+    uri: /v1/token/revoke
+    headers:
+      Authorization: Token contract-test-fake-token-config
+      User-Agent: '*'
+    body: null
+  response:
+    status: 500
+    headers:
+      Content-Type: application/json
+    body: '{"detail": "Internal server error."}'

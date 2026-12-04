@@ -1,0 +1,2 @@
+# A token that lives in the keyring cannot be read here (keyring disabled). The command fails with a hint and keeps the file.
+command: [auth, logout]

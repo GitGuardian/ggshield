@@ -1,0 +1,7 @@
+exit_code: 3
+stdout: full
+stderr:
+  contains:
+  - GGSHIELD_NO_KEYRING
+  - '{{mock_url}}'
+  - --no-revoke

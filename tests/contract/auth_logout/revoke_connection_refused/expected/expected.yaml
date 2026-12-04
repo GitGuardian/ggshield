@@ -1,0 +1,6 @@
+exit_code: 128
+stdout: full
+stderr:
+  contains:
+  - Could not connect to GitGuardian
+  - internet connection

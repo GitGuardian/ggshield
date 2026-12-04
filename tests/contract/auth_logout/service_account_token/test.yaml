@@ -1,0 +1,4 @@
+# A service account token stored in auth_config.yaml is revoked by default, like a personal access token.
+command: [auth, logout]
+# api_calls.yaml is hand-written: --record-api would send a real token to the real API.
+record_api: false

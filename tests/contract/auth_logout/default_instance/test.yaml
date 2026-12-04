@@ -1,0 +1,4 @@
+# Logout from the default instance revokes its stored token and removes it from auth_config.yaml. The key in GITGUARDIAN_API_KEY is not the one revoked.
+command: [auth, logout]
+# api_calls.yaml is hand-written: --record-api would send a real token to the real API.
+record_api: false

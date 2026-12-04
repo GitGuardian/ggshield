@@ -1,0 +1,12 @@
+# Instances the user is logged in to (fabricated tokens).
+default_token_lifetime: 30
+instances:
+- url: {{mock_url}}
+  name: work
+  default_token_lifetime: 7
+  accounts:
+  - workspace_id: 1
+    token: contract-test-fake-token-config
+    type: PAT
+    token_name: contract-test-token
+    expire_at: null

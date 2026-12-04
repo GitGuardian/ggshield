@@ -1,0 +1,2 @@
+# An instance can be selected by its name when --no-revoke is set.
+command: [auth, logout, --instance, work, --no-revoke]

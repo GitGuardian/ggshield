@@ -1,0 +1,4 @@
+# The API answers 403 to the revocation of a service account token. The command fails with the same message and keeps the token.
+command: [auth, logout]
+# api_calls.yaml is hand-written: --record-api would send a real token to the real API.
+record_api: false

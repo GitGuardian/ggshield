@@ -1,0 +1,4 @@
+# Only 204 counts as revoked: an answer 200 is a failure and the token is kept.
+command: [auth, logout]
+# api_calls.yaml is hand-written: --record-api would send a real token to the real API.
+record_api: false

@@ -1,0 +1,16 @@
+# Instances the user is logged in to (fabricated tokens).
+instances:
+- url: https://dashboard.example.com
+  accounts:
+  - workspace_id: 1
+    token: contract-test-fake-token-config
+    type: PAT
+    token_name: contract-test-token
+    expire_at: null
+- url: https://dashboard.eu.example.com
+  accounts:
+  - workspace_id: 1
+    token: contract-test-fake-token-second
+    type: PAT
+    token_name: contract-test-token
+    expire_at: null

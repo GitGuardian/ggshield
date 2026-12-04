@@ -1,0 +1,2 @@
+# With --all --no-revoke, no API call is sent and every token is removed.
+command: [auth, logout, --all, --no-revoke]

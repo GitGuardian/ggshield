@@ -1,0 +1,2 @@
+# --instance is matched as written: a trailing slash does not match the stored URL.
+command: [auth, logout, --instance, '{{mock_url}}/']

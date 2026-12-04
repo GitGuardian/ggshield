@@ -1,0 +1,8 @@
+# With --all, the --instance option has no effect: every instance is logged out.
+command:
+  - auth
+  - logout
+  - --all
+  - --instance
+  - https://dashboard.example.com
+  - --no-revoke
