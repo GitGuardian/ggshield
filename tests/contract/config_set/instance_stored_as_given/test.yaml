@@ -1,0 +1,2 @@
+# The instance URL is stored exactly as given: a trailing slash is kept.
+command: [config, set, instance, 'https://dashboard.example.com/']

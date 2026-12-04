@@ -1,0 +1,7 @@
+exit_code: 2
+stdout: full
+stderr:
+  contains:
+  - "Missing argument 'KEY'"
+  - default_token_lifetime
+  - instance

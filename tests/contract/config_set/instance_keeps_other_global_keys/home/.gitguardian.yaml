@@ -1,0 +1,6 @@
+version: 2
+instance: https://old.example.com
+exit_zero: true
+max_commits_for_hook: 7
+secret:
+  show_secrets: true

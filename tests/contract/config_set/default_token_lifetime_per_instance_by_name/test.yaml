@@ -1,0 +1,2 @@
+# --instance accepts the name of an instance as well as its URL. Only that instance changes.
+command: [config, set, default_token_lifetime, '30', --instance, prod]
