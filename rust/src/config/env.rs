@@ -50,13 +50,18 @@ impl Env {
 
     /// Loads the `.env` file named by `GITGUARDIAN_DOTENV_PATH`, or else the one
     /// in the current directory or at the git root. Returns `None` if there is no
-    /// file or `GITGUARDIAN_DONT_LOAD_ENV` is set. Invalid lines are skipped.
-    pub fn dot_env(process: &Env) -> Result<Option<Self>, Error> {
+    /// file or `GITGUARDIAN_DONT_LOAD_ENV` is set. Invalid lines are skipped. If
+    /// `GITGUARDIAN_DOTENV_PATH` names no file, `warnings` gets a message.
+    pub fn dot_env(process: &Env, warnings: &mut Vec<String>) -> Result<Option<Self>, Error> {
         if process.flag(DONT_LOAD_ENV) == Some(true) {
             return Ok(None);
         }
         if let Some(path) = process.get(DOTENV_PATH).filter(|path| !path.is_empty()) {
             let path = absolute(path).unwrap_or_else(|_| PathBuf::from(path));
+            if !path.is_file() {
+                warnings.push(format!("{DOTENV_PATH} does not point to a valid .env file"));
+                return Ok(None);
+            }
             return Self::read_dot_env(path, process)
                 .map(Some)
                 .map_err(|error| error.context(process.location(DOTENV_PATH)));
@@ -146,5 +151,42 @@ impl Env {
             Origin::Process => format!("{name} in the process environment"),
             Origin::DotEnv(path) => format!("{name} in {}", path.display()),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use tempfile::tempdir;
+    use yare::parameterized;
+
+    use super::*;
+
+    /// GIVEN `GITGUARDIAN_DOTENV_PATH` naming a missing file or a directory
+    /// WHEN the `.env` file is loaded
+    /// THEN no file is loaded, and a warning says that the path is not a valid `.env`
+    /// file.
+    #[parameterized(
+        missing_file = { "missing.env" },
+        directory = { "" },
+    )]
+    fn a_dot_env_path_that_names_no_file_loads_nothing(name: &str) {
+        let directory = tempdir().expect("tempdir");
+        let path = directory.path().join(name);
+        let process = Env {
+            origin: Origin::Process,
+            variables: HashMap::from([(
+                DOTENV_PATH.to_owned(),
+                path.to_str().expect("utf-8 path").to_owned(),
+            )]),
+        };
+        let mut warnings = Vec::new();
+
+        let dot_env = Env::dot_env(&process, &mut warnings).expect("no error");
+
+        assert_eq!(dot_env, None);
+        assert_eq!(
+            warnings,
+            ["GITGUARDIAN_DOTENV_PATH does not point to a valid .env file"]
+        );
     }
 }

@@ -1,7 +1,7 @@
 //! Collects the different config sources
 //! - CLI arguments
-//! - Process environment variables
 //! - Environment variables loaded from dotenv
+//! - Process environment variables
 //! - Project-scoped gitguardian YAML config file
 //! - User-scoped gitguardian YAML config file
 //! - Default configuration settings
@@ -90,12 +90,14 @@ pub struct Sources {
     dot_env: Option<Env>,
     local: Option<ConfigFile>,
     global: Option<ConfigFile>,
+    warnings: Vec<String>,
 }
 
 impl Sources {
     pub fn load(args: ArgMatches) -> Result<Self, Error> {
         let process = Env::process();
-        let dot_env = Env::dot_env(&process)?;
+        let mut warnings = Vec::new();
+        let dot_env = Env::dot_env(&process, &mut warnings)?;
         let (local, global) = match argument(&args, "config_path") {
             Some(path) => (None, Some(ConfigFile::read(PathBuf::from(path))?)),
             None => (ConfigFile::local()?, ConfigFile::global()?),
@@ -106,15 +108,34 @@ impl Sources {
             dot_env,
             local,
             global,
+            warnings,
         })
+    }
+
+    /// What the user should know about how the sources were read, such as a
+    /// `GITGUARDIAN_DOTENV_PATH` that names no file.
+    pub fn warnings(&self) -> &[String] {
+        &self.warnings
     }
 
     /// Returns the sources if their config files are version 2 configs. The native
     /// commands call it after `load`. The AI hook reads its config files itself.
+    /// A deprecated key in a config file adds a warning. As in Python, the global
+    /// file is checked first, so its warnings come first.
     pub fn check_versions(self) -> Result<Self, Error> {
+        let mut warnings = self.warnings;
+        let global = self
+            .global
+            .map(|file| file.check_version(&mut warnings))
+            .transpose()?;
+        let local = self
+            .local
+            .map(|file| file.check_version(&mut warnings))
+            .transpose()?;
         Ok(Self {
-            local: self.local.map(ConfigFile::check_version).transpose()?,
-            global: self.global.map(ConfigFile::check_version).transpose()?,
+            local,
+            global,
+            warnings,
             ..self
         })
     }
@@ -134,14 +155,17 @@ impl Sources {
             parameter.push(CommandArg(parse(&text, format!("option {name}"))?));
         }
         if let Some(name) = setting.variable {
-            if let Some(text) = self.process.get(name) {
+            // A variable in `.env` replaces the process one, which is then not
+            // read, even if invalid.
+            let dot_env = self
+                .dot_env
+                .as_ref()
+                .filter(|_| setting.allow_dot_env)
+                .and_then(|dot_env| Some((dot_env.get(name)?, dot_env.location(name))));
+            if let Some((text, location)) = dot_env {
+                parameter.push(DotEnv(parse(text, location)?));
+            } else if let Some(text) = self.process.get(name) {
                 parameter.push(ProcessEnv(parse(text, self.process.location(name))?));
-            }
-            if setting.allow_dot_env
-                && let Some(dot_env) = &self.dot_env
-                && let Some(text) = dot_env.get(name)
-            {
-                parameter.push(DotEnv(parse(text, dot_env.location(name))?));
             }
         }
         if let Some(key) = setting.key {
@@ -248,6 +272,10 @@ mod tests {
     const VARIABLE: &str = "GGSHIELD_TEST_SOURCES_VALUE";
 
     fn sources(arguments: &[&str]) -> Sources {
+        sources_with(arguments, "process", "dotenv")
+    }
+
+    fn sources_with(arguments: &[&str], process_value: &str, dot_env_value: &str) -> Sources {
         let _guard = exclusive();
         let directory = tempdir().expect("tempdir");
         let file = |name: &str, content: &str| {
@@ -255,15 +283,15 @@ mod tests {
             write(&path, content).expect("write");
             path
         };
-        let dot_env_path = file(".env", &format!("{VARIABLE}=dotenv\n"));
+        let dot_env_path = file(".env", &format!("{VARIABLE}={dot_env_value}\n"));
         let local = file("local.yaml", "version: 2\nvalue: local\n");
         let global = file("global.yaml", "version: 2\nvalue: global\n");
         unsafe {
-            set_var(VARIABLE, "process");
+            set_var(VARIABLE, process_value);
             set_var("GITGUARDIAN_DOTENV_PATH", &dot_env_path);
         }
         let process = Env::process();
-        let dot_env = Env::dot_env(&process);
+        let dot_env = Env::dot_env(&process, &mut Vec::new());
         unsafe {
             remove_var(VARIABLE);
             remove_var("GITGUARDIAN_DOTENV_PATH");
@@ -277,17 +305,18 @@ mod tests {
             dot_env: dot_env.expect(".env"),
             local: Some(ConfigFile::read(local).expect("local config")),
             global: Some(ConfigFile::read(global).expect("global config")),
+            warnings: Vec::new(),
         }
     }
 
     /// GIVEN a value on the command line, in the process environment, in `.env` and
     /// in both config files
     /// WHEN a setting that reads all of them, or all but `.env`, is read
-    /// THEN each source contributes its value under its own kind.
+    /// THEN each source contributes its value under its own kind, except the process
+    /// environment, which `.env` hides.
     #[parameterized(
         with_dot_env = { Setting::new(), &[
             ConfigParameterValue::CommandArg("cli"),
-            ConfigParameterValue::ProcessEnv("process"),
             ConfigParameterValue::DotEnv("dotenv"),
             ConfigParameterValue::LocalConfig("local"),
             ConfigParameterValue::GlobalConfig("global"),
@@ -315,6 +344,63 @@ mod tests {
             .map(|value| value.map(String::from))
             .collect();
         assert_eq!(parameter.values(), expected);
+    }
+
+    /// GIVEN an invalid number in the process environment and a valid one in `.env`
+    /// WHEN a number setting that reads `.env`, or one that does not, is read
+    /// THEN the `.env` value hides the invalid one; without `.env`, it is an error.
+    #[parameterized(
+        with_dot_env = { Setting::new(), Some(vec![ConfigParameterValue::DotEnv(30)]) },
+        without_dot_env = { Setting::new().without_dot_env(), None },
+    )]
+    fn a_dot_env_value_hides_an_invalid_process_value(
+        setting: Setting<u32>,
+        expected: Option<Vec<ConfigParameterValue<u32>>>,
+    ) {
+        let sources = sources_with(&["ggshield"], "not a number", "30");
+
+        let parameter = sources.setting(setting.variable(VARIABLE));
+
+        assert_eq!(
+            parameter.ok().map(|parameter| parameter.values().to_vec()),
+            expected
+        );
+    }
+
+    /// GIVEN a local and a global config file, each with the deprecated
+    /// `allow_self_signed`
+    /// WHEN their versions are checked
+    /// THEN the global file's warning comes first.
+    #[test]
+    fn the_global_file_warns_first() {
+        let directory = tempdir().expect("tempdir");
+        let file = |name: &str| {
+            let path = directory.path().join(name);
+            write(&path, "version: 2\nallow_self_signed: true\n").expect("write");
+            ConfigFile::read(path).expect("config")
+        };
+        let sources = Sources {
+            args: Command::new("ggshield").get_matches_from(["ggshield"]),
+            process: Env::process(),
+            dot_env: None,
+            local: Some(file("local.yaml")),
+            global: Some(file("global.yaml")),
+            warnings: Vec::new(),
+        };
+
+        let sources = sources.check_versions().expect("version 2 files");
+
+        let warning = |name: &str| {
+            format!(
+                "{}: The 'allow_self_signed' option is deprecated. Use 'insecure: true' \
+                 instead.",
+                directory.path().join(name).display()
+            )
+        };
+        assert_eq!(
+            sources.warnings(),
+            [warning("global.yaml"), warning("local.yaml")]
+        );
     }
 
     /// GIVEN a global option given after a subcommand

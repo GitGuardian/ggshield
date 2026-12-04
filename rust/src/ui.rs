@@ -48,7 +48,6 @@ impl Ui {
     }
 
     /// Prints `message` as a warning.
-    #[allow(dead_code, reason = "no warning is printed yet")]
     pub fn warning(&self, message: impl Display) {
         self.print(format_args!("{WARNING}Warning:{WARNING:#} {message}"));
     }

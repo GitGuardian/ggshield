@@ -1,0 +1,4 @@
+# A /v1 path at the end of GITGUARDIAN_API_URL is dropped, with a warning.
+command: [api-status]
+env:
+  GITGUARDIAN_API_URL: '{{mock_url}}/v1'

@@ -28,7 +28,7 @@ import yaml
 from . import expected_files
 from .expected_files import CompareMode, WrittenFiles
 from .files import read_utf8, write_utf8
-from .text import canonical_json, diff, indent
+from .text import canonical_json, comparable_data, comparable_text, diff, indent
 
 
 STREAMS = ("stdout", "stderr")
@@ -126,23 +126,28 @@ def _compare_full(expected_dir: Path, stream: str, actual: str) -> Optional[str]
         actual_data = _as_json(actual)
         if actual_data is None:
             return f"{stream}: expected JSON, got:\n{indent(actual or '<empty>')}"
-        if canonical_json(actual_data) == canonical_json(expected_data):
+        expected_json = canonical_json(comparable_data(expected_data))
+        actual_json = canonical_json(comparable_data(actual_data))
+        if actual_json == expected_json:
             return None
         return f"{stream} (JSON, compared as data):\n" + diff(
-            canonical_json(expected_data),
-            canonical_json(actual_data),
+            expected_json,
+            actual_json,
             f"expected/{json_path.name}",
         )
 
     txt_path = expected_dir / f"{stream}.txt"
-    expected = read_utf8(txt_path) if txt_path.exists() else ""
+    expected = comparable_text(read_utf8(txt_path) if txt_path.exists() else "")
+    actual = comparable_text(actual)
     if actual == expected:
         return None
     return f"{stream}:\n" + diff(expected, actual, f"expected/{txt_path.name}")
 
 
 def _compare_contains(stream: str, words: List[str], actual: str) -> Optional[str]:
-    missing = [word for word in words if word not in actual]
+    missing = [
+        word for word in words if comparable_text(word) not in comparable_text(actual)
+    ]
     if not missing:
         return None
     return f"{stream}: missing {', '.join(repr(w) for w in missing)} in:\n" + indent(

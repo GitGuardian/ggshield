@@ -1,0 +1,7 @@
+# The token of the instance in auth_config.yaml has expired: the command fails and
+# tells how to log in again.
+command: [api-status]
+env:
+  GITGUARDIAN_API_KEY: null
+  GITGUARDIAN_API_URL: null
+  GITGUARDIAN_INSTANCE: '{{mock_url}}'
