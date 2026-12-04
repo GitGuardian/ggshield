@@ -49,7 +49,6 @@ thiserror = "2.0.21"
 gg_url = "0.2.0"
 gg_fs = "0.4.0"
 dotenv = { package = "dotenv-ng", version = "1.0.0" }
-log = "0.4.35"
 clap = { version = "4.6.10", features = ["derive"] }
 uuid = "1.24.0"
 gg_credential_store = { git = "https://github.com/GitGuardian/rust-libraries", tag = "gg_credential_store-v0.2.0" }
@@ -58,6 +57,8 @@ gitguardian-api = "0.3.4"
 anstream = "1.0.0"
 anstyle = "1.0.14"
 indicatif = "0.18.6"
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.23", default-features = false, features = ["fmt", "std", "tracing-log"] }
 
 # O_NOFOLLOW and getuid for the cache files' ownership checks, flock for the
 # keyring lock. Already in the tree transitively; std exposes none of them.

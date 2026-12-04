@@ -10,7 +10,7 @@ use std::path::{PathBuf, absolute};
 use dotenv::{EnvLoader, EnvSequence, Error as DotEnvError};
 use gg_fs::locations::project_root;
 use gg_fs::read_to_string;
-use log::warn;
+use tracing::warn;
 
 use crate::config::ConfigError;
 use crate::error::Error;
