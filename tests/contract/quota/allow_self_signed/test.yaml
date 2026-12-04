@@ -1,0 +1,4 @@
+# --allow-self-signed is deprecated: it warns and behaves like --insecure.
+command: [quota, --allow-self-signed]
+# api_calls.yaml is hand-written: a recorded answer would hold the usage of a workspace.
+record_api: false

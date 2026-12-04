@@ -1,0 +1,6 @@
+# The instance comes from the global user config ({{home}}/.gitguardian.yaml).
+command: [quota, --json]
+env:
+  GITGUARDIAN_API_URL: null
+# api_calls.yaml is hand-written: a recorded answer would hold the usage of a workspace.
+record_api: false

@@ -1,0 +1,7 @@
+# GITGUARDIAN_API_KEY wins over the token in auth_config.yaml.
+command: [quota, --json]
+env:
+  GITGUARDIAN_API_URL: null
+  GITGUARDIAN_INSTANCE: '{{mock_url}}'
+# api_calls.yaml is hand-written: a recorded answer would hold the usage of a workspace.
+record_api: false

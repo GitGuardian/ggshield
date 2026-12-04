@@ -1,0 +1,4 @@
+# `ggshield quota --json`: the quota object of the API, as JSON.
+command: [quota, --json]
+# api_calls.yaml is hand-written: a recorded answer would hold the usage of a workspace.
+record_api: false

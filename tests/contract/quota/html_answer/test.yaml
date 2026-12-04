@@ -1,0 +1,4 @@
+# The URL answers 200 with an HTML page (wrong URL, SSO proxy): the command fails.
+command: [quota]
+# api_calls.yaml is hand-written: the real API never gives this answer to a valid key.
+record_api: false

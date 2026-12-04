@@ -1,0 +1,4 @@
+# GITGUARDIAN_API_TIMEOUT must be a whole number of seconds: a usage error, no API call.
+command: [quota]
+env:
+  GITGUARDIAN_API_TIMEOUT: soon
