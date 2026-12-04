@@ -86,7 +86,7 @@ mod tests {
     use yare::parameterized;
 
     use super::*;
-    use crate::test_support::secret_config;
+    use crate::utils::test_utils::secret_config;
 
     /// GIVEN secret scan settings that do or do not need extra token scopes
     /// WHEN the required token scopes are computed

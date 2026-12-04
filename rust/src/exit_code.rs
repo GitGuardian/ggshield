@@ -80,6 +80,7 @@ impl ExitCodePolicy {
             Cause::UnrecognizedAgent
             | Cause::Config(_)
             | Cause::FileSystem(_)
+            | Cause::Output(_)
             | Cause::Tls(_)
             | Cause::UnexpectedResponse(_)
             | Cause::Internal
@@ -92,12 +93,10 @@ impl ExitCodePolicy {
 
 #[cfg(test)]
 mod tests {
-    use gitguardian_api::error::ApiError as ClientApiError;
-    use gitguardian_api::http::StatusCode;
-
     use super::*;
     use crate::subcommands::secret::scan::ai_hook::ApiError;
     use crate::subcommands::secret::scan::ai_hook::config::CredentialStoreError;
+    use crate::utils::test_utils::status_error;
 
     fn server_error() -> Cause {
         ApiError::Status {
@@ -105,13 +104,6 @@ mod tests {
             detail: None,
         }
         .into()
-    }
-
-    fn api_client_status(status: StatusCode) -> Cause {
-        Cause::ApiClient(gitguardian_client::Error::Api(ClientApiError::Status {
-            status,
-            detail: String::new(),
-        }))
     }
 
     /// GIVEN an error
@@ -132,7 +124,7 @@ mod tests {
             (invalid_url, ExitCode::UsageFailure),
             (server_error(), ExitCode::ServerUnavailable),
             (
-                api_client_status(StatusCode::BAD_REQUEST),
+                Cause::ApiClient(status_error(400, "")),
                 ExitCode::GenericFailure,
             ),
             (Cause::Internal, ExitCode::GenericFailure),

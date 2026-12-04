@@ -2,16 +2,16 @@ use std::borrow::Cow;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use bytes::Bytes;
 use gg_credential_store::{CredentialStore, ReadRequest};
 use gg_fs::locations::{Dir, Locations};
 use gg_url::ApiUrl;
+use gitguardian_api::ApiConfig;
 use gitguardian_api::api::v1::api_token::RetrieveCurrentApiToken;
-use gitguardian_api::error::{ApiError, BuildError};
+use gitguardian_api::error::ApiError;
 use gitguardian_api::http::header::USER_AGENT;
-use gitguardian_api::http::{HeaderValue, Request, Response, StatusCode};
+use gitguardian_api::http::{HeaderValue, StatusCode};
 use gitguardian_api::models::api_token::scope::ApiTokenScope;
-use gitguardian_api::{ApiCall, ApiConfig};
+use gitguardian_api::versions::WithVersions;
 use gitguardian_client::ureq::Client;
 use gitguardian_client::{Error as ClientError, RetryPolicy};
 use ureq::Agent;
@@ -55,8 +55,8 @@ pub struct ApiClient {
 }
 
 impl Services {
-    /// Returns the services for `config`.
-    pub fn new(config: &Config) -> Result<Self, Error> {
+    /// Returns the services for `config`, with `ui` for the messages and the progress.
+    pub fn new(config: &Config, ui: Ui) -> Result<Self, Error> {
         let ca_bundle = config.ca_bundle.value().map(PathBuf::as_path);
         let scan_cache = Locations::current()
             .dir(Dir::Cache)
@@ -70,7 +70,7 @@ impl Services {
             )?,
             credential_store: CredentialStore::new()?,
             scan_cache,
-            ui: Ui::new(*config.verbosity.value()),
+            ui,
         })
     }
 
@@ -110,8 +110,8 @@ impl Services {
         let client =
             Client::with_agent(api_config, self.agent.clone()).with_retry_policy(retry_policy);
 
-        let (current_token, secrets_engine_version) =
-            client.send(&WithEngineVersion(RetrieveCurrentApiToken))?;
+        let (current_token, versions) = client.send(&WithVersions(RetrieveCurrentApiToken))?;
+        let current_token = current_token.map_err(ClientError::Api)?;
         let missing_scopes: Vec<ApiTokenScope> = required_scopes
             .iter()
             .filter(|scope| !current_token.scopes.contains(scope))
@@ -125,7 +125,7 @@ impl Services {
             client,
             api_url,
             token: credential.token,
-            secrets_engine_version,
+            secrets_engine_version: versions.secrets_engine_version,
         })
     }
 }
@@ -153,37 +153,12 @@ impl From<ClientError> for Cause {
     }
 }
 
-/// An API call that also returns the version of the secrets engine that the API
-/// reports in the `X-Secrets-Engine-Version` header.
-struct WithEngineVersion<C>(C);
-
-impl<C: ApiCall> ApiCall for WithEngineVersion<C> {
-    type Output = (C::Output, Option<String>);
-
-    fn build(&self, config: &ApiConfig) -> Result<Request<Bytes>, BuildError> {
-        self.0.build(config)
-    }
-
-    fn parse(&self, response: Response<Bytes>) -> Result<Self::Output, ApiError> {
-        let version = response
-            .headers()
-            .get("x-secrets-engine-version")
-            .and_then(|value| value.to_str().ok())
-            .map(str::to_owned);
-        Ok((self.0.parse(response)?, version))
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::utils::test_utils::status_error;
 
-    fn status_error(status: StatusCode) -> ClientError {
-        ClientError::Api(ApiError::Status {
-            status,
-            detail: r#"{"detail": "message"}"#.into(),
-        })
-    }
+    const DETAIL: &str = r#"{"detail": "message"}"#;
 
     /// GIVEN errors of the API client
     /// WHEN they are converted to causes
@@ -192,11 +167,11 @@ mod tests {
     #[test]
     fn client_errors_become_distinct_causes() {
         assert!(matches!(
-            Cause::from(status_error(StatusCode::UNAUTHORIZED)),
+            Cause::from(status_error(401, DETAIL)),
             Cause::Unauthorized
         ));
         assert!(matches!(
-            Cause::from(status_error(StatusCode::BAD_GATEWAY)),
+            Cause::from(status_error(502, DETAIL)),
             Cause::ServerUnavailable(ServerError::Status { status: 502, detail: Some(detail) })
                 if detail == "message"
         ));
@@ -205,7 +180,7 @@ mod tests {
             Cause::ServerUnavailable(ServerError::Transport(_))
         ));
         assert!(matches!(
-            Cause::from(status_error(StatusCode::FORBIDDEN)),
+            Cause::from(status_error(403, DETAIL)),
             Cause::ApiClient(_)
         ));
     }

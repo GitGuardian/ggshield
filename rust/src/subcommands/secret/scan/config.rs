@@ -118,7 +118,7 @@ mod tests {
     use std::collections::BTreeSet;
 
     use super::*;
-    use crate::test_support::secret_config;
+    use crate::utils::test_utils::secret_config;
 
     /// GIVEN ignore lists in the config file and on the command line
     /// WHEN the secret config is built

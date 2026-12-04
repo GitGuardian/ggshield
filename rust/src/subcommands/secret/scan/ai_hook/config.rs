@@ -842,7 +842,7 @@ mod tests {
 
     use std::sync::Mutex;
 
-    use crate::test_support::exclusive;
+    use crate::utils::test_utils::exclusive;
 
     /// GIVEN a variable set both in the real environment and in a `.env`
     /// WHEN it is resolved

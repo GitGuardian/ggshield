@@ -1,10 +1,12 @@
 use std::collections::HashMap;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use gg_fs::{ReadOptions, Trust, WriteOptions, create_dir_all, read_to_string_with, write_with};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use tracing::warn;
 
 use crate::scan_pipeline::Secret;
 use crate::utils::now;
@@ -40,7 +42,7 @@ struct Content {
 
 /// Keeps results without secrets on disk while they are fresh.
 ///
-/// Errors are not reported: a failed lookup is a miss, and a failed store is dropped.
+/// Errors are logged only: a failed lookup is a miss, and a failed store is dropped.
 #[derive(Debug)]
 pub struct ScanCache {
     /// The cache file.
@@ -80,9 +82,17 @@ impl ScanCache {
             trust: Trust::Caller,
             ..ReadOptions::default()
         };
-        read_to_string_with(&self.path, &options)
-            .ok()
-            .and_then(|raw| serde_json::from_str(&raw).ok())
+        let raw = match read_to_string_with(&self.path, &options) {
+            Ok(raw) => raw,
+            Err(error) => {
+                if error.kind() != ErrorKind::NotFound {
+                    warn!("the scan cache could not be read: {error}");
+                }
+                return Content::default();
+            }
+        };
+        serde_json::from_str(&raw)
+            .inspect_err(|error| warn!("{}: invalid scan cache: {error}", self.path.display()))
             .unwrap_or_default()
     }
 
@@ -99,16 +109,19 @@ impl ScanCache {
         content.clean_entries = clean_entries.into_iter().collect();
 
         if let Some(directory) = self.path.parent()
-            && create_dir_all(directory).is_err()
+            && let Err(error) = create_dir_all(directory)
         {
+            warn!("the scan cache could not be written: {error}");
             return;
         }
         let options = WriteOptions {
             durable: false,
             ..WriteOptions::private()
         };
-        if let Ok(json) = serde_json::to_string(&content) {
-            let _ = write_with(&self.path, json, &options);
+        if let Ok(json) = serde_json::to_string(&content)
+            && let Err(error) = write_with(&self.path, json, &options)
+        {
+            warn!("the scan cache could not be written: {error}");
         }
     }
 
@@ -125,6 +138,7 @@ mod tests {
     use yare::parameterized;
 
     use super::*;
+    use crate::utils::test_utils::secret;
 
     const TTL: Duration = Duration::from_secs(900);
 
@@ -137,26 +151,12 @@ mod tests {
         .expect("write");
     }
 
-    fn secret() -> Secret {
-        Secret {
-            policy: "Secrets detection".to_string(),
-            detector_display_name: "AWS Keys".to_string(),
-            matches: Vec::new(),
-            known_secret: false,
-            ignore_reason: None,
-            validity: None,
-            incident_url: None,
-            documentation_url: None,
-            vault: None,
-        }
-    }
-
     /// GIVEN a scan result with or without secrets
     /// WHEN it is stored and looked up again
     /// THEN only the result without secrets is found.
     #[parameterized(
         clean = { Vec::new(), Some(0) },
-        with_secret = { vec![secret()], None },
+        with_secret = { vec![secret("AWS Keys", "a1")], None },
     )]
     fn only_results_without_secrets_are_kept(secrets: Vec<Secret>, expected: Option<usize>) {
         let directory = tempdir().expect("tempdir");
