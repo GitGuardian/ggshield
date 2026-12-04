@@ -120,10 +120,22 @@ impl Sources {
 
     /// Returns the sources if their config files are version 2 configs. The native
     /// commands call it after `load`. The AI hook reads its config files itself.
+    /// A deprecated key in a config file adds a warning. As in Python, the global
+    /// file is checked first, so its warnings come first.
     pub fn check_versions(self) -> Result<Self, Error> {
+        let mut warnings = self.warnings;
+        let global = self
+            .global
+            .map(|file| file.check_version(&mut warnings))
+            .transpose()?;
+        let local = self
+            .local
+            .map(|file| file.check_version(&mut warnings))
+            .transpose()?;
         Ok(Self {
-            local: self.local.map(ConfigFile::check_version).transpose()?,
-            global: self.global.map(ConfigFile::check_version).transpose()?,
+            local,
+            global,
+            warnings,
             ..self
         })
     }
@@ -352,6 +364,42 @@ mod tests {
         assert_eq!(
             parameter.ok().map(|parameter| parameter.values().to_vec()),
             expected
+        );
+    }
+
+    /// GIVEN a local and a global config file, each with the deprecated
+    /// `allow_self_signed`
+    /// WHEN their versions are checked
+    /// THEN the global file's warning comes first.
+    #[test]
+    fn the_global_file_warns_first() {
+        let directory = tempdir().expect("tempdir");
+        let file = |name: &str| {
+            let path = directory.path().join(name);
+            write(&path, "version: 2\nallow_self_signed: true\n").expect("write");
+            ConfigFile::read(path).expect("config")
+        };
+        let sources = Sources {
+            args: Command::new("ggshield").get_matches_from(["ggshield"]),
+            process: Env::process(),
+            dot_env: None,
+            local: Some(file("local.yaml")),
+            global: Some(file("global.yaml")),
+            warnings: Vec::new(),
+        };
+
+        let sources = sources.check_versions().expect("version 2 files");
+
+        let warning = |name: &str| {
+            format!(
+                "{}: The 'allow_self_signed' option is deprecated. Use 'insecure: true' \
+                 instead.",
+                directory.path().join(name).display()
+            )
+        };
+        assert_eq!(
+            sources.warnings(),
+            [warning("global.yaml"), warning("local.yaml")]
         );
     }
 
