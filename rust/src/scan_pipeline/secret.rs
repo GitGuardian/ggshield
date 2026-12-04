@@ -231,7 +231,7 @@ mod tests {
     use yare::parameterized;
 
     use super::*;
-    use crate::test_support::secret_config;
+    use crate::utils::test_utils::{secret, secret_config};
 
     const LINES: [&str; 7] = ["1", "2", "3", "4", "5", "6", "7"];
 
@@ -308,18 +308,11 @@ mod tests {
     #[test]
     fn the_ignore_sha_is_the_one_of_ggshield() {
         let secret = Secret {
-            policy: "Secrets detection".to_string(),
-            detector_display_name: "Generic Client Secret".to_string(),
             matches: vec![
                 ExtendedMatch::new("client_secret".into(), "s3cr3t".into(), &[], None),
                 ExtendedMatch::new("client_id".into(), "my-id".into(), &[], None),
             ],
-            known_secret: false,
-            ignore_reason: None,
-            validity: None,
-            incident_url: None,
-            documentation_url: None,
-            vault: None,
+            ..secret("Generic Client Secret", "s3cr3t")
         };
 
         assert_eq!(
@@ -362,20 +355,8 @@ mod tests {
         expected: Option<IgnoreKind>,
     ) {
         let secret = Secret {
-            policy: "Secrets detection".to_string(),
-            detector_display_name: "AWS Keys".to_string(),
-            matches: vec![ExtendedMatch::new(
-                "client_secret".into(),
-                "s3cr3tv4lu3".into(),
-                &[],
-                None,
-            )],
             known_secret,
-            ignore_reason: None,
-            validity: None,
-            incident_url: None,
-            documentation_url: None,
-            vault: None,
+            ..secret("AWS Keys", "s3cr3tv4lu3")
         };
         let secret_settings = secret_settings.replace("{sha}", &secret.ignore_sha());
         let config = secret_config(

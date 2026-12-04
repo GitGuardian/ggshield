@@ -138,6 +138,7 @@ mod tests {
     use yare::parameterized;
 
     use super::*;
+    use crate::utils::test_utils::secret;
 
     const TTL: Duration = Duration::from_secs(900);
 
@@ -150,26 +151,12 @@ mod tests {
         .expect("write");
     }
 
-    fn secret() -> Secret {
-        Secret {
-            policy: "Secrets detection".to_string(),
-            detector_display_name: "AWS Keys".to_string(),
-            matches: Vec::new(),
-            known_secret: false,
-            ignore_reason: None,
-            validity: None,
-            incident_url: None,
-            documentation_url: None,
-            vault: None,
-        }
-    }
-
     /// GIVEN a scan result with or without secrets
     /// WHEN it is stored and looked up again
     /// THEN only the result without secrets is found.
     #[parameterized(
         clean = { Vec::new(), Some(0) },
-        with_secret = { vec![secret()], None },
+        with_secret = { vec![secret("AWS Keys", "a1")], None },
     )]
     fn only_results_without_secrets_are_kept(secrets: Vec<Secret>, expected: Option<usize>) {
         let directory = tempdir().expect("tempdir");

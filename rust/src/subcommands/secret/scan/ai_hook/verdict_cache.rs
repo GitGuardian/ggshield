@@ -124,7 +124,7 @@ pub fn store_clean_verdict(key: &str) {
 
 #[cfg(test)]
 pub fn with_cache_dir() -> (std::sync::MutexGuard<'static, ()>, tempfile::TempDir) {
-    let guard = crate::test_support::exclusive();
+    let guard = crate::utils::test_utils::exclusive();
     let dir = tempfile::tempdir().expect("tempdir");
     // SAFETY: serialised by the mutex above.
     unsafe { std::env::set_var("GG_CACHE_DIR", dir.path()) };

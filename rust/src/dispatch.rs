@@ -203,7 +203,7 @@ mod tests {
     #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt;
 
-    use crate::test_support::exclusive;
+    use crate::utils::test_utils::exclusive;
 
     /// The canonical path of this test binary, and where it will look for the
     /// launcher.
