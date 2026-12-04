@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use clap::CommandFactory;
 use clap::error::ErrorKind;
-use gg_url::{ApiUrl, DashboardUrl};
+use gg_url::{ApiUrl, DashboardUrl, HttpUrl};
 use serde_yaml_ng::Error as YamlError;
 use tracing::level_filters::LevelFilter;
 
@@ -183,6 +183,18 @@ impl Config {
         if !instance_in_environment {
             for value in api_url.values() {
                 instance.push(value.clone().map(DashboardUrl::from));
+            }
+            // Parsing drops a trailing `/v1` from the API URL. A warning tells about it
+            // when the API URL gives the instance.
+            let raw_api_url =
+                sources.setting::<HttpUrl, _>(Setting::new().variable("GITGUARDIAN_API_URL"))?;
+            if instance_option.value().is_none()
+                && raw_api_url.value().is_some_and(|url| {
+                    let path = url.path();
+                    path.strip_suffix('/').unwrap_or(path).ends_with("/v1")
+                })
+            {
+                warnings.push("Unexpected /v1 path in your URL configuration".to_owned());
             }
         }
 
@@ -437,6 +449,50 @@ mod tests {
         let (config, _) = config(variables, arguments);
 
         assert_eq!(config.instance.value().to_string(), expected);
+    }
+
+    /// GIVEN `GITGUARDIAN_API_URL` with or without a trailing `/v1`, alone or behind
+    /// another instance
+    /// WHEN the config is loaded
+    /// THEN a warning says that the `/v1` path is unexpected, only when the API URL
+    /// gives the instance.
+    #[parameterized(
+        v1 = { &[("GITGUARDIAN_API_URL", "https://gg.example.com/exposed/v1")], &[], true },
+        v1_and_slash = {
+            &[("GITGUARDIAN_API_URL", "https://gg.example.com/exposed/v1/")],
+            &[],
+            true
+        },
+        v1_and_query = {
+            &[("GITGUARDIAN_API_URL", "https://gg.example.com/exposed/v1?x=1")],
+            &[],
+            true
+        },
+        without_v1 = { &[("GITGUARDIAN_API_URL", "https://gg.example.com/exposed")], &[], false },
+        host_named_v1 = { &[("GITGUARDIAN_API_URL", "https://v1")], &[], false },
+        behind_the_variable = {
+            &[
+                ("GITGUARDIAN_API_URL", "https://gg.example.com/exposed/v1"),
+                ("GITGUARDIAN_INSTANCE", "https://gg.example.com"),
+            ],
+            &[],
+            false
+        },
+        behind_the_option = {
+            &[("GITGUARDIAN_API_URL", "https://gg.example.com/exposed/v1")],
+            &["--instance", "https://gg.example.com"],
+            false
+        },
+    )]
+    fn a_v1_path_in_the_api_url_is_a_warning(
+        variables: &[(&str, &str)],
+        arguments: &[&str],
+        expected: bool,
+    ) {
+        let (_, warnings) = config(variables, arguments);
+
+        let warned = warnings.contains(&"Unexpected /v1 path in your URL configuration".to_owned());
+        assert_eq!(warned, expected);
     }
 
     /// GIVEN the deprecated `--allow-self-signed` option
