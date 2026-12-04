@@ -28,6 +28,8 @@ FROM python:3.10.22-slim-trixie@sha256:6ff506466f8b1e981719b468cc0023b8ef000b983
 
 COPY --from=uv /uv /usr/local/bin/uv
 
+RUN pip install requests
+
 RUN \
     apt-get update \
     && apt-get install -y --no-install-recommends gcc libc6-dev \
