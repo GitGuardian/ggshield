@@ -22,6 +22,7 @@ use serde::Deserialize;
 
 use crate::config::ConfigError;
 use crate::error::Error;
+pub use crate::scan_pipeline::AiHookFailurePolicy;
 
 pub const USER_CONFIG_FILENAMES: [&str; 3] =
     [".gitguardian", ".gitguardian.yml", ".gitguardian.yaml"];
@@ -32,16 +33,6 @@ const CURRENT_CONFIG_VERSION: i64 = 2;
 pub const DEFAULT_API_TIMEOUT: u64 = 60;
 pub const MIN_API_TIMEOUT: u64 = 1;
 pub const MAX_API_TIMEOUT: u64 = 3600;
-
-/// `secret.ai_hook_failure_policy`: what the hook does with an event it cannot
-/// scan.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum AiHookFailurePolicy {
-    #[default]
-    Allow,
-    Block,
-}
 
 pub const AI_HOOK_FAILURE_POLICY_ENV_VAR: &str = "GITGUARDIAN_AI_HOOK_FAILURE_POLICY";
 

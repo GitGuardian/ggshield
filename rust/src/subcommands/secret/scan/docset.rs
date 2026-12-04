@@ -5,8 +5,8 @@ use clap::Args;
 use gg_fs::File;
 use serde::{Deserialize, Serialize};
 use serde_json::Deserializer;
-use uuid::Uuid;
 
+use crate::cli::CommandInfo;
 use crate::config::{Config, Sources};
 use crate::error::{Cause, Error};
 use crate::exit_code::ExitCode;
@@ -16,6 +16,7 @@ use crate::scan_pipeline::{
 };
 use crate::services::Services;
 use crate::subcommands::secret::scan::config::SecretScanArgs;
+use crate::telemetry::{ScanOptions, Telemetry};
 
 /// The argument that stands for standard input.
 const STDIN_ARGUMENT: &str = "-";
@@ -30,7 +31,7 @@ pub struct SecretScanDocsetArgs {
 }
 
 /// Scans the documents of the docset files of `args` with the settings of
-/// `secret_scan_args` and reports the secrets found, as the command `command_id`.
+/// `secret_scan_args` and reports the secrets found, as the run `command`.
 /// Results are not cached.
 ///
 /// Returns [`ExitCode::ScanFoundProblems`] if a secret was found. Fails with all
@@ -41,16 +42,19 @@ pub fn run(
     sources: &Sources,
     config: Config,
     services: &Services,
-    command_id: Uuid,
+    command: CommandInfo,
 ) -> Result<ExitCode, Error> {
     let secret_scan_config = secret_scan_args.into_config(sources, config)?;
     let docset = Docset::open(&args.files)?;
+    let telemetry = Telemetry::new(&command, &secret_scan_config.global)
+        .with_scan_options(ScanOptions::from(&secret_scan_config));
     let api_client = services.api_client(
         &secret_scan_config.global,
         &secret_scan_config.required_token_scopes(),
+        &telemetry,
     )?;
-    let scanner = Scanner::Api(ApiScanner::new(api_client, &secret_scan_config, command_id));
-    let output_handlers = output_handlers(&secret_scan_config, command_id, &docset, &services.ui);
+    let scanner = Scanner::Api(ApiScanner::new(api_client, &secret_scan_config));
+    let output_handlers = output_handlers(&secret_scan_config, command.id, &docset, &services.ui);
     let summary = Pipeline::new(None).run(&scanner, docset, output_handlers)?;
     if summary.total_secrets_count > 0 {
         Ok(ExitCode::ScanFoundProblems)
@@ -101,8 +105,6 @@ struct DocsetDocument {
 pub struct DocsetMetadata {
     #[serde(rename = "mode")]
     mode: &'static str,
-    #[serde(rename = "GGShield-Command-Path")]
-    command_path: &'static str,
 }
 
 impl ScanInput for Docset {
@@ -111,10 +113,7 @@ impl ScanInput for Docset {
     const SCAN_TYPE: &'static str = "docset";
 
     fn metadata(&self) -> Self::Metadata {
-        DocsetMetadata {
-            mode: "docset",
-            command_path: "ggshield secret scan docset",
-        }
+        DocsetMetadata { mode: "docset" }
     }
 
     fn total(&self) -> Option<usize> {

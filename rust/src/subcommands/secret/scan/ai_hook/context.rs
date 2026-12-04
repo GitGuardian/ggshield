@@ -4,8 +4,9 @@
 
 use serde_json::Value;
 
-use crate::subcommands::secret::scan::ai_hook::machine::{Header, latin1_header};
+use crate::subcommands::secret::scan::ai_hook::machine::Header;
 use crate::subcommands::secret::scan::ai_hook::payload::Tool;
+use crate::utils::latin1_header_value;
 
 /// File-writing tools, as captured from each agent: Claude Code and Copilot CLI,
 /// Codex, Kiro CLI, Kiro IDE and Mistral Vibe.
@@ -98,7 +99,7 @@ fn header_value(value: &str) -> Option<ureq::http::HeaderValue> {
     if value.is_empty() || value.trim() != value {
         return None;
     }
-    latin1_header(value)
+    latin1_header_value(value)
 }
 
 #[cfg(test)]

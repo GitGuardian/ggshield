@@ -16,11 +16,13 @@ use gitguardian_api::{ApiCall, ApiConfig};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::cli::CommandInfo;
 use crate::config::{Config, ConfigParameterValue};
 use crate::error::Error;
 use crate::exit_code::ExitCode;
 use crate::output::{Format, FormatArgs, Output, styled};
 use crate::services::Services;
+use crate::telemetry::Telemetry;
 
 /// The labels of the text output.
 const KEY: Style = AnsiColor::BrightWhite.on_default().bold();
@@ -98,13 +100,18 @@ impl From<Source> for ConfigSource {
     }
 }
 
-pub fn run(services: &Services, config: &Config, args: &ApiStatusArgs) -> Result<ExitCode, Error> {
+pub fn run(
+    services: &Services,
+    config: &Config,
+    args: &ApiStatusArgs,
+    command: CommandInfo,
+) -> Result<ExitCode, Error> {
     let (instance, instance_source) = match config.instance.values().first() {
         Some(value) => (value.get(), ConfigSource::from(value)),
         None => (config.instance.value(), ConfigSource::Default),
     };
     let (api_key, api_key_source) = api_key(services, config)?;
-    let client = services.client(config, &api_key)?;
+    let client = services.client(config, &api_key, &Telemetry::new(&command, config))?;
 
     let health = client.send(&CheckHealthAnyStatus)?;
     let token = if is_unavailable(health.status) {
