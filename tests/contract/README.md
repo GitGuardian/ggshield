@@ -119,7 +119,23 @@ stdout:
 stderr: full
 ```
 
-`--record` updates the exit code and `full` outputs, and keeps `contains` lists.
+When the two implementations print the same thing in two formats, and the
+difference is intended, `matches` takes regular expressions. Each one must match
+a part of the output; `^` and `$` match at each line. Give an example of both
+formats in the comment of `test.yaml` (`--record` rewrites `expected.yaml` and
+drops its comments):
+
+```yaml
+stderr:
+  matches: ['(\[D\]| DEBUG ThreadId\()']
+```
+
+A stream can have both `contains` and `matches`. Use `matches` only for an
+intended difference: it shows that each output is acceptable, not that both are
+the same.
+
+`--record` updates the exit code and `full` outputs, and keeps `contains` and
+`matches` lists.
 
 On Windows, `\` and `/` are compared as the same character, in outputs and
 written files: Windows prints paths with `\` (`.git\hooks\pre-commit`), and
