@@ -14,7 +14,7 @@ from tests.contract.harness.spec import Spec
 
 SCRIPT = """
 import os, sys
-sys.stdout.write("\\x1b[32m" + os.getcwd() + "\\x1b[0m\\r\\n")
+sys.stdout.buffer.write(("\\x1b[32m" + os.getcwd() + "\\x1b[0m\\r\\n").encode())
 with open("out.txt", "w") as f:
     f.write("written")
 sys.exit(3)

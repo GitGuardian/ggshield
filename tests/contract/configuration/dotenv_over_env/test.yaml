@@ -1,0 +1,6 @@
+# A .env value wins over the same variable in the environment: .env is loaded with
+# override=True. api-status shows which API key it used.
+command: [api-status, --json]
+env:
+  GITGUARDIAN_API_KEY: contract-test-fake-token-env
+  GITGUARDIAN_DONT_LOAD_ENV: null

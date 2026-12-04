@@ -1,0 +1,2 @@
+instance: {{mock_url}}
+allow-self-signed: true

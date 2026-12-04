@@ -1,0 +1,5 @@
+# A config file without `version` is read as a version 1 config: its instance is
+# used, `allow-self-signed` turns into `insecure`, and warnings ask to migrate it.
+command: [api-status]
+env:
+  GITGUARDIAN_API_URL: null

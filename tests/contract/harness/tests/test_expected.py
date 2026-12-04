@@ -4,7 +4,8 @@ from pathlib import Path
 
 import pytest
 
-from tests.contract.harness import expected
+from tests.contract.harness import expected, text
+from tests.contract.harness.expected_files import WrittenFiles
 
 
 def _record_json(tmp_path: Path, stdout: str) -> Path:
@@ -60,3 +61,45 @@ def test_non_ascii_output_round_trips(tmp_path: Path) -> None:
 
     assert (expected_dir / "stdout.txt").read_bytes() == stdout.encode("utf-8")
     assert _validate(expected_dir, stdout) == []
+
+
+@pytest.mark.parametrize("is_windows", [True, False])
+def test_backslashes_read_as_slashes_on_windows_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, is_windows: bool
+) -> None:
+    """
+    GIVEN outputs and written files recorded with / (on Linux or macOS)
+    WHEN a run prints and writes \\ instead, as Windows does
+    THEN they match on Windows, and each one fails elsewhere
+    """
+    monkeypatch.setattr(text, "IS_WINDOWS", is_windows)
+    expected_dir = tmp_path / "expected"
+    expected.record(
+        expected_dir,
+        expected.Outputs(
+            exit_code=0,
+            stdout='{"path": "a/b"}',
+            stderr="added in .git/hooks/pre-commit\n",
+            written=WrittenFiles(
+                files={"work/notes.txt": "a/b\n", "work/config.yaml": "path: a/b\n"}
+            ),
+        ),
+    )
+
+    failures = expected.compare(
+        expected_dir,
+        expected.Outputs(
+            exit_code=0,
+            # JSON-escaped: a replacement in the JSON text would give a//b
+            stdout='{"path": "a\\\\b"}',
+            stderr="added in .git\\hooks\\pre-commit\n",
+            written=WrittenFiles(
+                files={"work/notes.txt": "a\\b\n", "work/config.yaml": "path: a\\b\n"}
+            ),
+        ),
+    )
+
+    if is_windows:
+        assert failures == []
+    else:
+        assert len(failures) == 4

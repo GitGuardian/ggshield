@@ -24,6 +24,11 @@ tests/contract/api_status/json_output/
       config/auth_config.yaml
 ```
 
+Tests are grouped by command. `configuration/` adds cases of the configuration
+that every command shares (the `.env` file, config files, environment variables,
+global options). Like the source tests in `api_status/`, they run `api-status`,
+which shows where the instance and the API key come from.
+
 Files the command writes are found by comparing the sandbox before and after
 the run (the cache folder is left out). In a `.git` folder, only `config` and
 `hooks/` are compared: the index, logs and refs change whenever git runs. A `.git` folder is stored as `_git` under
@@ -115,6 +120,12 @@ stderr: full
 ```
 
 `--record` updates the exit code and `full` outputs, and keeps `contains` lists.
+
+On Windows, `\` and `/` are compared as the same character, in outputs and
+written files: Windows prints paths with `\` (`.git\hooks\pre-commit`), and
+recordings come from Linux or macOS. In JSON output and files compared as
+`data`, this applies to the parsed strings, so JSON escapes are left alone. A `\`
+printed instead of a `/` is only caught on Linux and macOS.
 
 API requests must start with `/exposed`: ggshield treats the mock, on localhost,
 as a self-hosted instance. The mock removes the prefix, and `api_calls.yaml`

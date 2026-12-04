@@ -4,3 +4,4 @@ stderr:
   contains:
   - deprecated
   - --insecure
+  - SSL verification is disabled
