@@ -72,6 +72,7 @@ impl ExitCodePolicy {
             Cause::HookInput(_) => ExitCode::HookInputFailure,
             Cause::Unauthorized
             | Cause::MissingApiKey
+            | Cause::AuthenticationExpired(_)
             | Cause::CredentialStore(_)
             | Cause::TokenStore(_) => ExitCode::AuthenticationFailure,
             Cause::InvalidUrlScheme { .. } | Cause::Usage(_) | Cause::InvalidSetting(_) => {

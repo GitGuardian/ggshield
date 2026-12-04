@@ -6,6 +6,7 @@
 use std::error::Error as StdError;
 use std::io;
 
+use gg_url::DashboardUrl;
 use gitguardian_api::models::api_token::scope::ApiTokenScope;
 
 use crate::config::ConfigError;
@@ -32,6 +33,8 @@ pub enum Cause {
     Unauthorized,
     #[error("a GitGuardian API key is needed to use ggshield")]
     MissingApiKey,
+    #[error("instance '{0}' authentication expired, please authenticate again")]
+    AuthenticationExpired(DashboardUrl),
     #[error(transparent)]
     CredentialStore(#[from] CredentialStoreError),
     #[error(transparent)]
