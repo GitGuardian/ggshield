@@ -1042,9 +1042,9 @@ dependencies = [
 
 [[package]]
 name = "gitguardian-api"
-version = "0.3.4"
+version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fe72d602aeac60d48ae48199029bfe649705a4c830fd7d0b03b0b0bba37ab0be"
+checksum = "617123b74f819dd42642beeb4b518528f34b89b8ac2b9bd5b1794c8c81b4e1f6"
 dependencies = [
  "bytes",
  "chrono",
@@ -1060,9 +1060,9 @@ dependencies = [
 
 [[package]]
 name = "gitguardian-client"
-version = "0.3.4"
+version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "599c6d59d7522e3fb5336fa549dacbafac742c8b7322e7d10be8d3059e4df989"
+checksum = "10a7700eeffb603debfdc1b5640d987db720f3bee202af614e5a602e829c4256"
 dependencies = [
  "bytes",
  "gitguardian-api",
