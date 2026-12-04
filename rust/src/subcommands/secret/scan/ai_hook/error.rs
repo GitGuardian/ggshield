@@ -36,6 +36,7 @@ fn reason(error: &Error) -> String {
         | Cause::Config(_)
         | Cause::FileSystem(_)
         | Cause::Output(_)
+        | Cause::InvalidJson { .. }
         | Cause::ScanFailures(_)
         | Cause::Usage(_)
         | Cause::InvalidSetting(_)
@@ -60,6 +61,7 @@ fn remediation(cause: &Cause) -> Option<String> {
         | Cause::Config(_)
         | Cause::FileSystem(_)
         | Cause::Output(_)
+        | Cause::InvalidJson { .. }
         | Cause::ScanFailures(_)
         | Cause::Usage(_)
         | Cause::InvalidSetting(_)

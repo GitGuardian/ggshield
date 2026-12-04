@@ -1,5 +1,3 @@
-#![allow(dead_code, reason = "no scan command has these options yet")]
-
 use std::num::NonZeroUsize;
 use std::path::PathBuf;
 use std::thread::available_parallelism;

@@ -5,6 +5,7 @@
 //! use the `context` vector to add context-specific information to an error.
 use std::error::Error as StdError;
 use std::io;
+use std::path::PathBuf;
 
 use gitguardian_api::models::api_token::scope::ApiTokenScope;
 
@@ -60,6 +61,12 @@ pub enum Cause {
         .0.iter().map(|error| format!("\n  {error}")).collect::<String>()
     )]
     ScanFailures(Vec<Error>),
+    #[error("cannot read the JSON in {}", .path.display())]
+    InvalidJson {
+        path: PathBuf,
+        #[source]
+        source: serde_json::Error,
+    },
     #[error(transparent)]
     Usage(#[from] clap::Error),
     #[error("invalid setting")]
