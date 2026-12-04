@@ -1,0 +1,2 @@
+# The command takes no argument: an extra one is a usage error, no API call.
+command: [quota, extra]

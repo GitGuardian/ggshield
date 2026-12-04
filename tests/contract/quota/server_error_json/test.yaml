@@ -1,0 +1,4 @@
+# With --json, a server error writes the detail and the HTTP status 500 as JSON to stdout.
+command: [quota, --json]
+# api_calls.yaml is hand-written: the real API never gives this answer to a valid key.
+record_api: false

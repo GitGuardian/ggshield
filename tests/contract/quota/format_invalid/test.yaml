@@ -1,0 +1,2 @@
+# `--format` only accepts text and json: sarif is a usage error, no API call.
+command: [quota, --format, sarif]

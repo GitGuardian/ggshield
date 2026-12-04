@@ -1,0 +1,2 @@
+# An unknown option is a usage error, no API call.
+command: [quota, --no-such-option]

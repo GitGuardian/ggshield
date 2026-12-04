@@ -1,0 +1,6 @@
+# --instance wins over the instance of the global user config (which points nowhere).
+command: [quota, --json, --instance, '{{mock_url}}']
+env:
+  GITGUARDIAN_API_URL: null
+# api_calls.yaml is hand-written: a recorded answer would hold the usage of a workspace.
+record_api: false

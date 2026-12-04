@@ -1,0 +1,7 @@
+exit_code: 0
+stdout:
+  contains:
+  - 'available: 0'
+  - '30 days: 5000'
+  - 'workspace: 5000'
+stderr: full

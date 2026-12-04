@@ -1,0 +1,2 @@
+# --instance needs a URL: anything else is a usage error, no API call.
+command: [quota, --instance, not-a-url]

@@ -1,0 +1,3 @@
+# `ggshield quota --help`. Help text differs between Python (Click) and
+# Rust, so expected/expected.yaml is hand-written: exit code and key words only.
+command: [quota, --help]
