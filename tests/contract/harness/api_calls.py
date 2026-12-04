@@ -24,7 +24,7 @@ import difflib
 import json
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import parse_qsl, urlsplit
 
 import yaml
@@ -49,11 +49,17 @@ class Request:
     def key(self) -> Tuple[str, str, Tuple[Tuple[str, str], ...], str]:
         """What two requests must share to be the same request.
 
-        Query parameters are compared as a sorted list, JSON and form bodies
-        as data.
+        Query parameters are compared as a sorted list, JSON bodies as data. The
+        API reads `True` like `true` and a null member like a missing one, so
+        these compare as equal.
         """
         parts = urlsplit(self.uri)
-        query = tuple(sorted(parse_qsl(parts.query, keep_blank_values=True)))
+        query = tuple(
+            sorted(
+                (name, _comparable_query_value(value))
+                for name, value in parse_qsl(parts.query, keep_blank_values=True)
+            )
+        )
         return (self.method.upper(), parts.path, query, self.pretty_body())
 
     def path(self) -> str:
@@ -66,13 +72,12 @@ class Request:
         return params
 
     def pretty_body(self) -> str:
-        """The body as compared: JSON pretty-printed with sorted keys, a form
-        (OAuth token request) as one decoded `name=value` per line, sorted, else
-        as is."""
+        """The body as compared: JSON pretty-printed with sorted keys and without
+        null members, else as is."""
         if not self.body:
             return ""
         try:
-            return canonical_json(json.loads(self.body))
+            return canonical_json(_without_null_members(json.loads(self.body)))
         except ValueError:
             pass
         fields = form_fields(self.body)
@@ -99,13 +104,33 @@ def form_fields(body: str) -> Optional[List[Tuple[str, str]]]:
     return fields if fields and all(name for name, _ in fields) else None
 
 
+def _comparable_query_value(value: str) -> str:
+    """`value` as compared: a boolean in lower case, any other value as is."""
+    return value.lower() if value.lower() in ("true", "false") else value
+
+
+def _without_null_members(data: Any) -> Any:
+    """`data` without the members of its objects that are null."""
+    if isinstance(data, dict):
+        return {
+            name: _without_null_members(value)
+            for name, value in data.items()
+            if value is not None
+        }
+    if isinstance(data, list):
+        return [_without_null_members(item) for item in data]
+    return data
+
+
 def explain_mismatch(actual: Request, entry: Request) -> str:
     """What differs between a request and a recorded call with the same method
     and path: query parameters, then a diff of the bodies."""
     parts = []
     actual_query, entry_query = actual.query(), entry.query()
     for name in sorted(set(actual_query) | set(entry_query)):
-        if actual_query.get(name) != entry_query.get(name):
+        actual_values = [_comparable_query_value(i) for i in actual_query.get(name, [])]
+        entry_values = [_comparable_query_value(i) for i in entry_query.get(name, [])]
+        if actual_values != entry_values:
             parts.append(
                 f"query parameter {name!r}: recorded {entry_query.get(name)},"
                 f" actual {actual_query.get(name)}"
