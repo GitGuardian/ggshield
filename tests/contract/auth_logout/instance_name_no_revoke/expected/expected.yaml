@@ -1,0 +1,13 @@
+exit_code: 0
+stdout:
+  contains:
+  - Successfully logged out
+  - instance work
+  - removed from your configuration
+  absent:
+  - revoked
+stderr: full
+files:
+  config/auth_config.yaml: data
+file_modes:
+  config/auth_config.yaml: '0600'

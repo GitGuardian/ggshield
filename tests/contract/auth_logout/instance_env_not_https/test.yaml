@@ -1,0 +1,5 @@
+# A default instance URL that is neither HTTPS nor local is refused before any change.
+command: [auth, logout]
+env:
+  GITGUARDIAN_API_URL: null
+  GITGUARDIAN_INSTANCE: 'http://dashboard.example.com'

@@ -1,0 +1,6 @@
+# With --instance, only that instance is logged out. The default instance, which differs, keeps its token.
+command: [auth, logout, --instance, '{{mock_url}}']
+env:
+  GITGUARDIAN_INSTANCE: 'http://localhost:1'
+# api_calls.yaml is hand-written: --record-api would send a real token to the real API.
+record_api: false

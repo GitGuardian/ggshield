@@ -1,0 +1,2 @@
+# An instance selected by its name cannot be revoked: the name is not a valid URL. Nothing changes.
+command: [auth, logout, --instance, work]

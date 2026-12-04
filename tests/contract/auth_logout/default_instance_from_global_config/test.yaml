@@ -1,0 +1,6 @@
+# The default instance can come from the global user config.
+command: [auth, logout]
+env:
+  GITGUARDIAN_API_URL: null
+# api_calls.yaml is hand-written: --record-api would send a real token to the real API.
+record_api: false

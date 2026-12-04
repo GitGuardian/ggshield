@@ -1,0 +1,2 @@
+# `ggshield auth logout --help`. Help text differs between Python (Click) and Rust, so expected/expected.yaml is hand-written: exit code and key words only.
+command: [auth, logout, --help]

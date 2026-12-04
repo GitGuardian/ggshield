@@ -1,0 +1,12 @@
+exit_code: 0
+stdout:
+  contains:
+  - Successfully logged out
+  - '{{mock_url}}'
+  - '{{mock_url}}/'
+  - revoked and removed
+stderr: full
+files:
+  config/auth_config.yaml: data
+file_modes:
+  config/auth_config.yaml: '0600'

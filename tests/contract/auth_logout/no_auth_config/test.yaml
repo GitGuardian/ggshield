@@ -1,0 +1,2 @@
+# Without auth_config.yaml, the default instance is unknown and the command fails.
+command: [auth, logout]

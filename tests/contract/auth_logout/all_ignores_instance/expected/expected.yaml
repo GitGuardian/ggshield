@@ -1,0 +1,14 @@
+exit_code: 0
+stdout:
+  contains:
+  - Successfully logged out
+  - https://dashboard.example.com
+  - https://dashboard.eu.example.com
+  - removed from your configuration
+  absent:
+  - revoked
+stderr: full
+files:
+  config/auth_config.yaml: data
+file_modes:
+  config/auth_config.yaml: '0600'

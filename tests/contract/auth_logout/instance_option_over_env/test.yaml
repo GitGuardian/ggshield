@@ -1,0 +1,6 @@
+# --instance wins over GITGUARDIAN_INSTANCE.
+command: [auth, logout, --instance, '{{mock_url}}']
+env:
+  GITGUARDIAN_INSTANCE: 'https://dashboard.example.com'
+# api_calls.yaml is hand-written: --record-api would send a real token to the real API.
+record_api: false

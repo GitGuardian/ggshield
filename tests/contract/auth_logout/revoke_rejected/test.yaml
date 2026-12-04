@@ -1,0 +1,4 @@
+# The API answers 401 to the revocation (token already revoked or invalid). The command fails and keeps the token.
+command: [auth, logout]
+# api_calls.yaml is hand-written: --record-api would send a real token to the real API.
+record_api: false

@@ -1,0 +1,2 @@
+# With --no-revoke, no API call is sent and the token is only removed from auth_config.yaml.
+command: [auth, logout, --no-revoke]

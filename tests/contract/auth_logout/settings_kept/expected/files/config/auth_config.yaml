@@ -1,0 +1,7 @@
+default_token_lifetime: 30
+instances:
+- accounts:
+  - null
+  default_token_lifetime: 7
+  name: work
+  url: {{mock_url}}

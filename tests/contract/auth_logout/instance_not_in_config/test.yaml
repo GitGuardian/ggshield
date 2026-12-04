@@ -1,0 +1,2 @@
+# An instance that auth_config.yaml does not list is an error and the file is not touched.
+command: [auth, logout, --instance, https://dashboard.example.com]

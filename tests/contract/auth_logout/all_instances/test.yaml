@@ -1,0 +1,4 @@
+# With --all, every instance is revoked and removed, in the order of auth_config.yaml. The second URL has a trailing slash so that both reach the mock.
+command: [auth, logout, --all]
+# api_calls.yaml is hand-written: --record-api would send a real token to the real API.
+record_api: false

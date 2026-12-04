@@ -1,0 +1,4 @@
+# With --all, the first instance is revoked and removed. The second revocation fails: the command stops and keeps the second token.
+command: [auth, logout, --all]
+# api_calls.yaml is hand-written: --record-api would send a real token to the real API.
+record_api: false

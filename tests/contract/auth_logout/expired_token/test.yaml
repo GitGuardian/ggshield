@@ -1,0 +1,4 @@
+# A token whose expiry date has passed is still sent for revocation. The expiry is not checked locally.
+command: [auth, logout]
+# api_calls.yaml is hand-written: --record-api would send a real token to the real API.
+record_api: false

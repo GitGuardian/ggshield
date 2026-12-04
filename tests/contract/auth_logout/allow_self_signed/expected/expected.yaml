@@ -1,0 +1,15 @@
+exit_code: 0
+stdout:
+  contains:
+  - Successfully logged out
+  - '{{mock_url}}'
+  - revoked and removed
+stderr:
+  contains:
+  - deprecated
+  - --insecure
+  - SSL verification is disabled
+files:
+  config/auth_config.yaml: data
+file_modes:
+  config/auth_config.yaml: '0600'

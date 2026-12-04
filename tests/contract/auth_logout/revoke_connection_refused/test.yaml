@@ -1,0 +1,4 @@
+# The instance cannot be reached during the revocation. The command fails and keeps the token.
+command: [auth, logout]
+env:
+  GITGUARDIAN_INSTANCE: 'http://localhost:1'
