@@ -1,0 +1,6 @@
+exit_code: 0
+stdout: full
+stderr:
+  contains:
+  - Config key exit-zero is deprecated, use exit_zero instead
+  - Config key show-secrets is deprecated, use show_secrets instead

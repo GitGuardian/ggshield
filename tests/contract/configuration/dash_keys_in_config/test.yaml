@@ -1,0 +1,3 @@
+# A version 2 config file with keys written with dashes: each one, nested keys
+# included, gets a deprecation warning.
+command: [api-status]
