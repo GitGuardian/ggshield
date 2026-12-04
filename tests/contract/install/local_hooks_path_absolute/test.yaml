@@ -1,0 +1,5 @@
+# An absolute core.hooksPath in the repository config: the hook goes there.
+setup:
+  - [git, init]
+  - [git, config, core.hooksPath, '{{home}}/hooks']
+command: [install, -m, local]

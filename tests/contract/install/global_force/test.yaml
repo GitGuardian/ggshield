@@ -1,0 +1,2 @@
+# --force replaces an existing global hook.
+command: [install, -m, global, -f]

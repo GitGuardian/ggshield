@@ -1,0 +1,4 @@
+# A repeated option keeps its last value (Click): this installs the local pre-push hook.
+setup:
+  - [git, init]
+command: [install, -m, global, -m, local, -t, pre-commit, -t, pre-push]

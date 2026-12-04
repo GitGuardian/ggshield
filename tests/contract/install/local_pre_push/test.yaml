@@ -1,0 +1,4 @@
+# Installs the pre-push hook in a new repository, with the long option names.
+setup:
+  - [git, init]
+command: [install, --mode, local, --hook-type, pre-push]

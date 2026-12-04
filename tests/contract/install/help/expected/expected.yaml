@@ -1,0 +1,9 @@
+exit_code: 0
+stdout:
+  contains:
+  - --mode
+  - --hook-type
+  - --force
+  - --append
+  - claude-code
+stderr: full
