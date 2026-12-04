@@ -111,7 +111,8 @@ impl ConfigFile {
         &self.warnings
     }
 
-    /// Returns the file if it is a version 2 config, with `allow_self_signed` read as
+    /// Returns the file if it is a version 2 config, with a root
+    /// `ignore_known_secrets` read under `secret` and `allow_self_signed` read as
     /// `insecure`. Keys with dashes, which `get` reads under their names with
     /// underscores, and `allow_self_signed` get deprecation warnings, kept in the
     /// file's warnings. Fails for any other version.
@@ -134,6 +135,7 @@ impl ConfigFile {
                         key.replace('-', "_")
                     ));
                 }
+                fix_ignore_known_secrets(&mut content);
                 if fix_allow_self_signed(&mut content) {
                     warnings.push(format!(
                         "{}: The 'allow_self_signed' option is deprecated. Use 'insecure: true' \
@@ -158,19 +160,29 @@ impl ConfigFile {
     }
 }
 
-fn remove(mapping: &mut Mapping, name: &str) -> Option<Value> {
-    if let Some(value) = mapping.remove(name) {
-        return Some(value);
+/// Returns the key of `mapping` named `name`, or else the same name with dashes
+/// instead of underscores.
+fn key_of(mapping: &Mapping, name: &str) -> Option<Value> {
+    if mapping.contains_key(name) {
+        return Some(name.into());
     }
-    let key = mapping
+    mapping
         .keys()
-        .find(|candidate| {
-            candidate
-                .as_str()
-                .is_some_and(|candidate| candidate.replace('-', "_") == name)
-        })?
-        .clone();
-    mapping.remove(&key)
+        .find(|key| {
+            key.as_str()
+                .is_some_and(|key| key.replace('-', "_") == name)
+        })
+        .cloned()
+}
+
+/// Removes the value of `name`, written with underscores or with dashes.
+fn remove(mapping: &mut Mapping, name: &str) -> Option<Value> {
+    mapping.remove(key_of(mapping, name)?)
+}
+
+/// Whether `mapping` has `name`, written with underscores or with dashes.
+fn contains(mapping: &Mapping, name: &str) -> bool {
+    key_of(mapping, name).is_some()
 }
 
 /// Returns the keys with dashes, at any depth, sorted.
@@ -188,6 +200,26 @@ fn dash_keys(value: &Value) -> BTreeSet<String> {
             .collect(),
         Value::Sequence(items) => items.iter().flat_map(dash_keys).collect(),
         _ => BTreeSet::new(),
+    }
+}
+
+/// Moves a root `ignore_known_secrets` under `secret`, where it belongs. A value
+/// already under `secret` wins.
+fn fix_ignore_known_secrets(content: &mut Value) {
+    const KEY: &str = "ignore_known_secrets";
+    let Some(root) = content.as_mapping_mut() else {
+        return;
+    };
+    let Some(value) = remove(root, KEY).filter(|value| !value.is_null()) else {
+        return;
+    };
+    let secret = root
+        .entry("secret".into())
+        .or_insert_with(|| Value::Mapping(Mapping::new()));
+    if let Some(secret) = secret.as_mapping_mut()
+        && !contains(secret, KEY)
+    {
+        secret.insert(KEY.into(), value);
     }
 }
 
@@ -221,6 +253,34 @@ mod tests {
         let path = directory.path().join(".gitguardian.yaml");
         write(&path, yaml).expect("write");
         ConfigFile::read(path).and_then(ConfigFile::check_version)
+    }
+
+    /// GIVEN a version 2 config file with `ignore_known_secrets` at the root, with or
+    /// without dashes, and with or without a value under `secret`
+    /// WHEN it is read
+    /// THEN the root value is read under `secret`, unless `secret` has its own.
+    #[parameterized(
+        root = { "ignore_known_secrets: true\n", Some(true) },
+        root_with_dashes = { "ignore-known-secrets: true\n", Some(true) },
+        next_to_other_secret_keys = {
+            "ignore_known_secrets: true\nsecret:\n  show_secrets: true\n",
+            Some(true)
+        },
+        secret_wins = {
+            "ignore_known_secrets: true\nsecret:\n  ignore_known_secrets: false\n",
+            Some(false)
+        },
+        secret_with_dashes_wins = {
+            "ignore_known_secrets: true\nsecret:\n  ignore-known-secrets: false\n",
+            Some(false)
+        },
+        absent = { "exit_zero: true\n", None },
+    )]
+    fn ignore_known_secrets_at_the_root_is_read_under_secret(yaml: &str, expected: Option<bool>) {
+        let file = read(&format!("version: 2\n{yaml}")).expect("version 2");
+
+        assert_eq!(file.flag("secret.ignore_known_secrets"), expected);
+        assert_eq!(file.flag("ignore_known_secrets"), None);
     }
 
     /// GIVEN a version 2 config file with keys written with dashes, at the root, nested,
