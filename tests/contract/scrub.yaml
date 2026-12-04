@@ -44,7 +44,6 @@ request_headers:
     - GGShield-Version
     - GGShield-Command-Id
     - GGShield-OS-*
-    - GGShield-Python-Version
     - GGShield-Machine-*
     - GGShield-Repository-URL
   absence_recorded: # when not sent, saved as null: must not be sent on replay
