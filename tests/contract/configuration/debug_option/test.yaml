@@ -1,0 +1,3 @@
+# --debug writes debug log lines on stderr. Only their level tag is checked: the
+# lines hold times, process ids and versions.
+command: [api-status, --debug]

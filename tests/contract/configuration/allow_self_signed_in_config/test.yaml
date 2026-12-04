@@ -1,0 +1,3 @@
+# allow_self_signed in a config file is deprecated: it warns and behaves like
+# `insecure: true`.
+command: [api-status]

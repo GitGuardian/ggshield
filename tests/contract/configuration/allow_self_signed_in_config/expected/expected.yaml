@@ -1,0 +1,7 @@
+exit_code: 0
+stdout: full
+stderr:
+  contains:
+  - '''allow_self_signed'''
+  - deprecated
+  - SSL verification is disabled
