@@ -53,6 +53,7 @@ class CompareMode(str, Enum):
     FULL = "full"  # exact text, after placeholders: streams and files
     DATA = "data"  # parsed YAML/JSON, compared as data: written files only
     CONTAINS = "contains"  # {contains: [words]}, hand-written: streams only
+    MATCHES = "matches"  # {matches: [regexes]}, hand-written: streams only
 
 
 # Written files compared as data by default when recorded; others in full
