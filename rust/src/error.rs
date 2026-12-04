@@ -30,6 +30,8 @@ pub enum Cause {
     UnrecognizedAgent,
     #[error("ggshield could not authenticate to GitGuardian")]
     Unauthorized,
+    #[error("a GitGuardian API key is needed to use ggshield")]
+    MissingApiKey,
     #[error(transparent)]
     CredentialStore(#[from] CredentialStoreError),
     #[error(transparent)]

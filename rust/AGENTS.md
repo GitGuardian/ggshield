@@ -31,7 +31,7 @@ For each command, `Subcommand` provides `exit_code_policy(sources)` and `run(ser
 
 Native commands accept version 2 config files only. `main` calls `Sources::check_versions` after `Sources::load`. The AI hook does not, because it reads the config files with its own loader, which also accepts version 1.
 
-`Config` holds the settings that all commands use, such as the instance, the API key, the API timeout and the user agent. A command reads its own settings from `Sources`. A command has its own config type only when some of its settings come from more than the command line. Config types hold data only.
+`Config` holds the settings that all commands use, such as the instance, the API key, the API timeout and the user agent. `Config::load` returns the config and, apart from it, the warnings about the configuration, such as a deprecated setting; `main` shows them through the `Ui`. A command reads its own settings from `Sources`. A command has its own config type only when some of its settings come from more than the command line. Config types hold data only.
 
 ### `services.rs` and `tls.rs`
 

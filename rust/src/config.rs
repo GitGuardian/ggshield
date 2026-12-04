@@ -146,11 +146,12 @@ impl fmt::Debug for ApiKey {
     }
 }
 
-impl TryFrom<&Sources> for Config {
-    type Error = Error;
-
-    fn try_from(sources: &Sources) -> Result<Self, Self::Error> {
+impl Config {
+    /// Returns the config that `sources` give, and what the user should know about
+    /// it, such as a deprecated setting or a URL that ggshield corrected.
+    pub fn load(sources: &Sources) -> Result<(Self, Vec<String>), Error> {
         let config_path = sources.setting(Setting::new().option("config_path"))?;
+        let mut warnings = Vec::new();
 
         let mut instance = sources.setting(
             Setting::new()
@@ -211,6 +212,9 @@ impl TryFrom<&Sources> for Config {
         let allow_self_signed = sources.flag(Setting::new().option("allow_self_signed"));
         if allow_self_signed.value() == Some(&true) {
             insecure.push(CommandArg(true));
+            warnings.push(
+                "The --allow-self-signed option is deprecated. Use --insecure instead.".to_owned(),
+            );
         }
 
         let mut ca_bundle =
@@ -244,7 +248,7 @@ impl TryFrom<&Sources> for Config {
         )?;
         let user_agent = sources.setting(Setting::new().variable("GG_USER_AGENT"))?;
 
-        Ok(Config {
+        let config = Self {
             config_path,
             instance,
             verbosity,
@@ -255,7 +259,8 @@ impl TryFrom<&Sources> for Config {
             api_key,
             api_timeout,
             user_agent,
-        })
+        };
+        Ok((config, warnings))
     }
 }
 
@@ -294,7 +299,7 @@ mod tests {
         "GITGUARDIAN_DONT_LOAD_ENV",
     ];
 
-    fn config(variables: &[(&str, &str)], arguments: &[&str]) -> Config {
+    fn config(variables: &[(&str, &str)], arguments: &[&str]) -> (Config, Vec<String>) {
         let _guard = exclusive();
         let directory = tempdir().expect("tempdir");
         let path = directory.path().join(".gitguardian.yaml");
@@ -319,7 +324,7 @@ mod tests {
             .expect("arguments");
         let config = Sources::load(matches)
             .and_then(Sources::check_versions)
-            .and_then(|sources| Config::try_from(&sources));
+            .and_then(|sources| Config::load(&sources));
         unsafe {
             for (name, value) in saved {
                 match value {
@@ -351,11 +356,25 @@ mod tests {
         variables: &[(&str, &str)],
         expected: Option<&str>,
     ) {
-        let config = config(variables, &[]);
+        let (config, _) = config(variables, &[]);
 
         assert_eq!(
             config.ca_bundle.value().map(PathBuf::as_path),
             expected.map(Path::new)
+        );
+    }
+
+    /// GIVEN the deprecated `--allow-self-signed` option
+    /// WHEN the config is loaded
+    /// THEN certificates are not verified, and a warning says to use `--insecure`.
+    #[test]
+    fn allow_self_signed_is_insecure_with_a_warning() {
+        let (config, warnings) = config(&[], &["--allow-self-signed"]);
+
+        assert!(*config.insecure.value());
+        assert_eq!(
+            warnings,
+            ["The --allow-self-signed option is deprecated. Use --insecure instead."]
         );
     }
 
@@ -371,7 +390,7 @@ mod tests {
         log_file = { &["-v", "--log-file", "run.log"], LevelFilter::TRACE },
     )]
     fn the_options_set_the_verbosity(arguments: &[&str], expected: LevelFilter) {
-        let config = config(&[], arguments);
+        let (config, _) = config(&[], arguments);
 
         assert_eq!(*config.verbosity.value(), expected);
     }
@@ -412,7 +431,7 @@ mod tests {
         arguments: &[&str],
         expected: Option<LogOutput>,
     ) {
-        let config = config(variables, arguments);
+        let (config, _) = config(variables, arguments);
 
         assert_eq!(config.log_output.value(), expected.as_ref());
     }
@@ -424,7 +443,7 @@ mod tests {
     fn the_api_url_gives_the_instance() {
         let api_url = "https://api.eu1.gitguardian.com";
 
-        let config = config(&[("GITGUARDIAN_API_URL", api_url)], &[]);
+        let (config, _) = config(&[("GITGUARDIAN_API_URL", api_url)], &[]);
 
         let expected = DashboardUrl::from(ApiUrl::from_str(api_url).expect("API URL"));
         assert_eq!(config.instance.value(), &expected);
@@ -437,7 +456,7 @@ mod tests {
     fn the_instance_of_the_environment_wins_over_the_api_url() {
         let instance = "https://dashboard.example.com";
 
-        let config = config(
+        let (config, _) = config(
             &[
                 ("GITGUARDIAN_INSTANCE", instance),
                 ("GITGUARDIAN_API_URL", "https://api.eu1.gitguardian.com"),

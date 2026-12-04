@@ -70,9 +70,10 @@ impl ExitCodePolicy {
                 .find(|code| *code != ExitCode::ServerUnavailable)
                 .unwrap_or(ExitCode::ServerUnavailable),
             Cause::HookInput(_) => ExitCode::HookInputFailure,
-            Cause::Unauthorized | Cause::CredentialStore(_) | Cause::TokenStore(_) => {
-                ExitCode::AuthenticationFailure
-            }
+            Cause::Unauthorized
+            | Cause::MissingApiKey
+            | Cause::CredentialStore(_)
+            | Cause::TokenStore(_) => ExitCode::AuthenticationFailure,
             Cause::InvalidUrlScheme { .. } | Cause::Usage(_) | Cause::InvalidSetting(_) => {
                 ExitCode::UsageFailure
             }
