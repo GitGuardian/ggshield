@@ -360,7 +360,7 @@ pub fn encoded_size(config: &Config, doc: &Document) -> usize {
 pub fn multiscan<'a>(
     config: &Config,
     agent: crate::subcommands::secret::scan::ai_hook::payload::Agent,
-    identity: &[Header],
+    extra_headers: &[Header],
     documents: impl IntoIterator<Item = &'a Document>,
 ) -> Result<Vec<DocumentResult>, Error> {
     let payload: Vec<Value> = documents
@@ -369,7 +369,7 @@ pub fn multiscan<'a>(
         .collect();
     let body = Value::Array(payload).to_string();
 
-    let (status, text) = send_with_retries(config, agent, identity, &body)?;
+    let (status, text) = send_with_retries(config, agent, extra_headers, &body)?;
     if status == 401 || status == 403 {
         return Err(Cause::Unauthorized.into());
     }
@@ -394,17 +394,17 @@ pub fn multiscan<'a>(
 fn send_with_retries(
     config: &Config,
     agent: crate::subcommands::secret::scan::ai_hook::payload::Agent,
-    identity: &[Header],
+    extra_headers: &[Header],
     body: &str,
 ) -> Result<(u16, String), Error> {
-    let mut answer = send_once(config, agent, identity, body);
+    let mut answer = send_once(config, agent, extra_headers, body);
     for backoff in RETRY_BACKOFF_SECS {
         match &answer {
             Ok((status, _)) if RETRY_STATUSES.contains(status) => {}
             _ => break,
         }
         std::thread::sleep(std::time::Duration::from_secs(backoff));
-        answer = send_once(config, agent, identity, body);
+        answer = send_once(config, agent, extra_headers, body);
     }
     answer
 }
@@ -412,7 +412,7 @@ fn send_with_retries(
 fn send_once(
     config: &Config,
     agent: crate::subcommands::secret::scan::ai_hook::payload::Agent,
-    identity: &[Header],
+    extra_headers: &[Header],
     body: &str,
 ) -> Result<(u16, String), Error> {
     let url = format!("{}/v1/multiscan?all_secrets=True", config.api_url);
@@ -437,7 +437,7 @@ fn send_once(
             "User-Agent",
             concat!("ggshield-hook/", env!("GGSHIELD_VERSION")),
         );
-    let mut response = identity
+    let mut response = extra_headers
         .iter()
         .fold(request, |request, (name, value)| {
             request.header(*name, value)

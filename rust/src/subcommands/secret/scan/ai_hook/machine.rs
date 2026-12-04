@@ -49,15 +49,6 @@ const SENTINEL_UUID_HEX: [&str; 6] = [
 
 pub type Header = (&'static str, HeaderValue);
 
-/// The `session_id` of `_WARM_UP_EVENT` in ggshield/verticals/ai/installation.py.
-const SETUP_WARM_UP_SESSION_ID: &str = "ggshield-machine-setup";
-
-/// `machine setup` runs its warm-up event through the hook: no agent ran it, so it
-/// must not tell the server this machine's agent has hooks installed.
-pub fn is_setup_warm_up(raw: &serde_json::Value) -> bool {
-    raw.get("session_id").and_then(serde_json::Value::as_str) == Some(SETUP_WARM_UP_SESSION_ID)
-}
-
 /// The `GGShield-Machine-*` headers. The server reads them as latin-1, so a value
 /// latin-1 cannot hold is left out rather than sent mangled.
 pub fn headers(config_opt_out: bool) -> Vec<Header> {
@@ -82,7 +73,7 @@ thread_local! {
     pub static HEADERS_BUILT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-fn latin1_header(value: &str) -> Option<HeaderValue> {
+pub fn latin1_header(value: &str) -> Option<HeaderValue> {
     let bytes: Option<Vec<u8>> = value
         .chars()
         .map(|c| u8::try_from(u32::from(c)).ok())

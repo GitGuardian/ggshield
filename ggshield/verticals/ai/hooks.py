@@ -33,6 +33,7 @@ from ggshield.verticals.ai.mcp import is_mcp_activity_payload, send_mcp_activity
 from .agents import AGENTS
 from .cache import has_clean_verdict, store_clean_verdict, verdict_key
 from .models import (
+    SETUP_WARM_UP_SESSION_ID,
     Agent,
     EventType,
     HookPayload,
@@ -407,13 +408,106 @@ def _detect_agent(data: Dict[str, Any]) -> Agent:
     raise UnrecognizedAgentError()
 
 
-def build_agent_headers(content: str) -> Dict[str, str]:
-    """Additional headers to identify the agent."""
+def is_setup_warm_up(content: str) -> bool:
+    """Whether this is the `machine setup` event, which only reads the token."""
     try:
-        agent = _detect_agent(json.loads(content))
-        return {"Agent-Name": agent.name}
+        data = json.loads(content)
+    except ValueError:
+        return False
+    return isinstance(data, dict) and data.get("session_id") == SETUP_WARM_UP_SESSION_ID
+
+
+def is_agent_invoked(data: Dict[str, Any]) -> bool:
+    """Whether an agent ran this hook. Only these scans carry the hook context."""
+    return data.get("session_id") != SETUP_WARM_UP_SESSION_ID
+
+
+def _header_value(value: str) -> Optional[str]:
+    """`value` if it can be sent as a header as is, else None.
+
+    Same rule as the native hook: latin-1, no control character, no surrounding
+    whitespace. Anything else is dropped rather than sent mangled.
+    """
+    if not value or value != value.strip():
+        return None
+    if any(
+        ord(c) > 0xFF or ord(c) == 0x7F or (ord(c) < 0x20 and c != "\t") for c in value
+    ):
+        return None
+    return value
+
+
+def _first_str(data: Dict[str, Any], *keys: str) -> str:
+    """The first of `keys` holding a non-empty string, as the native hook reads them."""
+    for key in keys:
+        if isinstance(value := data.get(key), str) and value:
+            return value
+    return ""
+
+
+def _mcp_server(tool_name: str) -> str:
+    """The MCP server a tool name spells out, or "" when only discovery could tell."""
+    if tool_name.startswith("mcp__"):
+        return "__".join(tool_name.split("__")[1:-1])
+    if tool_name.startswith("@") and "/" in tool_name:
+        return tool_name[1:].partition("/")[0]
+    return ""
+
+
+# File-writing tools, as captured from each agent: Claude Code and Copilot CLI,
+# Codex, Kiro CLI, Kiro IDE and Mistral Vibe.
+_WRITE_TOOL_NAMES = {
+    "edit",
+    "write",
+    "apply_patch",
+    "fs_write",
+    "str_replace",
+    "file_system.search_replace",
+}
+
+
+def _tool_class(tool: Optional[Tool], tool_name: str) -> str:
+    """shell, read, write, mcp or other; "" for an event without a tool."""
+    if tool is None:
+        return ""
+    if tool == Tool.OTHER:
+        return "write" if tool_name.lower() in _WRITE_TOOL_NAMES else "other"
+    return {Tool.BASH: "shell", Tool.READ: "read", Tool.MCP: "mcp"}[tool]
+
+
+def build_agent_headers(content: str) -> Dict[str, str]:
+    """Headers naming the agent and, when an agent ran the hook, the event context.
+
+    Never tool input or file content: only names and ids the payload carries.
+    """
+    try:
+        data = json.loads(content)
+        agent = _detect_agent(data)
     except Exception:
         return {}
+    headers = {"Agent-Name": agent.name}
+    if not is_agent_invoked(data):
+        return headers
+    tool_name = _first_str(data, "tool_name")
+    try:
+        # The event itself is the last payload, as the scan sees it.
+        tool = parse_hook_input(content)[-1].tool
+    except Exception:
+        tool = None
+    context = {
+        "Hook-Origin": "agent",
+        "Hook-Event": _first_str(data, "hook_event_name", "hookEventName"),
+        "Tool-Name": tool_name,
+        "Tool-Class": _tool_class(tool, tool_name),
+        "MCP-Server": _mcp_server(tool_name),
+        # Cursor names its session a conversation.
+        "Session-Id": _first_str(data, "session_id", "conversation_id"),
+        "Model": _first_str(data, "model"),
+    }
+    for name, value in context.items():
+        if (sendable := _header_value(value)) is not None:
+            headers[name] = sendable
+    return headers
 
 
 def _parse_user_prompt(

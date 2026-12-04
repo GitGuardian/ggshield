@@ -135,6 +135,17 @@ def scan(document):
     }
 
 
+CONTEXT_HEADERS = {
+    "ggshield-hook-origin",
+    "ggshield-hook-event",
+    "ggshield-tool-name",
+    "ggshield-tool-class",
+    "ggshield-mcp-server",
+    "ggshield-session-id",
+    "ggshield-model",
+}
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):  # silence the default stderr spam
         pass
@@ -174,6 +185,12 @@ class Handler(BaseHTTPRequestHandler):
                                 name.lower(): value
                                 for name, value in self.headers.items()
                                 if name.lower().startswith("ggshield-machine-")
+                            },
+                            # The agent marker and event context.
+                            "context": {
+                                name.lower(): value
+                                for name, value in self.headers.items()
+                                if name.lower() in CONTEXT_HEADERS
                             },
                             "body": raw.decode("utf-8", "replace"),
                         }
