@@ -1,0 +1,2 @@
+# A misspelled option is a usage error. Python reports it as an "unexpected extra argument", because the command sets ignore_unknown_options.
+command: [install, -m, local, --froce]

@@ -1,0 +1,5 @@
+# A Husky repository (core.hooksPath .husky/_): the hook goes to .husky/, not into Husky's own folder.
+setup:
+  - [git, init]
+  - [git, config, core.hooksPath, .husky/_]
+command: [install, -m, local]

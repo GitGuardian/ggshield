@@ -1,0 +1,4 @@
+# --append to a hook whose last line has no newline: the ggshield lines start on a line of their own.
+setup:
+  - [git, init, --template=template]
+command: [install, -m, local, -a]

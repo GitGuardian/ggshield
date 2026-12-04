@@ -1,0 +1,4 @@
+# A pre-commit hook already exists: the install fails and leaves it unchanged.
+setup:
+  - [git, init, --template=template]
+command: [install, -m, local]

@@ -1,0 +1,4 @@
+# The hook path is a directory: usage error.
+setup:
+  - [git, init, --template=template]
+command: [install, -m, local]

@@ -47,8 +47,9 @@ def unix_newlines(text: str) -> str:
 
 
 def comparable_text(text: str) -> str:
-    """The text as compared: on Windows, \\ reads as /."""
-    return text.replace("\\", "/") if IS_WINDOWS else text
+    """The text as compared: on Windows, \\ reads as /, and so does an escaped
+    \\\\ (git writes a path into its config files that way)."""
+    return text.replace("\\\\", "/").replace("\\", "/") if IS_WINDOWS else text
 
 
 def comparable_data(data: Any) -> Any:
