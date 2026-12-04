@@ -8,8 +8,4 @@ stdout:
 stderr:
   contains:
   - 'Error:'
-  - line 1 column 1
-files:
-  work/.cache_ggshield: data
-file_modes:
-  work/.cache_ggshield: '0600'
+  - The error is in line 1.

@@ -8,4 +8,4 @@ stdout:
 stderr:
   contains:
   - 'Error:'
-  - line 1 column 1
+  - The error is in line 2.

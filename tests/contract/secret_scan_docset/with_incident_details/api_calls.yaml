@@ -98,7 +98,7 @@ calls:
       x-secrets-engine-version: 0.0.0-test
     body: '{"id": 1001, "date": "2026-01-01T00:00:00Z", "detector": {"name": "generic_high_entropy_secret",
       "display_name": "Generic High Entropy Secret", "nature": "generic", "family": "Any", "detector_group_name":
-      "generic_high_entropy_secret", "detector_group_display_name": "Generic High Entropy Secret"}, "secret_hash":
+      "generic_high_entropy_secret", "detector_group_display_name": "Generic High Entropy Secret", "category": "other"}, "secret_id": 2001, "secret_hash":
       "00a48f033f342801618d08ab70903e7a44872edb27ef643acce698ddc6b7d4fe", "hmsl_hash": "0000000000000000000000000000000000000000000000000000000000000000",
       "gitguardian_url": "https://dashboard.example.com/workspace/1/incidents/1001", "regression": false,
       "status": "TRIGGERED", "assignee_id": null, "assignee_email": null, "occurrences_count": 1, "secret_presence":
@@ -106,4 +106,6 @@ calls:
       0, "in_vcs": 0, "removed_in_vcs": 0}, "ignore_reason": null, "triggered_at": "2026-01-01T00:00:00Z",
       "ignored_at": null, "ignorer_id": null, "ignorer_api_token_id": null, "resolver_id": null, "resolver_api_token_id":
       null, "secret_revoked": false, "severity": "high", "validity": "no_checker", "resolved_at": null,
-      "share_url": null, "tags": [], "feedback_list": []}'
+      "share_url": null, "tags": [], "feedback_list": [], "custom_tags": [],
+      "incident_name": "Generic High Entropy Secret", "risk_score": 50, "severity_rule_id": null,
+      "is_vaulted": false, "public_exposure": null, "destination_tickets": [], "occurrences": []}'
