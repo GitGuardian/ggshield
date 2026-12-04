@@ -21,6 +21,7 @@ from ggshield.core.config.token_store import (
     KeystoreFailure,
 )
 from ggshield.core.config.user_config import SecretConfig
+from ggshield.core.dirs import get_cache_dir
 from ggshield.core.errors import AuthError
 from ggshield.core.filter import init_exclusion_regexes
 from ggshield.core.scan import File, ScanContext, ScanMode, StringScannable
@@ -39,7 +40,9 @@ from ggshield.verticals.ai.agents.claude_code import redact
 from ggshield.verticals.ai.cache import (
     _verdict_cache_path,
     has_clean_verdict,
+    read_private_json,
     verdict_key,
+    write_private_json,
 )
 from ggshield.verticals.ai.hooks import (
     AIHookScanner,
@@ -54,6 +57,7 @@ from ggshield.verticals.ai.hooks import (
 )
 from ggshield.verticals.ai.mcp import send_mcp_activity
 from ggshield.verticals.ai.models import EventType, HookPayload, HookResult, Tool
+from ggshield.verticals.ai.verify import PENDING_FILENAME, RECEIPT_FILENAME
 from ggshield.verticals.secret import SecretScanner
 from ggshield.verticals.secret.secret_scan_collection import IgnoreKind
 from ggshield.verticals.secret.secret_scan_collection import Result as ScanResult
@@ -769,6 +773,155 @@ class TestBatchedPayloadScan:
         assert len(calls) == 2  # 20 + 5, the API's per-call document limit
         sent = [document["filename"] for call in calls for document in call.args[0]]
         assert sorted(sent) == sorted(payload.identifier for payload in payloads)
+
+
+class TestVerifyReceipt:
+    """`machine doctor --verify`: only a fresh scan of the awaited document writes
+    a receipt."""
+
+    CODE = "ggshield-check-0011aabb"
+
+    @staticmethod
+    def _await(agent: str = "cursor", events=("user_prompt",), ttl: float = 60):
+        write_private_json(
+            get_cache_dir() / PENDING_FILENAME,
+            {
+                "code": TestVerifyReceipt.CODE,
+                "agent": agent,
+                "events": list(events),
+                "expires_at": time.time() + ttl,
+            },
+        )
+
+    @staticmethod
+    def _receipt() -> Optional[Dict[str, Any]]:
+        return read_private_json(get_cache_dir() / RECEIPT_FILENAME)
+
+    @staticmethod
+    def _payload(
+        content: str, identifier: str = "id", event_type=EventType.USER_PROMPT
+    ) -> HookPayload:
+        return HookPayload(
+            event_type=event_type,
+            tool=None,
+            content=content,
+            identifier=identifier,
+            agent=Cursor(),
+            raw={},
+        )
+
+    def test_the_awaited_document_writes_a_receipt(self):
+        """GIVEN a pending check for Cursor prompts
+        WHEN a Cursor prompt holding the code is scanned
+        THEN the receipt names the agent and event, without the prompt text."""
+        self._await()
+
+        AIHookScanner(_scanner_per_document())._scan_contents(
+            [self._payload(f"please echo {self.CODE}")]
+        )
+
+        receipt = self._receipt()
+        assert receipt is not None
+        assert receipt.pop("time") == pytest.approx(time.time(), abs=5)
+        assert receipt == {"code": self.CODE, "agent": "cursor", "event": "user_prompt"}
+
+    @pytest.mark.parametrize(
+        "agent, events, content",
+        [
+            pytest.param("codex", ["user_prompt"], CODE, id="another-agent"),
+            pytest.param("cursor", ["pre_tool_use"], CODE, id="another-event"),
+            pytest.param("cursor", ["user_prompt"], "no code", id="another-session"),
+        ],
+    )
+    def test_any_other_document_writes_nothing(self, agent, events, content):
+        """GIVEN a pending check
+        WHEN the scanned document comes from another agent, another event, or
+        another session without the code
+        THEN no receipt is written."""
+        self._await(agent, events)
+
+        AIHookScanner(_scanner_per_document())._scan_contents([self._payload(content)])
+
+        assert self._receipt() is None
+
+    def test_an_expired_check_writes_nothing(self):
+        self._await(ttl=-1)
+
+        AIHookScanner(_scanner_per_document())._scan_contents(
+            [self._payload(self.CODE)]
+        )
+
+        assert self._receipt() is None
+
+    def test_a_cached_verdict_writes_nothing(self):
+        """GIVEN the document holding the code already scanned clean
+        WHEN it comes again and is answered from the verdict cache
+        THEN no receipt is written: nothing was scanned."""
+        hook_scanner = AIHookScanner(_scanner_per_document())
+        hook_scanner._scan_contents([self._payload(self.CODE)])
+        self._await()
+
+        hook_scanner._scan_contents([self._payload(self.CODE)])
+
+        assert self._receipt() is None
+
+    def test_a_skipped_document_writes_nothing_even_if_a_sibling_was_scanned(self):
+        """GIVEN an event whose document holding the code got no answer
+        WHEN another document of the same batch was scanned
+        THEN no receipt is written."""
+        self._await()
+        payloads = [self._payload("other", "answered"), self._payload(self.CODE)]
+
+        AIHookScanner(_scanner_per_document(skipped_urls={"id"}))._scan_contents(
+            payloads
+        )
+
+        assert self._receipt() is None
+
+    def test_an_excluded_read_writes_nothing(self, tmp_path: Path):
+        file = tmp_path / "fixtures" / "code.txt"
+        file.parent.mkdir()
+        file.write_text(self.CODE)
+        self._await(events=["pre_tool_use"])
+        payload = TestBatchedPayloadScan._read_payload(file)
+
+        AIHookScanner(
+            _scanner_per_document(), init_exclusion_regexes(["fixtures/**"])
+        )._scan_contents([payload])
+
+        assert self._receipt() is None
+
+    def test_a_read_of_the_code_file_writes_a_receipt(self, tmp_path: Path):
+        file = tmp_path / "code.txt"
+        file.write_text(f"{self.CODE}\n")
+        self._await(events=["pre_tool_use", "post_tool_use"])
+
+        AIHookScanner(_scanner_per_document())._scan_contents(
+            [TestBatchedPayloadScan._read_payload(file)]
+        )
+
+        receipt = self._receipt()
+        assert receipt is not None and receipt["event"] == "pre_tool_use"
+
+    def test_a_replayed_payload_writes_nothing(self):
+        """GIVEN a prompt holding the code, scanned once
+        WHEN the identical payload comes again, as from a second hook config
+        THEN the duplicate writes no receipt."""
+        content = json.dumps(
+            {
+                "hook_event_name": "beforeSubmitPrompt",
+                "prompt": self.CODE,
+                "cursor_version": "1.2.3",
+            }
+        )
+        scanner = AIHookScanner(_scanner_per_document())
+        self._await()
+        scanner.scan(content)
+        (get_cache_dir() / RECEIPT_FILENAME).unlink()
+
+        scanner.scan(content)
+
+        assert self._receipt() is None
 
 
 class TestHasAlreadyBeenSeen:
