@@ -27,7 +27,7 @@ For each command, `Subcommand` provides `exit_code_policy(sources)` and `run(ser
 
 ### `config/`
 
-`Sources` reads the command line, the process environment, `.env`, the local config file and the global config file. A `Setting` lists where a value can come from. `Sources` returns a `ConfigParameter` with each value and its source, in order of precedence. An invalid value is an error that names its source.
+`Sources` reads the command line, `.env`, the process environment, the local config file and the global config file, in this order of precedence. As in Python, a variable in `.env` hides the same variable in the process environment, which is then not read. A `Setting` lists where a value can come from. `Sources` returns a `ConfigParameter` with each value and its source, in order of precedence. An invalid value is an error that names its source.
 
 Native commands accept version 2 config files only. `main` calls `Sources::check_versions` after `Sources::load`. The AI hook does not, because it reads the config files with its own loader, which also accepts version 1.
 
