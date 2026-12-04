@@ -55,8 +55,8 @@ pub struct ApiClient {
 }
 
 impl Services {
-    /// Returns the services for `config`.
-    pub fn new(config: &Config) -> Result<Self, Error> {
+    /// Returns the services for `config`, with `ui` for the messages and the progress.
+    pub fn new(config: &Config, ui: Ui) -> Result<Self, Error> {
         let ca_bundle = config.ca_bundle.value().map(PathBuf::as_path);
         let scan_cache = Locations::current()
             .dir(Dir::Cache)
@@ -70,7 +70,7 @@ impl Services {
             )?,
             credential_store: CredentialStore::new()?,
             scan_cache,
-            ui: Ui::new(*config.verbosity.value()),
+            ui,
         })
     }
 

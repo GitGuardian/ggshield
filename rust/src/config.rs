@@ -6,15 +6,15 @@
 use std::convert::Infallible;
 use std::fmt;
 use std::io::Error as IoError;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::str::FromStr;
 use std::time::Duration;
 
 use clap::CommandFactory;
 use clap::error::ErrorKind;
 use gg_url::{ApiUrl, DashboardUrl};
-use log::LevelFilter;
 use serde_yaml_ng::Error as YamlError;
+use tracing::level_filters::LevelFilter;
 
 use crate::cli::GGShield;
 use crate::config::config_parameter::ConfigParameterValue::{CommandArg, DotEnv, ProcessEnv};
@@ -26,6 +26,9 @@ mod config_parameter;
 mod env;
 mod file;
 mod sources;
+
+/// The log file value that stands for stderr.
+const STDERR_LOG_FILE: &str = "-";
 
 #[derive(Debug, thiserror::Error)]
 pub enum ConfigError {
@@ -60,12 +63,31 @@ pub struct Config {
     pub config_path: ConfigParameter<PathBuf>,
     pub instance: ConfigParameter<DashboardUrl, HasDefault>,
     pub verbosity: ConfigParameter<LevelFilter, HasDefault>,
+    pub log_output: ConfigParameter<LogOutput>,
     pub insecure: ConfigParameter<bool, HasDefault>,
     pub ca_bundle: ConfigParameter<PathBuf>,
     pub check_for_updates: ConfigParameter<bool, HasDefault>,
     pub api_key: ConfigParameter<ApiKey>,
     pub api_timeout: ConfigParameter<ApiTimeout, HasDefault>,
     pub user_agent: ConfigParameter<String>,
+}
+
+/// Where the log lines of the process go.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LogOutput {
+    Stderr,
+    File(PathBuf),
+}
+
+impl From<PathBuf> for LogOutput {
+    /// Returns the log file at `path`, or stderr if `path` is `-`.
+    fn from(path: PathBuf) -> Self {
+        if path == Path::new(STDERR_LOG_FILE) {
+            Self::Stderr
+        } else {
+            Self::File(path)
+        }
+    }
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -149,12 +171,34 @@ impl TryFrom<&Sources> for Config {
             }
         }
 
+        let log_file = non_empty(
+            sources.setting(
+                Setting::new()
+                    .option("log_file")
+                    .variable("GITGUARDIAN_LOG_FILE"),
+            )?,
+        );
+        let mut log_output: ConfigParameter<LogOutput> = log_file
+            .values()
+            .iter()
+            .map(|path| path.clone().map(LogOutput::from))
+            .collect();
+        if log_output.value().is_none() {
+            let debug = sources.flag(Setting::new().option("debug").key("debug"));
+            log_output = debug
+                .values()
+                .iter()
+                .filter(|debug| *debug.get())
+                .map(|debug| debug.clone().map(|_| LogOutput::Stderr))
+                .collect();
+        }
+
         let verbose = sources.setting::<u8, _>(Setting::new().option("verbose"))?;
-        let debug = sources.flag(Setting::new().option("debug"));
-        let mut verbosity = ConfigParameter::with_default(LevelFilter::Info);
-        match (debug.value().copied(), verbose.value().copied()) {
-            (Some(true), _) | (_, Some(2..)) => verbosity.push(CommandArg(LevelFilter::Trace)),
-            (_, Some(1)) => verbosity.push(CommandArg(LevelFilter::Debug)),
+        let mut verbosity = ConfigParameter::with_default(LevelFilter::INFO);
+        match (log_output.values().first(), verbose.value().copied()) {
+            (Some(output), _) => verbosity.push(output.clone().map(|_| LevelFilter::TRACE)),
+            (None, Some(2..)) => verbosity.push(CommandArg(LevelFilter::TRACE)),
+            (None, Some(1)) => verbosity.push(CommandArg(LevelFilter::DEBUG)),
             _ => {}
         }
 
@@ -169,14 +213,6 @@ impl TryFrom<&Sources> for Config {
             insecure.push(CommandArg(true));
         }
 
-        let non_empty = |parameter: ConfigParameter<PathBuf>| -> ConfigParameter<PathBuf> {
-            parameter
-                .values()
-                .iter()
-                .filter(|path| !path.get().as_os_str().is_empty())
-                .cloned()
-                .collect()
-        };
         let mut ca_bundle =
             non_empty(sources.setting(Setting::new().variable("REQUESTS_CA_BUNDLE"))?);
         if ca_bundle.value().is_none() {
@@ -212,6 +248,7 @@ impl TryFrom<&Sources> for Config {
             config_path,
             instance,
             verbosity,
+            log_output,
             insecure,
             ca_bundle,
             check_for_updates,
@@ -220,6 +257,16 @@ impl TryFrom<&Sources> for Config {
             user_agent,
         })
     }
+}
+
+/// Returns `paths` without the empty paths. An empty path counts as not set.
+fn non_empty(paths: ConfigParameter<PathBuf>) -> ConfigParameter<PathBuf> {
+    paths
+        .values()
+        .iter()
+        .filter(|path| !path.get().as_os_str().is_empty())
+        .cloned()
+        .collect()
 }
 
 #[cfg(test)]
@@ -236,13 +283,14 @@ mod tests {
     use crate::cli::GlobalOptions;
     use crate::test_support::exclusive;
 
-    const VARIABLES: [&str; 7] = [
+    const VARIABLES: [&str; 8] = [
         "GITGUARDIAN_INSTANCE",
         "GITGUARDIAN_API_URL",
         "REQUESTS_CA_BUNDLE",
         "CURL_CA_BUNDLE",
         "GITGUARDIAN_API_KEY",
         "GITGUARDIAN_API_TIMEOUT",
+        "GITGUARDIAN_LOG_FILE",
         "GITGUARDIAN_DONT_LOAD_ENV",
     ];
 
@@ -311,19 +359,62 @@ mod tests {
         );
     }
 
-    /// GIVEN the verbose and debug options
+    /// GIVEN the verbose, debug and log file options
     /// WHEN the config is loaded
-    /// THEN one `-v` shows debug logs, and two or `--debug` show trace logs.
+    /// THEN one `-v` shows debug logs, and two, `--debug` or a log file show trace
+    /// logs.
     #[parameterized(
-        default = { &[], LevelFilter::Info },
-        verbose = { &["-v"], LevelFilter::Debug },
-        very_verbose = { &["-vv"], LevelFilter::Trace },
-        debug = { &["--debug"], LevelFilter::Trace },
+        default = { &[], LevelFilter::INFO },
+        verbose = { &["-v"], LevelFilter::DEBUG },
+        very_verbose = { &["-vv"], LevelFilter::TRACE },
+        debug = { &["--debug"], LevelFilter::TRACE },
+        log_file = { &["-v", "--log-file", "run.log"], LevelFilter::TRACE },
     )]
     fn the_options_set_the_verbosity(arguments: &[&str], expected: LevelFilter) {
         let config = config(&[], arguments);
 
         assert_eq!(*config.verbosity.value(), expected);
+    }
+
+    /// GIVEN the debug and log file options and `GITGUARDIAN_LOG_FILE`
+    /// WHEN the config is loaded
+    /// THEN a log file wins over `--debug`, the option wins over the variable, `-`
+    /// is stderr and an empty variable is ignored.
+    #[parameterized(
+        no_log_output = { &[], &[], None },
+        debug = { &[], &["--debug"], Some(LogOutput::Stderr) },
+        stderr_as_file = { &[], &["--log-file", "-"], Some(LogOutput::Stderr) },
+        file = { &[], &["--log-file", "run.log"], Some(LogOutput::File("run.log".into())) },
+        file_and_debug = {
+            &[],
+            &["--log-file", "run.log", "--debug"],
+            Some(LogOutput::File("run.log".into()))
+        },
+        variable = {
+            &[("GITGUARDIAN_LOG_FILE", "variable.log")],
+            &[],
+            Some(LogOutput::File("variable.log".into()))
+        },
+        variable_and_debug = {
+            &[("GITGUARDIAN_LOG_FILE", "variable.log")],
+            &["--debug"],
+            Some(LogOutput::File("variable.log".into()))
+        },
+        variable_and_option = {
+            &[("GITGUARDIAN_LOG_FILE", "variable.log")],
+            &["--log-file", "run.log"],
+            Some(LogOutput::File("run.log".into()))
+        },
+        empty_variable = { &[("GITGUARDIAN_LOG_FILE", "")], &[], None },
+    )]
+    fn the_log_output_comes_from_the_log_file_or_debug(
+        variables: &[(&str, &str)],
+        arguments: &[&str],
+        expected: Option<LogOutput>,
+    ) {
+        let config = config(variables, arguments);
+
+        assert_eq!(config.log_output.value(), expected.as_ref());
     }
 
     /// GIVEN `GITGUARDIAN_API_URL` without an instance in the environment
