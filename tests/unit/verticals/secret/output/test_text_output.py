@@ -1,8 +1,10 @@
+import re
 from copy import deepcopy
 from unittest import mock
 
 import click
 import pytest
+from pygitguardian.models import Match
 
 from ggshield.core.config.user_config import SecretConfig
 from ggshield.core.scan import StringScannable
@@ -380,3 +382,169 @@ def test_vault_path_in_text_output(
         assert "├─ Vault Type:" not in output
         assert "├─ Vault Name:" not in output
         assert "└─ Secret Path:" not in output
+
+
+@pytest.mark.parametrize(
+    ("patch", "expected"),
+    [
+        pytest.param(
+            "@@ -1,4 +1,5 @@\n line 1\n line 2\n+token = {secret}\n line 3\n line 4\n",
+            """\
+1 1 |  line 1
+2 2 |  line 2
+  3 | +token = {secret}
+               |________________apikey________________|
+3 4 |  line 3
+4 5 |  line 4
+""",
+            id="added_line",
+        ),
+        pytest.param(
+            "@@ -9,2 +9,2 @@\n line 9\n-token = old\n\\ No newline at end of file\n"
+            "+token = {secret}\n\\ No newline at end of file\n",
+            """\
+10    | -token = old
+      | \\ No newline at end of file
+   10 | +token = {secret}
+                 |________________apikey________________|
+      | \\ No newline at end of file
+""",
+            id="last_line_without_newline",
+        ),
+        pytest.param(
+            "@@ -0,0 +1,9 @@\n+a = {secret}\n"
+            + "".join(f"+line {i}\n" for i in range(2, 9))
+            + "+b = {secret}\n",
+            """\
+    | @@ -0,0 +1,9 @@
+  1 | +a = {secret}
+           |________________apikey________________|
+  2 | +line 2
+  3 | +line 3
+...
+  7 | +line 7
+  8 | +line 8
+  9 | +b = {secret}
+           |________________apikey________________|
+""",
+            id="two_matches_apart",
+        ),
+        pytest.param(
+            "@@ -1,3 +1,4 @@\n line 1\n+a = {secret}\n line 2\n line 3\n"
+            "@@ -20,3 +21,4 @@\n line 20\n+b = {secret}\n line 21\n line 22\n",
+            """\
+      | @@ -1,3 +1,4 @@
+ 1  1 |  line 1
+    2 | +a = {secret}
+             |________________apikey________________|
+ 2  3 |  line 2
+ 3  4 |  line 3
+      | @@ -20,3 +21,4 @@
+20 21 |  line 20
+   22 | +b = {secret}
+             |________________apikey________________|
+21 23 |  line 21
+22 24 |  line 22
+""",
+            id="two_hunks",
+        ),
+    ],
+)
+def test_patch_context_lines_order(patch: str, expected: str):
+    """
+    GIVEN a secret in a patch
+    WHEN the text output handler displays it
+    THEN the lines around it are shown in the patch order, with "..." only where
+    lines are skipped
+    """
+    secret = "ghp_" + "a" * 36
+    content = patch.format(secret=secret)
+    matches = [
+        Match(
+            match=secret,
+            match_type="apikey",
+            index_start=m.start(),
+            index_end=m.end() - 1,
+        )
+        for m in re.finditer(secret, content)
+    ]
+    secret_config = SecretConfig(show_secrets=True)
+    result = Result.from_scan_result(
+        StringScannable(url="file.txt", content=content, filemode=Filemode.MODIFY),
+        ScanResultFactory(policy_breaks=[PolicyBreakFactory(matches=matches)]),
+        secret_config,
+    )
+    output_handler = SecretTextOutputHandler(secret_config=secret_config, verbose=True)
+
+    output = click.unstyle(output_handler.process_result(result))
+
+    assert output.endswith(expected.format(secret=secret))
+
+
+def test_multiline_secret_line_not_repeated():
+    """
+    GIVEN a multiline secret followed two lines later by another secret
+    WHEN the text output handler displays them
+    THEN the last line of the multiline secret is shown once, without "..."
+    """
+    multiline = "first half\nsecond half"
+    token = "ghp_" + "a" * 36
+    content = f"line 1\nkey = {multiline}\nline 4\ntoken = {token}\nline 6"
+    matches = [
+        Match(
+            match=value,
+            match_type=match_type,
+            index_start=content.index(value),
+            index_end=content.index(value) + len(value) - 1,
+        )
+        for value, match_type in ((multiline, "key"), (token, "apikey"))
+    ]
+    secret_config = SecretConfig(show_secrets=True)
+    result = Result.from_scan_result(
+        StringScannable(url="file.txt", content=content, filemode=Filemode.FILE),
+        ScanResultFactory(policy_breaks=[PolicyBreakFactory(matches=matches)]),
+        secret_config,
+    )
+    output_handler = SecretTextOutputHandler(secret_config=secret_config, verbose=True)
+
+    output = click.unstyle(output_handler.process_result(result))
+
+    assert output.endswith(
+        f"""\
+1 | line 1
+2 | key = first half
+3 | second half
+    |______key_____|
+4 | line 4
+5 | token = {token}
+            |________________apikey________________|
+6 | line 6
+"""
+    )
+
+
+def test_context_after_multiline_matches_on_same_line():
+    content = "line 1\nkey = first half\nsecond half\nline 4\nline 5\n"
+    matches = [
+        Match(
+            match=value,
+            match_type=match_type,
+            index_start=content.index(value),
+            index_end=content.index(value) + len(value) - 1,
+        )
+        for value, match_type in (
+            ("first half\nsecond", "key"),
+            ("half\nsecond half", "value"),
+        )
+    ]
+    secret_config = SecretConfig(show_secrets=True)
+    result = Result.from_scan_result(
+        StringScannable(url="file.txt", content=content, filemode=Filemode.FILE),
+        ScanResultFactory(policy_breaks=[PolicyBreakFactory(matches=matches)]),
+        secret_config,
+    )
+    output_handler = SecretTextOutputHandler(secret_config=secret_config, verbose=True)
+
+    output = click.unstyle(output_handler.process_result(result))
+
+    assert output.endswith("4 | line 4\n5 | line 5\n")

@@ -155,14 +155,14 @@ class SecretTextOutputHandler(SecretOutputHandler):
 
 
 def leak_message_located(
-    flat_matches: List[Tuple[Line, List[ExtendedMatch]]],
+    flat_matches: List[Tuple[int, Line, List[ExtendedMatch]]],
     is_patch: bool = False,
     clip_long_lines: bool = False,
 ) -> str:
     """
     Display leak message of an incident with location in content.
 
-    :param flat_matches:  a list of tuples mapping a line to a list of matches starting at that line.
+    :param flat_matches:  a list of tuples mapping a line index and a line to a list of matches starting at that line.
     :param padding: The line padding
     :param offset: The offset due to the line display
     :param is_patch: Whether the content is a patch
@@ -170,7 +170,7 @@ def leak_message_located(
     """
     leak_msg = StringIO()
     all_lines = []
-    for line, list_matches in flat_matches:
+    for _, line, list_matches in flat_matches:
         if not list_matches:
             all_lines.append(line)
         for match in list_matches:
@@ -181,17 +181,20 @@ def leak_message_located(
     offset = get_offset(padding, is_patch)
     max_width = shutil.get_terminal_size()[0] - offset if clip_long_lines else 0
 
-    old_line_number: Optional[int] = None
-    for line, matches in flat_matches:
-        line_number = line.pre_index or line.post_index
+    last_displayed_line_index = -1
+    for line_index, line, matches in flat_matches:
         line_content = line.content
 
+        if not matches and line_index <= last_displayed_line_index:
+            # Already shown as a line of the previous multiline secret
+            continue
+
         if (
-            line_number is not None
-            and old_line_number is not None
-            and line_number - old_line_number != 1
+            last_displayed_line_index >= 0
+            and line_index > last_displayed_line_index + 1
         ):
             leak_msg.write(format_line_count_break(padding))
+        last_displayed_line_index = max(last_displayed_line_index, line_index)
 
         if not matches:
             # The current line is just here for context
@@ -203,7 +206,6 @@ def leak_message_located(
             leak_msg.write(f"{display_patch(line_content)}\n")
         else:
             # The current line number matches a found secret
-            assert line_number is not None  # we cannot have secret in patch hunks
             for match in matches:
                 span = match.span
                 if len(match.lines_with_secret) == 1:
@@ -243,42 +245,46 @@ def leak_message_located(
                             min(detector_position[0], secret_position[0]),
                             max(detector_position[1], secret_position[1]),
                         )
-                    line_number += len(match.lines_with_secret) - 1
+                    last_displayed_line_index = max(
+                        last_displayed_line_index, span.line_index_end
+                    )
                 detector_position = int(detector_position[0]), int(detector_position[1])
                 detector = format_detector(match.match_type, *detector_position)
                 leak_msg.write(display_detector(detector, offset))
-
-        old_line_number = line_number
 
     return leak_msg.getvalue()
 
 
 def flatten_secrets_by_line(
     secrets: List[Secret],
-) -> List[Tuple[Line, List[ExtendedMatch]]]:
+) -> List[Tuple[int, Line, List[ExtendedMatch]]]:
     """
     flatten_secrets_by_line turns a list of policy breaks into a list of
-    tuples of (line, list of matches) mapping a line to a list of matches starting
-    at that line. The list is sorted by line number.
+    tuples of (line index, line, list of matches) mapping a line to a list of matches
+    starting at that line. The line index is the index into the list of lines that
+    `match.span` refers to. The list is sorted by line index.
+
+    Line numbers cannot be used to sort the lines of a patch: added and removed lines
+    are numbered separately, and lines like hunk headers have no number.
     """
-    flat_match_dict: Dict[Line, List[ExtendedMatch]] = dict()
+    flat_match_dict: Dict[int, Tuple[Line, List[ExtendedMatch]]] = dict()
     for secret in secrets:
         for match in secret.matches:
             assert isinstance(match, ExtendedMatch)
-            for line in match.lines_before_secret + match.lines_after_secret:
-                if line not in flat_match_dict:
-                    flat_match_dict[line] = []
+            span = match.span
+            first_index = span.line_index_start - len(match.lines_before_secret)
+            for index, line in [
+                *enumerate(match.lines_before_secret, first_index),
+                *enumerate(match.lines_after_secret, span.line_index_end + 1),
+            ]:
+                flat_match_dict.setdefault(index, (line, []))
             # Only add match to the first line, we will handle multiline at formating
             line = match.lines_with_secret[0]
-            if line not in flat_match_dict:
-                flat_match_dict[line] = []
-            flat_match_dict[line].append(match)
-    # Sort the matches per line number
-    ordered_flat_match: List[Tuple[Line, List[ExtendedMatch]]] = sorted(
-        flat_match_dict.items(),
-        key=lambda item: item[0].pre_index or item[0].post_index or -1,
-    )
-    return ordered_flat_match
+            _, line_matches = flat_match_dict.setdefault(
+                span.line_index_start, (line, [])
+            )
+            line_matches.append(match)
+    return [(index, *flat_match_dict[index]) for index in sorted(flat_match_dict)]
 
 
 def secret_header(
