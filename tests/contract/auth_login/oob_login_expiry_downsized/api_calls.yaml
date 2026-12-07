@@ -1,0 +1,48 @@
+calls:
+- request:
+    method: POST
+    uri: /v1/oauth/token
+    headers:
+      Authorization: null
+      Content-Type: application/x-www-form-urlencoded
+    body: grant_type=authorization_code&code=contract-test-code&redirect_uri=urn:ietf:wg:oauth:2.0:oob&client_id=ggshield_oauth&code_verifier={{code_verifier}}&name=contract-test-token&lifetime=3650
+  response:
+    status: 200
+    headers:
+      Content-Type: application/json
+      x-app-version: v0.0.0-test
+      x-secrets-engine-version: 0.0.0-test
+    body: '{"key": "contract-test-fake-token-login", "expire_at_downsized": true}'
+- request:
+    method: GET
+    uri: /v1/token
+    headers:
+      Authorization: Token contract-test-fake-token-login
+      User-Agent: '*'
+    body: null
+  response:
+    status: 200
+    headers:
+      Content-Type: application/json
+      x-app-version: v0.0.0-test
+      x-secrets-engine-version: 0.0.0-test
+    body: '{"id": "00000000-0000-0000-0000-000000000000", "name": "contract-test-token", "account_id": 1, "type": "personal_access_token",
+      "scope": ["scan", "honeytokens:check", "endpoints:send", "ai-discover:send"], "created_at": "2026-01-01T00:00:00Z",
+      "expire_at": "2099-06-15T12:30:00Z", "revoked_at": null, "member_id": 1, "creator_id": 1}'
+- request:
+    method: GET
+    uri: /v1/api_tokens/self
+    headers:
+      Authorization: Token contract-test-fake-token-login
+      User-Agent: '*'
+    body: null
+  response:
+    status: 200
+    headers:
+      Content-Type: application/json
+      x-app-version: v0.0.0-test
+      x-secrets-engine-version: 0.0.0-test
+    body: '{"id": "00000000-0000-0000-0000-000000000000", "name": "contract-test-token", "type": "personal_access_token",
+      "scopes": ["scan", "honeytokens:check", "endpoints:send", "ai-discover:send"], "member_id": 1, "workspace_id": 1, "created_at":
+      "2026-01-01T00:00:00Z", "last_used_at": "2026-01-01T00:00:00Z", "expire_at": null, "revoked_at": null, "status": "active",
+      "creator_id": 1}'

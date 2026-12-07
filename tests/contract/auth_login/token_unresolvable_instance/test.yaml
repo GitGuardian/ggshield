@@ -1,0 +1,5 @@
+# The host of the instance does not resolve (.invalid never does): a usage error, not a connection error.
+command:
+  [auth, login, --method, token, --instance, 'https://nonexistent.invalid']
+env: { GITGUARDIAN_API_URL: null }
+stdin: contract-test-fake-token-login

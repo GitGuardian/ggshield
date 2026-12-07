@@ -1,0 +1,3 @@
+# An SSO URL without /auth/sso/<uuid> is refused.
+command:
+  [auth, login, --method, oob, --sso-url, 'https://dashboard.example.com/login']

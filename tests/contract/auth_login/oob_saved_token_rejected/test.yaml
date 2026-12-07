@@ -1,0 +1,16 @@
+# The saved token is rejected (401): ggshield forgets it and starts the OAuth flow (here aborted at
+# the prompt).
+# stderr is compared whole, as one regex. With no terminal, Python's hidden prompt also prints
+# "Warning: Password input may be echoed.": that line is optional, nothing else is.
+command: [auth, login, --method, oob]
+env:
+  {
+    GITGUARDIAN_API_KEY: null,
+    GITGUARDIAN_API_URL: null,
+    GITGUARDIAN_INSTANCE: '{{mock_url}}',
+  }
+stdin: ''
+# api_calls.yaml is hand-written: logging in needs a token the recording
+# would have to send to the real API.
+record_api: false
+skip_on_windows: hidden prompts read the console on Windows, not stdin

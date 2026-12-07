@@ -18,6 +18,7 @@ from typing import Callable, Dict, List, Set
 
 import requests
 
+from . import pkce
 from .api_calls import (
     Call,
     Request,
@@ -60,6 +61,9 @@ class MockServer(ABC):
         # Problems with the requests ggshield sent, reported by the test
         self.errors: List[str] = []
         self.command_ids: Set[str] = set()
+        # PKCE verifiers sent in OAuth token requests, replaced by
+        # {{code_verifier}} in the request; checked after the run (pkce.py)
+        self.code_verifiers: List[str] = []
 
         server = self
 
@@ -88,6 +92,10 @@ class MockServer(ABC):
                     with server._lock:
                         server.command_ids.add(command_id)
                 body = raw_body.decode("utf-8", "replace") if raw_body else None
+                body, verifier = pkce.collapse_verifier(body)
+                if verifier is not None:
+                    with server._lock:
+                        server.code_verifiers.append(verifier)
                 request = Request(
                     method=self.command,
                     uri=server.normalize(uri),

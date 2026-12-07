@@ -10,7 +10,8 @@ Format:
           headers:                   # only these are checked; others ignored
             Authorization: Token {{api_key}}   # compared exactly
             User-Agent: '*'                    # must be present, any value
-          body: null                 # text, or null
+          body: null                 # text, or null; JSON and form bodies
+                                     # (a=1&b=2) are compared as data
         response:
           status: 200
           headers: {Content-Type: application/json, X-App-Version: v0.0.0-test}
@@ -48,7 +49,8 @@ class Request:
     def key(self) -> Tuple[str, str, Tuple[Tuple[str, str], ...], str]:
         """What two requests must share to be the same request.
 
-        Query parameters are compared as a sorted list, JSON bodies as data.
+        Query parameters are compared as a sorted list, JSON and form bodies
+        as data.
         """
         parts = urlsplit(self.uri)
         query = tuple(sorted(parse_qsl(parts.query, keep_blank_values=True)))
@@ -64,19 +66,37 @@ class Request:
         return params
 
     def pretty_body(self) -> str:
-        """The body as compared: JSON pretty-printed with sorted keys, else as is."""
+        """The body as compared: JSON pretty-printed with sorted keys, a form
+        (OAuth token request) as one decoded `name=value` per line, sorted, else
+        as is."""
         if not self.body:
             return ""
         try:
             return canonical_json(json.loads(self.body))
         except ValueError:
-            return self.body if self.body.endswith("\n") else self.body + "\n"
+            pass
+        fields = form_fields(self.body)
+        if fields is not None:
+            return "".join(f"{name}={value}\n" for name, value in sorted(fields))
+        return self.body if self.body.endswith("\n") else self.body + "\n"
 
     def describe(self) -> str:
         text = f"{self.method.upper()} {self.uri}"
         if self.body:
             text += "\n  body:\n" + indent(self.pretty_body())
         return text
+
+
+def form_fields(body: str) -> Optional[List[Tuple[str, str]]]:
+    """The fields of an application/x-www-form-urlencoded body, or None when
+    `body` is not one (text without `=`, spaces or line breaks)."""
+    if any(char in body for char in " \n\r\t"):
+        return None
+    try:
+        fields = parse_qsl(body, keep_blank_values=True, strict_parsing=True)
+    except ValueError:
+        return None
+    return fields if fields and all(name for name, _ in fields) else None
 
 
 def explain_mismatch(actual: Request, entry: Request) -> str:

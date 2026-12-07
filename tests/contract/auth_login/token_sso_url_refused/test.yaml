@@ -1,0 +1,11 @@
+# --sso-url is only for the web and oob methods.
+command:
+  [
+    auth,
+    login,
+    --method,
+    token,
+    --sso-url,
+    '{{mock_url}}/auth/sso/00000000-0000-0000-0000-000000000000',
+  ]
+stdin: contract-test-fake-token-login

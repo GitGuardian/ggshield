@@ -1,0 +1,11 @@
+default_token_lifetime: null
+instances:
+- accounts:
+  - expire_at: null
+    token: contract-test-fake-token-login
+    token_name: contract-test-token
+    type: personal_access_token
+    workspace_id: 1
+  default_token_lifetime: null
+  name: null
+  url: {{mock_url}}

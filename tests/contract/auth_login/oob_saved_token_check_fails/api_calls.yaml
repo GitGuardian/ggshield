@@ -1,0 +1,15 @@
+calls:
+- request:
+    method: GET
+    uri: /v1/metadata
+    headers:
+      Authorization: Token contract-test-fake-token-config
+      User-Agent: '*'
+    body: null
+  response:
+    status: 500
+    headers:
+      Content-Type: application/json
+      x-app-version: v0.0.0-test
+      x-secrets-engine-version: 0.0.0-test
+    body: '{"detail": "Internal server error."}'

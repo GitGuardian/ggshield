@@ -1,0 +1,5 @@
+exit_code: 128
+stdout: full
+stderr: full
+browser:
+- 301 {{mock_url}}/authentication-error?message=Maximum+number+of+personal+access+tokens+reached.+Could+not+provision+a+new+personal+access+token.%0AGo+to+your+workspace+to+manage+your+tokens%3A+{{mock_url:urlencoded}}%2Fapi%2Fpersonal-access-tokens

@@ -1,0 +1,2 @@
+Error: GitGuardian server is not responding.
+Details: Internal server error.

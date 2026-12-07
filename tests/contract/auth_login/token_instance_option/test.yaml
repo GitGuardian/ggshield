@@ -1,0 +1,7 @@
+# --instance selects the instance; since it is not the default one, ggshield tells how to make it the default.
+command: [auth, login, --method, token, --instance, '{{mock_url}}']
+env: { GITGUARDIAN_API_URL: null }
+stdin: contract-test-fake-token-login
+# api_calls.yaml is hand-written: logging in needs a token the recording
+# would have to send to the real API.
+record_api: false

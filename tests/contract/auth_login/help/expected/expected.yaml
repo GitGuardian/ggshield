@@ -1,0 +1,10 @@
+exit_code: 0
+stdout:
+  contains:
+  - --method
+  - --instance
+  - --scopes
+  - --sso-url
+  - --token-name
+  - --lifetime
+stderr: full

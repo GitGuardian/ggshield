@@ -1,0 +1,9 @@
+# An instance the user is logged in to, with a token that expires (fabricated token).
+instances:
+- url: {{mock_url}}
+  accounts:
+  - workspace_id: 1
+    token: contract-test-fake-token-config
+    type: PAT
+    token_name: contract-test-token
+    expire_at: 2099-06-15T23:30:00-05:00

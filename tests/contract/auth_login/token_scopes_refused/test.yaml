@@ -1,0 +1,3 @@
+# --scopes is only for the web and oob methods.
+command: [auth, login, --method, token, --scopes, 'sources:read']
+stdin: contract-test-fake-token-login

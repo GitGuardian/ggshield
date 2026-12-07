@@ -16,6 +16,8 @@
       matches: ['^Usage: ']      # hand-written: each regex must match a part
       absent: [--all]            # optional: these words must not appear
     files: ...                   # written files: see expected_files.py
+    browser:                     # web login only: what the localhost server
+    - 301 {{mock_url}}/authenticated  # answered each call (browser.py)
 """
 
 from __future__ import annotations
@@ -49,6 +51,8 @@ class Outputs:
     stdout: str
     stderr: str
     written: WrittenFiles = field(default_factory=WrittenFiles)
+    # Web login (`browser:` in test.yaml): the answer to each call, else None
+    browser: Optional[List[str]] = None
 
 
 def _as_json(text: str) -> Optional[Any]:
@@ -92,6 +96,8 @@ def record(expected_dir: Path, outputs: Outputs) -> None:
             write_utf8(expected_dir / f"{stream}.txt", text)
 
     spec.update(expected_files.record(expected_dir, outputs.written, previous))
+    if outputs.browser is not None:
+        spec["browser"] = outputs.browser
 
     write_utf8(
         expected_dir / "expected.yaml",
@@ -131,6 +137,13 @@ def compare(expected_dir: Path, outputs: Outputs) -> List[str]:
             failures.append(failure)
 
     failures += expected_files.compare(expected_dir, outputs.written, spec)
+
+    expected_browser = spec.get("browser")
+    if expected_browser != outputs.browser:
+        failures.append(
+            f"browser (callback answer): expected {expected_browser!r},"
+            f" got {outputs.browser!r}"
+        )
     return failures
 
 

@@ -1,0 +1,9 @@
+# An instance the user was logged in to; the API no longer accepts the token (fabricated).
+instances:
+- url: {{mock_url}}
+  accounts:
+  - workspace_id: 1
+    token: contract-test-fake-token-config
+    type: PAT
+    token_name: contract-test-token
+    expire_at: null

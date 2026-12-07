@@ -54,6 +54,9 @@ env: # optional; a null value unsets the variable
   GITGUARDIAN_INSTANCE: null
 stdin: '...' # optional
 record_api: false # optional: api_calls.yaml is hand-written, see below
+browser: # optional: the harness answers a web login, see "OAuth logins"
+  code: contract-test-code
+skip_on_windows: hidden prompts read the console on Windows # optional
 ```
 
 Placeholders, replaced as plain text in the command, env, stdin and text files
@@ -61,7 +64,10 @@ of `work/`, and turned back into placeholders in the outputs: `{{work}}`,
 `{{home}}`, `{{config}}`, `{{cache}}`, `{{data}}` (ggshield's folders),
 `{{tmp}}` (the test's temporary root, also `TMPDIR`) and `{{mock_url}}`. The
 most specific placeholder wins: a file in the cache shows as `{{cache}}/...`,
-not `{{tmp}}/cache/...`.
+not `{{tmp}}/cache/...`. A value URL-encoded (a URL inside a query) is turned
+back into its own placeholder, `{{mock_url:urlencoded}}` for example, so the
+encoding is still compared. OAuth logins add three placeholders, for values
+that change on every run: see "OAuth logins".
 
 `{{command_id}}` only appears in outputs. ggshield sends a random id in the
 `GGShield-Command-Id` header on every run, and JSON output repeats it. When the
@@ -115,6 +121,50 @@ Use fabricated secrets only (or GitGuardian's test tokens). `work/`,
 (`.gitguardian.yaml`), so a real secret committed there would not be caught.
 They are also kept byte for byte: pre-commit formatters skip them and
 `.gitattributes` turns off line-ending conversion.
+
+## OAuth logins
+
+`auth login` gets a token in two steps: the user signs in on the dashboard, which
+gives a code, then ggshield exchanges the code for a token
+(`POST /v1/oauth/token`). The harness stands in for the user and the dashboard,
+so both login methods can be tested end to end.
+
+- `--method oob` prints an authorize URL and reads the code from stdin: give
+  it in `stdin`.
+- The web method prints the authorize URL, opens it in the browser, and waits
+  on a localhost server for the browser to come back with the code. With
+  `browser:` in `test.yaml`, the harness reads the URL as the command prints it
+  (stdout or stderr), and calls that server with the query parameters given
+  (`code: ...`, or `error: access_denied`), plus the `state` of the URL. Give
+  `state` to send another one, or `state: null` to send none. A list makes one
+  call per entry, in order (a forged call, then the genuine one). What the
+  server answers each call (a redirect to the dashboard's success or error page)
+  is saved as `browser` in `expected.yaml`.
+
+`BROWSER` is a script that writes down the URLs it is given: the command must
+open the URL it printed, once, with `$BROWSER` (Python's `webbrowser` honours
+it; a Rust port must too). A command that opens a browser in a test without
+`browser:` fails. When the redirect_uri is not `http://localhost:<port>`, the
+command is stopped at once. Problems of this kind (no URL, a call that fails,
+the wrong URL opened) fail the test and are never recorded.
+
+PKCE values are random: the token request sends a `code_verifier` whose SHA-256
+is the `code_challenge` of the authorize URL. The mock replaces the verifier
+with `{{code_verifier}}` before matching the request, and the challenge shows as
+`{{code_challenge}}` in the outputs. What is checked instead, with the API
+calls: the two belong together (S256), have the format of RFC 7636, and the
+verifier is random (never sent twice in a pytest session).
+`{{callback_port}}` is the port of the web login's localhost server: only the
+port is replaced, so the host and the encoding around it are still compared.
+
+Form bodies (`a=1&b=2`, as in the token request) are compared as data, like
+JSON: field order and URL encoding don't matter.
+
+The command runs with no controlling terminal, so hidden prompts (the token
+of `--method token`, the code of `--method oob`) read stdin instead of waiting
+for the developer. On Windows, they read the console instead, and `BROWSER` is
+not set: tests with `browser:` are skipped there, and so are tests marked with
+`skip_on_windows: <reason>` in `test.yaml` (those that reach a hidden prompt).
 
 ## Comparing
 

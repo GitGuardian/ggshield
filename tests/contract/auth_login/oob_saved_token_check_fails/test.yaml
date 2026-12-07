@@ -1,0 +1,13 @@
+# Checking the saved token fails with a server error (500): the login stops with an error, it does
+# not start the OAuth flow.
+command: [auth, login, --method, oob]
+env:
+  {
+    GITGUARDIAN_API_KEY: null,
+    GITGUARDIAN_API_URL: null,
+    GITGUARDIAN_INSTANCE: '{{mock_url}}',
+  }
+stdin: ''
+# api_calls.yaml is hand-written: logging in needs a token the recording
+# would have to send to the real API.
+record_api: false
