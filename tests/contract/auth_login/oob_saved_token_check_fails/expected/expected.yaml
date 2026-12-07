@@ -1,3 +1,5 @@
 exit_code: 4
 stdout: full
-stderr: full
+stderr:
+  matches:
+  - '\A(Error: GitGuardian server is not responding\.\nDetails: Internal server error\.\n|Error: the GitGuardian API answered with HTTP 500: Internal server error\.\n  Failed to check the token stored for \{\{mock_url\}\}\.\n)\Z'

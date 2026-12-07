@@ -1,5 +1,8 @@
 # Checking the saved token fails with a server error (500): the login stops with an error, it does
 # not start the OAuth flow.
+# The error differs: Python prints "GitGuardian server is not responding." and "Details: Internal
+# server error.", Rust prints "the GitGuardian API answered with HTTP 500: Internal server error."
+# with "Failed to check the token stored for <instance>." as context.
 command: [auth, login, --method, oob]
 env:
   {

@@ -1,4 +1,5 @@
-//! `ggshield`: `secret scan ai-hook` and `api-status` in Rust, everything else in Python.
+//! `ggshield`: `secret scan ai-hook`, `api-status` and `auth login` in Rust, everything
+//! else in Python.
 //!
 //! This is the `ggshield` the standalone bundle puts on the PATH, so a bug in
 //! `dispatch` breaks every ggshield command, not just the hook. See

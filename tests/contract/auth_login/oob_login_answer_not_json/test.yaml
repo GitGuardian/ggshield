@@ -1,6 +1,9 @@
 # The token request is answered with an HTML page: the login fails, and nothing is saved.
 # stderr is compared whole, as one regex. With no terminal, Python's hidden prompt also prints
 # "Warning: Password input may be echoed.": that line is optional, nothing else is.
+# The error differs: Python prints "Server response is not JSON (HTTP code: 200).", Rust prints
+# "failed to deserialize 200 OK response: expected value at line 1 column 1. Response body: ..."
+# with "Unexpected answer from <instance>. Check your instance URL settings." as context.
 command: [auth, login, --method, oob, --token-name, contract-test-token]
 env: { GITGUARDIAN_API_KEY: null }
 stdin: "contract-test-code\n"

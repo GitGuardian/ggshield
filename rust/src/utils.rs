@@ -2,6 +2,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use gitguardian_api::http::HeaderValue;
 
+pub mod browser;
+pub mod interrupt;
 #[cfg(test)]
 pub mod test_utils;
 

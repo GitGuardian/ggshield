@@ -1,3 +1,5 @@
 exit_code: 128
 stdout: full
-stderr: full
+stderr:
+  matches:
+  - '\A(Error: This token does not have the scan scope\.|Error: the GitGuardian token is missing the required scopes: scan)\n\Z'

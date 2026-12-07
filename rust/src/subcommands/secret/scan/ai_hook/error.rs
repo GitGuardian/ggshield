@@ -37,6 +37,7 @@ fn reason(error: &Error) -> String {
         | Cause::MissingScopes(_)
         | Cause::Config(_)
         | Cause::FileSystem(_)
+        | Cause::Input(_)
         | Cause::Output(_)
         | Cause::InvalidJson { .. }
         | Cause::ScanFailures(_)
@@ -44,7 +45,9 @@ fn reason(error: &Error) -> String {
         | Cause::InvalidSetting(_)
         | Cause::Unsupported(_)
         | Cause::SourceNotFound
-        | Cause::QuotaLimitReached => summary.to_string(),
+        | Cause::QuotaLimitReached
+        | Cause::Aborted
+        | Cause::Login(_) => summary.to_string(),
         Cause::InvalidUrlScheme { .. }
         | Cause::Tls(_)
         | Cause::ServerUnavailable(_)
@@ -64,6 +67,7 @@ fn remediation(cause: &Cause) -> Option<String> {
         | Cause::MissingScopes(_)
         | Cause::Config(_)
         | Cause::FileSystem(_)
+        | Cause::Input(_)
         | Cause::Output(_)
         | Cause::InvalidJson { .. }
         | Cause::ScanFailures(_)
@@ -71,7 +75,9 @@ fn remediation(cause: &Cause) -> Option<String> {
         | Cause::InvalidSetting(_)
         | Cause::Unsupported(_)
         | Cause::SourceNotFound
-        | Cause::QuotaLimitReached => None,
+        | Cause::QuotaLimitReached
+        | Cause::Aborted
+        | Cause::Login(_) => None,
         Cause::UnrecognizedAgent => {
             Some("Update ggshield, as this agent may need a newer version.".into())
         }

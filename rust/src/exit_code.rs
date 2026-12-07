@@ -13,13 +13,14 @@ pub enum ExitCode {
     AuthenticationFailure,
     ServerUnavailable,
     GenericFailure,
+    Aborted,
 }
 
 impl From<ExitCode> for i32 {
     fn from(code: ExitCode) -> Self {
         match code {
             ExitCode::Success => 0,
-            ExitCode::ScanFoundProblems | ExitCode::HookInputFailure => 1,
+            ExitCode::ScanFoundProblems | ExitCode::HookInputFailure | ExitCode::Aborted => 1,
             ExitCode::UsageFailure | ExitCode::HookBlock => 2,
             ExitCode::AuthenticationFailure => 3,
             ExitCode::ServerUnavailable => 4,
@@ -110,9 +111,11 @@ impl ExitCodePolicy {
                 ExitCode::UsageFailure
             }
             Cause::ServerUnavailable(_) | Cause::NotScanned(_) => ExitCode::ServerUnavailable,
+            Cause::Aborted => ExitCode::Aborted,
             Cause::UnrecognizedAgent
             | Cause::Config(_)
             | Cause::FileSystem(_)
+            | Cause::Input(_)
             | Cause::Output(_)
             | Cause::InvalidJson { .. }
             | Cause::Tls(_)
@@ -122,7 +125,8 @@ impl ExitCodePolicy {
             | Cause::MissingScopes(_)
             | Cause::ApiClient(_)
             | Cause::SourceNotFound
-            | Cause::QuotaLimitReached => ExitCode::GenericFailure,
+            | Cause::QuotaLimitReached
+            | Cause::Login(_) => ExitCode::GenericFailure,
         }
     }
 }
@@ -130,6 +134,7 @@ impl ExitCodePolicy {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::subcommands::auth::login::LoginError;
     use crate::subcommands::secret::scan::ai_hook::ApiError;
     use crate::subcommands::secret::scan::ai_hook::config::CredentialStoreError;
     use crate::utils::test_utils::status_error;
@@ -164,6 +169,8 @@ mod tests {
                 ExitCode::GenericFailure,
             ),
             (Cause::Internal, ExitCode::GenericFailure),
+            (Cause::Aborted, ExitCode::Aborted),
+            (LoginError::MachineToken.into(), ExitCode::GenericFailure),
             (
                 Cause::ScanFailures(vec![server_error().into(), Cause::Unauthorized.into()]),
                 ExitCode::UsageFailure,

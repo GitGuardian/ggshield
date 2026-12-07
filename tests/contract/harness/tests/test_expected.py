@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import Optional
 
 import pytest
+import yaml
 
 from tests.contract.harness import expected, text
 from tests.contract.harness.expected_files import WrittenFiles
@@ -258,3 +259,44 @@ def test_partial_mode_with_invalid_values_fails(
     )
 
     assert len(failures) == 1 and "unknown compare mode" in failures[0]
+
+
+@pytest.mark.parametrize(("exit_code", "passes"), [(128, True), (3, True), (1, False)])
+def test_exit_code_list_accepts_each_code(
+    tmp_path: Path, exit_code: int, passes: bool
+) -> None:
+    """
+    GIVEN expected.yaml with a list of exit codes
+    WHEN the command exits with one of them, or with another code
+    THEN it passes, or the failure names the expected codes
+    """
+    expected_dir = _write_spec(
+        tmp_path, "exit_code: [128, 3]\nstdout: full\nstderr: full\n"
+    )
+
+    failures = expected.compare(
+        expected_dir, expected.Outputs(exit_code=exit_code, stdout="", stderr="")
+    )
+
+    assert failures == ([] if passes else ["exit code: expected [128, 3], got 1"])
+
+
+@pytest.mark.parametrize(("exit_code", "recorded"), [(3, [128, 3]), (1, 1)])
+def test_record_keeps_an_exit_code_list_that_holds_the_code(
+    tmp_path: Path, exit_code: int, recorded: object
+) -> None:
+    """
+    GIVEN expected.yaml with a list of exit codes
+    WHEN a run is recorded
+    THEN the list is kept if it holds the code, and replaced by the code otherwise
+    """
+    expected_dir = _write_spec(
+        tmp_path, "exit_code: [128, 3]\nstdout: full\nstderr: full\n"
+    )
+
+    expected.record(
+        expected_dir, expected.Outputs(exit_code=exit_code, stdout="", stderr="")
+    )
+
+    spec = yaml.safe_load((expected_dir / "expected.yaml").read_text())
+    assert spec["exit_code"] == recorded

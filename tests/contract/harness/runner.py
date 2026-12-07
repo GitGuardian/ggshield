@@ -15,7 +15,7 @@ import time
 from pathlib import Path
 from typing import IO, Dict, List, Optional, Tuple
 
-from . import pkce
+from . import oauth_state, pkce
 from .browser import FakeBrowser, install_recorder
 from .environment import build_env
 from .expected import Outputs
@@ -92,7 +92,8 @@ def run(
         placeholders = placeholders.with_value("command_id", *mock.command_ids)
 
     def output(text: str) -> str:
-        return pkce.collapse_challenges(placeholders.collapse(clean(text)))
+        collapsed = pkce.collapse_challenges(placeholders.collapse(clean(text)))
+        return oauth_state.collapse_states(collapsed)
 
     return Outputs(
         exit_code=exit_code,

@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.contract.harness import pkce, spec
+from tests.contract.harness import oauth_state, pkce, spec
 from tests.contract.harness.api_calls import Call, Request, Response
 from tests.contract.harness.expected import Outputs, compare, record
 from tests.contract.harness.mock_server import ReplayMockServer
@@ -76,6 +76,14 @@ def test_matching_verifier_and_challenge_pass() -> None:
     assert pkce.check([RFC_VERIFIER], output) == []
     assert pkce.collapse_challenges(output) == (
         "  https://x/auth/login?code_challenge={{code_challenge}}&state=s\n"
+    )
+
+
+def test_printed_state_is_collapsed() -> None:
+    output = "  https://x/auth/login?scope=scan&state=%257B%2522a%2522%257D&code=c\n"
+
+    assert oauth_state.collapse_states(output) == (
+        "  https://x/auth/login?scope=scan&state={{state}}&code=c\n"
     )
 
 
