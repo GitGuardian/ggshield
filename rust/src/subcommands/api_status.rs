@@ -14,7 +14,7 @@ use gitguardian_api::http::{Request, Response, StatusCode};
 use gitguardian_api::versions::Versions;
 use gitguardian_api::{ApiCall, ApiConfig};
 use serde::Deserialize;
-use serde_json::{Map, Value};
+use serde_json::{Value, json};
 
 use crate::config::{Config, ConfigParameterValue};
 use crate::error::Error;
@@ -233,25 +233,20 @@ fn json_output(
     instance_source: ConfigSource,
     api_key_source: ConfigSource,
 ) -> Value {
-    let mut output = Map::new();
-    output.insert("detail".into(), health.detail.clone().into());
-    output.insert("status_code".into(), health.status.as_u16().into());
-    output.insert(
-        "app_version".into(),
-        health.versions.app_version.clone().into(),
-    );
-    output.insert(
-        "secrets_engine_version".into(),
-        health.versions.secrets_engine_version.clone().into(),
-    );
-    output.insert("instance".into(), instance.to_string().into());
-    output.insert("instance_source".into(), instance_source.name().into());
-    output.insert("api_key_source".into(), api_key_source.name().into());
+    let mut output = json!({
+        "detail": health.detail,
+        "status_code": health.status.as_u16(),
+        "app_version": health.versions.app_version,
+        "secrets_engine_version": health.versions.secrets_engine_version,
+        "instance": instance.to_string(),
+        "instance_source": instance_source.name(),
+        "api_key_source": api_key_source.name(),
+    });
     if let Some(token) = token {
-        output.insert("token_scopes".into(), token.scopes.clone().into());
-        output.insert("workspace_id".into(), token.workspace_id.into());
+        output["token_scopes"] = json!(token.scopes);
+        output["workspace_id"] = json!(token.workspace_id);
     }
-    Value::Object(output)
+    output
 }
 
 fn text_output(
