@@ -9,9 +9,7 @@ use gg_fs::read_to_string;
 use serde::de::DeserializeOwned;
 use serde_yaml_ng::{Mapping, Value, from_str, from_value};
 
-use gg_url::{ApiUrl, DashboardUrl, HttpUrl};
-
-use crate::config::{ConfigError, V1_PATH_WARNING, has_v1_path};
+use crate::config::{ConfigError, WrittenApiUrl};
 use crate::error::Error;
 
 const FILE_NAMES: [&str; 3] = [".gitguardian", ".gitguardian.yml", ".gitguardian.yaml"];
@@ -277,7 +275,14 @@ fn convert_v1(content: Value, warnings: &mut Vec<String>, deprecations: &mut Vec
     if let Some(api_url) = remove(&mut v1, "api_url")
         && !contains(&v1, "instance")
     {
-        v1.insert("instance".into(), instance_from_api_url(api_url, warnings));
+        let instance = match api_url.as_str().map(str::parse::<WrittenApiUrl>) {
+            Some(Ok(url)) => {
+                warnings.extend(url.warning());
+                Value::String(url.into_dashboard_url().to_string())
+            }
+            _ => api_url,
+        };
+        v1.insert("instance".into(), instance);
     }
     if contains(&v1, "all_policies") {
         deprecations
@@ -322,21 +327,6 @@ fn convert_v1(content: Value, warnings: &mut Vec<String>, deprecations: &mut Vec
         }
     }
     Value::Mapping(v2)
-}
-
-/// The dashboard URL of a version 1 `api_url`, with a warning about a `/v1` path.
-/// A value that is not an API URL is kept, to fail where `instance` is read.
-fn instance_from_api_url(api_url: Value, warnings: &mut Vec<String>) -> Value {
-    let Some(text) = api_url.as_str() else {
-        return api_url;
-    };
-    if text.parse::<HttpUrl>().is_ok_and(|url| has_v1_path(&url)) {
-        warnings.push(V1_PATH_WARNING.to_owned());
-    }
-    match text.parse::<ApiUrl>() {
-        Ok(url) => Value::String(DashboardUrl::from(url).to_string()),
-        Err(_) => api_url,
-    }
 }
 
 /// A version 1 `matches_ignore` entry may be the hash alone. Version 2 needs a
@@ -618,7 +608,8 @@ mod tests {
         let (file, warnings, _) = read_with_warnings(&format!("version: 1\n{yaml}"));
 
         assert_eq!(file.text("instance").as_deref(), Some(expected));
-        assert_eq!(warnings.contains(&V1_PATH_WARNING.to_owned()), v1_warning);
+        let warning = "Unexpected /v1 path in your URL configuration".to_owned();
+        assert_eq!(warnings.contains(&warning), v1_warning);
     }
 
     /// GIVEN a config file with `version: 3`
