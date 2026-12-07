@@ -1,5 +1,8 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
+#[cfg(test)]
+pub mod test_utils;
+
 /// Returns the current time in seconds since the Unix epoch.
 pub fn now() -> f64 {
     SystemTime::now()

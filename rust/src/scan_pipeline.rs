@@ -1,8 +1,10 @@
 //! Scans content for secrets.
 //!
-//! A command passes a scanner, an input and an output handler to `Pipeline::run`.
-//! The input yields scannables, the scanner turns them into events, and the pipeline
-//! passes each event to the output handler.
+//! A command passes a scanner, an input and output handlers to `Pipeline::run`. The
+//! input yields scannables, the scanner turns them into events, and the pipeline
+//! passes each event to the output handler. `output_handlers` returns the usual
+//! handlers: the one that shows progress, the one that updates `.cache_ggshield` and
+//! the one that writes the report in the format of the config.
 
 #![allow(dead_code, unused_imports, reason = "no command runs a scan yet")]
 
@@ -16,11 +18,11 @@ mod scanner;
 mod secret;
 
 pub use config::{IgnoredMatch, OutputFormat, SecretScanConfig};
-pub use output_handler::{OutputHandler, ProgressOutputHandler};
+pub use output_handler::{OutputHandler, output_handlers};
 pub use pipeline::{Pipeline, Summary};
 pub use scan_cache::{CacheKey, ScanCache};
 pub use scan_input::{InputItem, ScanInput};
-pub use scannable::{Document, Origin, Scannable, SkipReason, Skipped};
+pub use scannable::{Document, Origin, ReportScan, Scannable, SkipReason, Skipped};
 pub use scanner::{ScanEvent, ScanLimits, Scanned, Scanner, ScannerInfo};
 pub use secret::{
     ExtendedMatch, IgnoreKind, IgnoreReason, MatchSpan, Secret, Vault, censor_string,

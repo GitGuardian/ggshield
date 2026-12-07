@@ -40,9 +40,9 @@ impl Bars {
     }
 
     /// Runs `print` with the bars removed from the terminal, then draws them again,
-    /// so that what it prints appears above them.
-    pub(super) fn suspend(&self, print: impl FnOnce()) {
-        self.0.suspend(print);
+    /// so that what it prints appears above them. Returns what `print` returns.
+    pub(super) fn suspend<R>(&self, print: impl FnOnce() -> R) -> R {
+        self.0.suspend(print)
     }
 }
 

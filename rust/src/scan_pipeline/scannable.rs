@@ -1,22 +1,25 @@
 use std::fmt;
-use std::path::PathBuf;
 
 /// Where a scannable comes from.
-pub enum Origin {
-    /// A file on disk.
-    File { path: PathBuf },
-    /// A document of a docset file.
-    Document { docset: PathBuf, id: String },
+pub struct Origin {
+    /// The name of the scannable in reports and API requests: a file path or a
+    /// document id.
+    pub name: String,
+    /// The path that the JSON report shows as the file name, if it is not the name.
+    pub path: Option<String>,
+    /// The scan of the report that the scannable belongs to.
+    pub scan: ReportScan,
 }
 
-impl Origin {
-    /// Returns the name of the scannable: the path of a file, or the id of a document.
-    pub fn filename(&self) -> String {
-        match self {
-            Self::File { path } => path.to_string_lossy().into_owned(),
-            Self::Document { id, .. } => id.clone(),
-        }
-    }
+/// The scan of a report that a scannable belongs to.
+#[derive(Clone, PartialEq, Eq, Hash)]
+pub enum ReportScan {
+    /// The scan of the command, which the report lists at the top level under the
+    /// command id.
+    Command,
+    /// A scan within the command scan, under `id`, such as the scan of one docset
+    /// file or one commit.
+    SubScan(String),
 }
 
 /// A scannable that is not scanned.
@@ -114,8 +117,10 @@ mod tests {
     use super::*;
 
     fn origin() -> Origin {
-        Origin::File {
-            path: PathBuf::from("config.py"),
+        Origin {
+            name: "config.py".to_string(),
+            path: None,
+            scan: ReportScan::Command,
         }
     }
 

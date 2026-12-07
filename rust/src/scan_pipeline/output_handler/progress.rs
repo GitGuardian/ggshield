@@ -1,23 +1,48 @@
 use crate::error::Error;
-use crate::scan_pipeline::{OutputHandler, ScanEvent, SkipReason, Summary};
+use crate::scan_pipeline::{Origin, OutputHandler, ReportScan, ScanEvent, SkipReason, Summary};
 use crate::ui::{Progress, Ui};
 
 /// Shows the progress of a scan on stderr: a message for skipped content, a message
-/// for scanned content with `-v`, and a progress bar. The bar is removed when the
-/// scan ends.
+/// for each sub-scan and for scanned content with `-v`, and a progress bar. The bar
+/// is removed when the scan ends. With `-v`, the scanned content of a sub-scan is
+/// listed under it.
+///
+/// A step of the bar is a sub-scan, such as a docset file, for scannables that
+/// belong to one, and a scannable otherwise.
 pub struct ProgressOutputHandler<'ui> {
     ui: &'ui Ui,
     progress: Progress,
+    /// The sub-scan of the last scannable, if it belongs to one.
+    sub_scan: Option<ReportScan>,
 }
 
 impl<'ui> ProgressOutputHandler<'ui> {
-    /// Returns the handler for a scan of `total` scannables, or of an unknown
-    /// number of them, that shows on `ui`.
+    /// Returns the handler for a scan of `total` steps, or of an unknown number of
+    /// them, that shows on `ui`.
     pub fn new(ui: &'ui Ui, total: Option<usize>) -> Self {
         Self {
             ui,
             progress: ui.progress(total),
+            sub_scan: None,
         }
+    }
+
+    /// Advances the bar for the scannable of `origin` by one step, if it belongs
+    /// to no sub-scan. For the first scannable of a sub-scan, advances the bar by
+    /// the step of the previous sub-scan and prints the new one with `-v`.
+    fn on_scannable(&mut self, origin: &Origin) {
+        let ReportScan::SubScan(id) = &origin.scan else {
+            self.progress.advance(1);
+            return;
+        };
+        if self.sub_scan.as_ref() == Some(&origin.scan) {
+            return;
+        }
+        if self.sub_scan.is_some() {
+            self.progress.advance(1);
+        }
+        self.ui.verbose(format_args!("- {id}"));
+        self.sub_scan = Some(origin.scan.clone());
     }
 }
 
@@ -26,21 +51,27 @@ impl OutputHandler for ProgressOutputHandler<'_> {
         match event {
             ScanEvent::Started(_) => {}
             ScanEvent::Scanned(scanned) => {
-                self.ui
-                    .verbose(format_args!("Scanned {}", scanned.origin.filename()));
-                self.progress.advance(1);
+                self.on_scannable(&scanned.origin);
+                let name = &scanned.origin.name;
+                match scanned.origin.scan {
+                    ReportScan::Command => self.ui.verbose(format_args!("Scanned {name}")),
+                    ReportScan::SubScan(_) => self.ui.verbose(format_args!("  * {name}")),
+                }
             }
             ScanEvent::Skipped(skipped) => {
+                self.on_scannable(&skipped.origin);
                 if skipped.reason != SkipReason::Empty {
                     self.ui.info(format_args!(
                         "Skipped {}: {}",
-                        skipped.origin.filename(),
-                        skipped.reason
+                        skipped.origin.name, skipped.reason
                     ));
                 }
-                self.progress.advance(1);
             }
-            ScanEvent::Error { files, .. } => self.progress.advance(files.len()),
+            ScanEvent::Error { files, .. } => {
+                for origin in files {
+                    self.on_scannable(origin);
+                }
+            }
         }
         Ok(())
     }

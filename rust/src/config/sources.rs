@@ -243,7 +243,7 @@ mod tests {
 
     use super::*;
     use crate::config::config_parameter::ConfigParameterValue;
-    use crate::test_support::exclusive;
+    use crate::utils::test_utils::exclusive;
 
     const VARIABLE: &str = "GGSHIELD_TEST_SOURCES_VALUE";
 
