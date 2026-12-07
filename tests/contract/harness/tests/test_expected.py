@@ -103,3 +103,56 @@ def test_backslashes_read_as_slashes_on_windows_only(
         assert failures == []
     else:
         assert len(failures) == 4
+
+
+@pytest.mark.parametrize(
+    "stdout, failure_word",
+    [
+        ("secret 7dfc7a8***99def9a found", None),
+        ("secret 7dfc7a8b97409e216c35 found", "unexpected"),
+        ("nothing found", "missing"),
+    ],
+)
+def test_contains_with_absent_words(
+    tmp_path: Path, stdout: str, failure_word: str
+) -> None:
+    """
+    GIVEN expected.yaml asking for 7dfc7a8 to appear and the full value to be absent
+    WHEN stdout masks the value, shows it in full, or lacks the prefix
+    THEN only the masked output passes, and a failure names what went wrong
+    """
+    expected_dir = tmp_path / "expected"
+    expected_dir.mkdir()
+    (expected_dir / "expected.yaml").write_text(
+        "exit_code: 0\n"
+        "stdout:\n"
+        "  contains: [7dfc7a8]\n"
+        "  absent: [7dfc7a8b97409e216c35]\n"
+        "stderr: full\n"
+    )
+
+    failures = _validate(expected_dir, stdout)
+
+    if failure_word is None:
+        assert failures == []
+    else:
+        assert len(failures) == 1 and failure_word in failures[0]
+
+
+def test_empty_absent_list_checks_only_contains(tmp_path: Path) -> None:
+    """
+    GIVEN expected.yaml with `absent:` left empty, which YAML reads as null
+    WHEN the output is compared
+    THEN only the `contains` words are checked, without a crash
+    """
+    expected_dir = tmp_path / "expected"
+    expected_dir.mkdir()
+    (expected_dir / "expected.yaml").write_text(
+        "exit_code: 0\n"
+        "stdout:\n"
+        "  contains: [found]\n"
+        "  absent:\n"
+        "stderr: full\n"
+    )
+
+    assert _validate(expected_dir, "secret found") == []

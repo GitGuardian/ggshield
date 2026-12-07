@@ -1,0 +1,8 @@
+command:
+  - secret
+  - scan
+  - docset
+  - docset.jsonl
+  - --source-uuid
+  - 0b9e1c2a-4d3f-4a5b-8c6d-7e8f9a0b1c2d
+record_api: false

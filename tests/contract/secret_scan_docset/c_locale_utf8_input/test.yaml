@@ -1,0 +1,9 @@
+command:
+  - secret
+  - scan
+  - docset
+  - docset.jsonl
+env:
+  LC_ALL: C
+  LANG: C
+  PYTHONUTF8: '1'

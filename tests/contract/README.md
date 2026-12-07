@@ -63,6 +63,11 @@ of `work/`, and turned back into placeholders in the outputs: `{{work}}`,
 most specific placeholder wins: a file in the cache shows as `{{cache}}/...`,
 not `{{tmp}}/cache/...`.
 
+`{{command_id}}` only appears in outputs. ggshield sends a random id in the
+`GGShield-Command-Id` header on every run, and JSON output repeats it. When the
+command sent exactly one id to the mock, that id shows as `{{command_id}}` in
+outputs and written files.
+
 ## Running
 
 ```
@@ -92,6 +97,11 @@ on all three.
   API fails, or a path has no entry under `response_json` in `scrub.yaml`
   (`{}` when its answer holds nothing to replace), the test fails and
   nothing is saved.
+- A `response_json` rule in `scrub.yaml` names a field by its path in the
+  answer: `version` for a top-level field, `[].policy_breaks[].incident_url`
+  for a field inside lists, where `[]` stands for every item. A missing field
+  is skipped. An empty value (`null`, `""`) is kept, as it can carry meaning,
+  such as an unknown secret that has no incident.
 - Tests with `record_api: false` keep their hand-written `api_calls.yaml`
   (error answers the real API never gives a valid key: 401, 403, an HTML
   page): `--record-api` records their expected output like `--record`.
@@ -116,10 +126,15 @@ differ between Python and Rust, write `expected/expected.yaml` by hand:
 exit_code: 0
 stdout:
   contains: [--json, --instance]
+  absent: [--all]
 stderr: full
 ```
 
-`--record` updates the exit code and `full` outputs, and keeps `contains` lists.
+`absent` is optional and lists words that must not appear. It checks that a
+value stays hidden, such as a secret that must be masked: `contains` asks for
+its first characters, `absent` for the full value.
+`--record` updates the exit code and `full` outputs, and keeps `contains` and
+`absent` lists.
 
 On Windows, `\` and `/` are compared as the same character, in outputs and
 written files: Windows prints paths with `\` (`.git\hooks\pre-commit`), and
