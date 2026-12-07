@@ -622,6 +622,44 @@ class TestAuthLoginWeb:
 
         assert "Success! You are now authenticated" in output
 
+    def test_auth_login_checks_stored_token_not_env_api_key(
+        self, cli_fs_runner, monkeypatch
+    ):
+        """
+        GIVEN a token stored in the config
+        AND the token has been revoked on the server
+        AND a different, valid API key in $GITGUARDIAN_API_KEY
+        WHEN `ggshield auth login` is called
+        THEN the stored token is checked, not the API key from the environment
+        AND it recreates the token instead of saying ggshield is already
+            authenticated
+        """
+        monkeypatch.setenv("GITGUARDIAN_API_KEY", "valid-env-api-key")
+
+        # Insert the call to check the stored token
+        self._request_mock.add_GET(METADATA_ENDPOINT, INVALID_TOKEN_RESPONSE)
+        self.prepare_mocks(monkeypatch)
+
+        sent_authorizations = []
+
+        def request(session, method, url, headers=None, **kwargs):
+            sent_authorizations.append((headers or {}).get("Authorization"))
+            return self._request_mock(method, url, headers=headers, **kwargs)
+
+        monkeypatch.setattr("ggshield.core.client.Session.request", request)
+
+        add_instance_config()
+
+        exit_code, output = self.run_cmd(cli_fs_runner)
+        assert exit_code == ExitCode.SUCCESS, output
+
+        assert sent_authorizations[0] == "Token some token"
+        self._webbrowser_open_mock.assert_called_once()
+        self._request_mock.assert_all_requests_happened()
+
+        assert "already authenticated" not in output
+        assert "Success! You are now authenticated" in output
+
     def test_no_port_available_exits_error(self, cli_fs_runner, monkeypatch):
         """
         GIVEN -

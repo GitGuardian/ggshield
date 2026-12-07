@@ -18,7 +18,6 @@ from ggshield.core.client import (
     api_timeout_from_config,
     check_client_api_key,
     create_client,
-    create_client_from_config,
     create_session,
     safe_response_json,
 )
@@ -447,13 +446,22 @@ class OAuthClient:
         if account is None or self.instance_config.expired:
             return False
         try:
-            if not self.instance_config.token:
-                return False
+            token = self.instance_config.token
         except KeystoreError:
             return False
+        if not token:
+            return False
 
-        # Check our API key is valid, if not forget it
-        client = create_client_from_config(self.config)
+        # Check our API key is valid, if not forget it. Use the stored token
+        # explicitly: the API key from the config would come from
+        # $GITGUARDIAN_API_KEY if it is set, and the stored token would then be
+        # reported as valid even if it has been revoked.
+        client = create_client(
+            token,
+            self.api_url,
+            allow_self_signed=self.config.user_config.insecure,
+            timeout=api_timeout_from_config(self.config),
+        )
         try:
             check_client_api_key(client, set())
         except APIKeyCheckError:
