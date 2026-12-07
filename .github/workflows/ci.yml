@@ -8,6 +8,9 @@ name: CI
 
 on:
   pull_request:
+    # The default types, plus ready_for_review: draft pull requests skip the
+    # jobs, and run them once marked ready.
+    types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches:
       - '*'
@@ -33,6 +36,7 @@ env:
 jobs:
   lint:
     name: Lint package
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-22.04
     permissions:
       contents: read
@@ -85,6 +89,7 @@ jobs:
 
   build:
     name: Build and Test
+    if: github.event.pull_request.draft != true
     runs-on: ${{ matrix.os }}
     permissions:
       contents: read
@@ -207,7 +212,7 @@ jobs:
   functest_api:
     name: Functional tests (API)
     # See note about steps requiring the GITGUARDIAN_API at the top of this file
-    if: ${{ !github.event.pull_request.head.repo.fork }}
+    if: ${{ !github.event.pull_request.head.repo.fork && github.event.pull_request.draft != true }}
     runs-on: ubuntu-22.04
     permissions:
       contents: read
@@ -264,6 +269,7 @@ jobs:
     # bug was found). Enumerating that list is a maintenance burden whose
     # failure mode is a silent false negative, so the job just always runs.
     # A few minutes of CI is the cheaper side of that trade.
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-22.04
     permissions:
       contents: read
@@ -341,7 +347,7 @@ jobs:
   test_github_secret_scan_action:
     name: Test GitHub action for `secret scan`
     # See note about steps requiring the GITGUARDIAN_API at the top of this file
-    if: ${{ !github.event.pull_request.head.repo.fork }}
+    if: ${{ !github.event.pull_request.head.repo.fork && github.event.pull_request.draft != true }}
     runs-on: ubuntu-22.04
     permissions:
       contents: read
