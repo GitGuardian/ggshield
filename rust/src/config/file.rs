@@ -16,6 +16,38 @@ use crate::error::Error;
 
 const FILE_NAMES: [&str; 3] = [".gitguardian", ".gitguardian.yml", ".gitguardian.yaml"];
 
+/// The keys that a version 2 config file can hold at its root.
+const ROOT_KEYS: [&str; 12] = [
+    "version",
+    "instance",
+    "exit_zero",
+    "verbose",
+    "insecure",
+    "allow_self_signed",
+    "max_commits_for_hook",
+    "api_timeout",
+    "secret",
+    "debug",
+    "endpoint_registration",
+    "ignore_known_secrets",
+];
+
+/// The keys that a version 2 config file can hold in `secret`.
+const SECRET_KEYS: [&str; 12] = [
+    "show_secrets",
+    "ignored_detectors",
+    "ignored_matches",
+    "ignored_paths",
+    "ignore_known_secrets",
+    "with_incident_details",
+    "all_secrets",
+    "prereceive_remediation_message",
+    "source_uuid",
+    "fail_on_server_error",
+    "filename_only",
+    "ai_hook_failure_policy",
+];
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct ConfigFile {
     path: PathBuf,
@@ -117,8 +149,8 @@ impl ConfigFile {
     /// `ignore_known_secrets` is read under `secret`, and `allow_self_signed` as
     /// `insecure`. A file without `version` is a version 1 file, converted to version
     /// 2. Keys with dashes are read under their names with underscores. The
-    /// deprecation warnings are kept in the file's warnings. Fails for any other
-    /// version.
+    /// deprecation warnings, and in a version 2 file those about keys that ggshield
+    /// does not know, are kept in the file's warnings. Fails for any other version.
     pub(super) fn check_version(self) -> Result<Self, Error> {
         if self.content.is_null() {
             return Ok(self);
@@ -160,6 +192,16 @@ impl ConfigFile {
                         "{path}: The 'allow_self_signed' option is deprecated. Use 'insecure: \
                          true' instead."
                     ));
+                }
+                for key in keys(Some(&content)) {
+                    if !ROOT_KEYS.contains(&key.replace('-', "_").as_str()) {
+                        warnings.push(format!("{path}: Unrecognized key in config: {key}"));
+                    }
+                }
+                for key in keys(content.get("secret")) {
+                    if !SECRET_KEYS.contains(&key.replace('-', "_").as_str()) {
+                        warnings.push(format!("{path}: Unrecognized key in config: secret.{key}"));
+                    }
                 }
                 content
             }
@@ -341,6 +383,14 @@ fn fix_allow_self_signed(content: &mut Value) -> bool {
         return true;
     }
     false
+}
+
+/// Returns the keys of `value` that are text, if `value` is a mapping.
+fn keys(value: Option<&Value>) -> Vec<&str> {
+    let Some(mapping) = value.and_then(Value::as_mapping) else {
+        return Vec::new();
+    };
+    mapping.keys().filter_map(Value::as_str).collect()
 }
 
 #[cfg(test)]
@@ -582,5 +632,42 @@ mod tests {
             error.cause(),
             Cause::Config(ConfigError::UnsupportedVersion(3))
         ));
+    }
+
+    /// GIVEN a config file with `allow-self-signed: true` and `insecure: false`
+    /// WHEN it is read
+    /// THEN `insecure` is set.
+    #[test]
+    fn allow_self_signed_sets_insecure() {
+        let file = read("version: 2\ninsecure: false\nallow-self-signed: true\n").expect("file");
+
+        assert_eq!(file.flag("insecure"), Some(true));
+    }
+
+    /// GIVEN a version 2 config file with known keys only, or with unknown keys at the
+    /// root and in `secret`
+    /// WHEN it is read
+    /// THEN each unknown key gets a warning.
+    #[parameterized(
+        known_keys = {
+            "version: 2\ninsecure: true\nsecret:\n  show_secrets: true\n",
+            &[],
+        },
+        unknown_keys = {
+            "version: 2\nunknown: 1\nsecret:\n  other: 1\n",
+            &[
+                "Unrecognized key in config: unknown",
+                "Unrecognized key in config: secret.other",
+            ],
+        },
+    )]
+    fn warnings_name_the_keys(yaml: &str, expected: &[&str]) {
+        let file = read(yaml).expect("file");
+
+        let expected: Vec<String> = expected
+            .iter()
+            .map(|warning| format!("{}: {warning}", file.path.display()))
+            .collect();
+        assert_eq!(file.warnings(), expected);
     }
 }

@@ -159,7 +159,10 @@ impl Sources {
         if let Some(name) = setting.option
             && let Some(text) = argument(&self.args, name)
         {
-            parameter.push(CommandArg(parse(&text, format!("option {name}"))?));
+            parameter.push(CommandArg(parse(
+                &text,
+                format!("option --{}", name.replace('_', "-")),
+            )?));
         }
         if let Some(name) = setting.variable {
             // A variable in `.env` replaces the process one, which is then not
