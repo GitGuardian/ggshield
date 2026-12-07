@@ -66,8 +66,8 @@ impl<T> ConfigParameterValue<T> {
     fn rank(&self) -> u8 {
         match self {
             Self::CommandArg(_) => 0,
-            Self::ProcessEnv(_) => 1,
-            Self::DotEnv(_) => 2,
+            Self::DotEnv(_) => 1,
+            Self::ProcessEnv(_) => 2,
             Self::LocalConfig(_) => 3,
             Self::GlobalConfig(_) => 4,
         }
@@ -188,7 +188,7 @@ mod tests {
 
     /// GIVEN one value from every source, given from the lowest to the highest
     /// WHEN the values are listed
-    /// THEN they are in the order command argument, process environment, `.env`,
+    /// THEN they are in the order command argument, `.env`, process environment,
     /// local config, global config.
     #[test]
     fn values_are_ordered_by_the_precedence_of_their_source() {
@@ -206,8 +206,8 @@ mod tests {
             parameter.values(),
             [
                 CommandArg("argument"),
-                ProcessEnv("process"),
                 DotEnv("dotenv"),
+                ProcessEnv("process"),
                 LocalConfig("local"),
                 GlobalConfig("global"),
             ]
@@ -228,22 +228,22 @@ mod tests {
         assert_eq!(parameter.value(), &90);
     }
 
-    /// GIVEN a value from the `.env` file
-    /// WHEN a process environment value and then a global config value are pushed
-    /// THEN the process environment value is the resolved one.
+    /// GIVEN a value from the process environment
+    /// WHEN a `.env` value and then a global config value are pushed
+    /// THEN the `.env` value is the resolved one.
     #[test]
     fn a_pushed_value_takes_its_place_by_precedence() {
         let mut parameter = ConfigParameter::default();
-        parameter.push(DotEnv(30));
+        parameter.push(ProcessEnv(30));
         assert_eq!(parameter.value(), Some(&30));
 
-        parameter.push(ProcessEnv(60));
+        parameter.push(DotEnv(60));
         parameter.push(GlobalConfig(90));
 
         assert_eq!(parameter.value(), Some(&60));
         assert_eq!(
             parameter.values(),
-            [ProcessEnv(60), DotEnv(30), GlobalConfig(90)]
+            [DotEnv(60), ProcessEnv(30), GlobalConfig(90)]
         );
     }
 

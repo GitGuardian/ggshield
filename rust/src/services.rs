@@ -2,9 +2,11 @@ use std::borrow::Cow;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use gg_credential_store::{CredentialStore, ReadRequest};
+use gg_credential_store::{
+    Cause as StoreCause, Credential, CredentialStore, ReadRequest, SkipReason,
+};
 use gg_fs::locations::{Dir, Locations};
-use gg_url::ApiUrl;
+use gg_url::{ApiUrl, DashboardUrl};
 use gitguardian_api::ApiConfig;
 use gitguardian_api::api::v1::api_token::RetrieveCurrentApiToken;
 use gitguardian_api::error::ApiError;
@@ -37,7 +39,6 @@ pub struct Services {
     #[expect(dead_code)]
     pub scan_cache: Option<ScanCache>,
     /// The messages and the progress shown to the person who runs the command.
-    #[expect(dead_code)]
     pub ui: Ui,
 }
 
@@ -89,26 +90,9 @@ impl Services {
         if let Some(explicit_token) = config.api_key.value() {
             read_request = read_request.with_explicit_token(explicit_token.expose());
         }
-        let credential = self.credential_store.read(instance, &read_request)?;
-
+        let credential = self.read_token(config, &read_request)?;
         let api_url = ApiUrl::from(instance.clone());
-        let mut api_config = ApiConfig::with_api_url(&credential.token, &api_url)
-            .map_err(|error| Error::from(Cause::InvalidSetting(Box::new(error))))?;
-        let user_agent = match config.user_agent.value() {
-            Some(integration) => format!("ggshield/{} {integration}", env!("GGSHIELD_VERSION")),
-            None => format!("ggshield/{}", env!("GGSHIELD_VERSION")),
-        };
-        // TODO: add the name of the operating system, from the separate crate for the
-        // platform and the machine identity.
-        if let Ok(user_agent) = HeaderValue::try_from(user_agent) {
-            api_config.headers_mut().insert(USER_AGENT, user_agent);
-        }
-        let retry_policy = RetryPolicy::new(5)
-            .with_initial_backoff(Duration::from_secs(1))
-            .with_max_backoff(Duration::from_secs(8))
-            .with_max_jitter(Duration::from_millis(500));
-        let client =
-            Client::with_agent(api_config, self.agent.clone()).with_retry_policy(retry_policy);
+        let client = self.client(config, &credential.token)?;
 
         let (current_token, versions) = client.send(&WithVersions(RetrieveCurrentApiToken))?;
         let current_token = current_token.map_err(ClientError::Api)?;
@@ -128,6 +112,92 @@ impl Services {
             secrets_engine_version: versions.secrets_engine_version,
         })
     }
+
+    /// Returns the token that `request` asks for, for the instance of `config`.
+    /// Without a token, or with an expired one, the error tells how to get one.
+    fn read_token(&self, config: &Config, request: &ReadRequest) -> Result<Credential, Error> {
+        let instance = config.instance.value();
+        self.credential_store
+            .read(instance, request)
+            .map_err(|error| match error.cause() {
+                StoreCause::NoToken => missing_api_key(instance, None),
+                StoreCause::MachineTokenSkipped(reason) => missing_api_key(instance, Some(reason)),
+                StoreCause::Expired(_) => authentication_expired(instance),
+                _ => Error::from(error),
+            })
+    }
+
+    /// Returns a client for the instance of `config` that sends `token`, without
+    /// checking the token. The client retries a failed request up to five times.
+    /// Warns, through the `Ui`, when certificates are not verified.
+    fn client(&self, config: &Config, token: &str) -> Result<Client, Error> {
+        let api_url = ApiUrl::from(config.instance.value().clone());
+        let mut api_config = ApiConfig::with_api_url(token, &api_url)
+            .map_err(|error| Error::from(Cause::InvalidSetting(Box::new(error))))?;
+        let user_agent = match config.user_agent.value() {
+            Some(integration) => format!("ggshield/{} {integration}", env!("GGSHIELD_VERSION")),
+            None => format!("ggshield/{}", env!("GGSHIELD_VERSION")),
+        };
+        // TODO: add the name of the operating system, from the separate crate for the
+        // platform and the machine identity.
+        if let Ok(user_agent) = HeaderValue::try_from(user_agent) {
+            api_config.headers_mut().insert(USER_AGENT, user_agent);
+        }
+        let retry_policy = RetryPolicy::new(5)
+            .with_initial_backoff(Duration::from_secs(1))
+            .with_max_backoff(Duration::from_secs(8))
+            .with_max_jitter(Duration::from_millis(500));
+        if *config.insecure.value() {
+            self.ui.warning(
+                "SSL verification is disabled. Your connection to the GitGuardian \
+                 API is NOT encrypted and is vulnerable to man-in-the-middle attacks. \
+                 Traffic, including API keys and scan results, can be intercepted and \
+                 modified.",
+            );
+            self.ui.warning(
+                "To securely use self-signed certificates, disable this option and \
+                 install your certificate in your system's trust store. See: \
+                 https://docs.gitguardian.com/ggshield-docs/configuration#support-for-self-signed-certificates"
+            );
+        }
+        Ok(Client::with_agent(api_config, self.agent.clone()).with_retry_policy(retry_policy))
+    }
+}
+
+/// The command that logs in to `instance`.
+fn login_command(instance: &DashboardUrl) -> String {
+    if *instance == DashboardUrl::default() {
+        "ggshield auth login".to_owned()
+    } else {
+        format!("ggshield auth login --instance {instance}")
+    }
+}
+
+/// The error for an instance without a token, with how to get one. When a machine
+/// token was skipped, the error first says why.
+fn missing_api_key(instance: &DashboardUrl, skipped: Option<&SkipReason>) -> Error {
+    let mut error = Error::from(Cause::MissingApiKey);
+    if let Some(reason) = skipped {
+        error = error.context(format!("The machine token was not used: {reason}."));
+    }
+    error
+        .context(format!(
+            "To get one, authenticate to your dashboard by running: {}",
+            login_command(instance)
+        ))
+        .context("Alternatively, set the GITGUARDIAN_API_KEY environment variable.")
+        .context(
+            "Read the following documentation for more information: \
+             https://docs.gitguardian.com/ggshield-docs/reference/auth/login",
+        )
+}
+
+/// The error for an instance whose token has expired, with how to get a new one.
+fn authentication_expired(instance: &DashboardUrl) -> Error {
+    Error::from(Cause::AuthenticationExpired(instance.clone())).context(format!(
+        "To get a new token, run: {}",
+        login_command(instance)
+    ))
 }
 
 impl From<ClientError> for Cause {
@@ -159,6 +229,52 @@ mod tests {
     use crate::utils::test_utils::status_error;
 
     const DETAIL: &str = r#"{"detail": "message"}"#;
+
+    /// GIVEN the SaaS instance and a self-hosted one
+    /// WHEN the error for an expired token is built
+    /// THEN it names the instance, and tells how to log in to it again.
+    #[test]
+    fn an_expired_token_tells_how_to_log_in_again() {
+        let self_hosted: DashboardUrl = "https://gg.example.com".parse().expect("URL");
+
+        let saas = authentication_expired(&DashboardUrl::default());
+        let other = authentication_expired(&self_hosted);
+
+        assert_eq!(
+            saas.to_string(),
+            "instance 'https://dashboard.gitguardian.com' authentication expired, please \
+             authenticate again\n  To get a new token, run: ggshield auth login"
+        );
+        assert_eq!(
+            other.to_string(),
+            "instance 'https://gg.example.com' authentication expired, please authenticate \
+             again\n  To get a new token, run: ggshield auth login --instance \
+             https://gg.example.com"
+        );
+    }
+
+    /// GIVEN a self-hosted instance, and a machine token that belongs to the SaaS
+    /// WHEN the error for a missing token is built
+    /// THEN it says why the machine token was not used, then how to log in.
+    #[test]
+    fn a_skipped_machine_token_tells_why_and_how_to_log_in() {
+        let instance: DashboardUrl = "https://gg.example.com".parse().expect("URL");
+        let reason = SkipReason::OtherInstance("https://dashboard.gitguardian.com".into());
+
+        let error = missing_api_key(&instance, Some(&reason));
+
+        assert_eq!(
+            error.context_lines()[..2],
+            [
+                "The machine token was not used: the machine token belongs to \
+                 https://dashboard.gitguardian.com."
+                    .to_owned(),
+                "To get one, authenticate to your dashboard by running: ggshield auth login \
+                 --instance https://gg.example.com"
+                    .to_owned(),
+            ]
+        );
+    }
 
     /// GIVEN errors of the API client
     /// WHEN they are converted to causes
