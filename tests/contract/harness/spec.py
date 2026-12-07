@@ -4,7 +4,7 @@
     setup:                    # optional; commands run in {{work}} before it, git only
       - [git, init]
     cwd: src                  # optional; folder of {{work}} the command runs in
-    env:                      # optional; a null value unsets the variable
+    env:                      # optional; for the command only; null unsets a variable
       GITGUARDIAN_INSTANCE: null
     stdin: '...'              # optional
     record_api: false         # optional; api_calls.yaml is hand-written, see Spec

@@ -55,8 +55,10 @@ def run(
         env = build_env(
             sandbox, mock.url, placeholders.expand_value(spec.env), browser=recorder
         )
+        # The test's env is for the command: setup steps run without it
+        setup_env = build_env(sandbox, mock.url)
         for step in spec.setup:
-            _run_setup_step(placeholders.expand_value(step), sandbox.work, env)
+            _run_setup_step(placeholders.expand_value(step), sandbox.work, setup_env)
         cwd = sandbox.work / spec.cwd if spec.cwd else sandbox.work
         if not cwd.is_dir():
             raise SetupError(f"`cwd` is not a folder after setup: {spec.cwd}")
