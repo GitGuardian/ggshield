@@ -429,6 +429,25 @@ def test_vault_path_in_text_output(
 """,
             id="two_matches_apart",
         ),
+        pytest.param(
+            "@@ -1,3 +1,4 @@\n line 1\n+a = {secret}\n line 2\n line 3\n"
+            "@@ -20,3 +21,4 @@\n line 20\n+b = {secret}\n line 21\n line 22\n",
+            """\
+      | @@ -1,3 +1,4 @@
+ 1  1 |  line 1
+    2 | +a = {secret}
+             |________________apikey________________|
+ 2  3 |  line 2
+ 3  4 |  line 3
+      | @@ -20,3 +21,4 @@
+20 21 |  line 20
+   22 | +b = {secret}
+             |________________apikey________________|
+21 23 |  line 21
+22 24 |  line 22
+""",
+            id="two_hunks",
+        ),
     ],
 )
 def test_patch_context_lines_order(patch: str, expected: str):
@@ -460,3 +479,45 @@ def test_patch_context_lines_order(patch: str, expected: str):
     output = click.unstyle(output_handler.process_result(result))
 
     assert output.endswith(expected.format(secret=secret))
+
+
+def test_multiline_secret_line_not_repeated():
+    """
+    GIVEN a multiline secret followed two lines later by another secret
+    WHEN the text output handler displays them
+    THEN the last line of the multiline secret is shown once, without "..."
+    """
+    multiline = "first half\nsecond half"
+    token = "ghp_" + "a" * 36
+    content = f"line 1\nkey = {multiline}\nline 4\ntoken = {token}\nline 6"
+    matches = [
+        Match(
+            match=value,
+            match_type=match_type,
+            index_start=content.index(value),
+            index_end=content.index(value) + len(value) - 1,
+        )
+        for value, match_type in ((multiline, "key"), (token, "apikey"))
+    ]
+    secret_config = SecretConfig(show_secrets=True)
+    result = Result.from_scan_result(
+        StringScannable(url="file.txt", content=content, filemode=Filemode.FILE),
+        ScanResultFactory(policy_breaks=[PolicyBreakFactory(matches=matches)]),
+        secret_config,
+    )
+    output_handler = SecretTextOutputHandler(secret_config=secret_config, verbose=True)
+
+    output = click.unstyle(output_handler.process_result(result))
+
+    assert output.endswith(
+        f"""\
+1 | line 1
+2 | key = first half
+3 | second half
+    |______key_____|
+4 | line 4
+5 | token = {token}
+            |________________apikey________________|
+6 | line 6
+"""
+    )

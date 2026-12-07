@@ -185,6 +185,10 @@ def leak_message_located(
     for line_index, line, matches in flat_matches:
         line_content = line.content
 
+        if not matches and old_line_index is not None and line_index <= old_line_index:
+            # Already shown as a line of the previous multiline secret
+            continue
+
         if old_line_index is not None and line_index - old_line_index != 1:
             leak_msg.write(format_line_count_break(padding))
 
@@ -253,8 +257,8 @@ def flatten_secrets_by_line(
     """
     flatten_secrets_by_line turns a list of policy breaks into a list of
     tuples of (line index, line, list of matches) mapping a line to a list of matches
-    starting at that line. The line index is the position of the line in the scanned
-    content. The list is sorted by line index.
+    starting at that line. The line index is the index into the list of lines that
+    `match.span` refers to. The list is sorted by line index.
 
     Line numbers cannot be used to sort the lines of a patch: added and removed lines
     are numbered separately, and lines like hunk headers have no number.
@@ -272,9 +276,10 @@ def flatten_secrets_by_line(
                 flat_match_dict.setdefault(index, (line, []))
             # Only add match to the first line, we will handle multiline at formating
             line = match.lines_with_secret[0]
-            flat_match_dict.setdefault(span.line_index_start, (line, []))[1].append(
-                match
+            _, line_matches = flat_match_dict.setdefault(
+                span.line_index_start, (line, [])
             )
+            line_matches.append(match)
     return [(index, *flat_match_dict[index]) for index in sorted(flat_match_dict)]
 
 
