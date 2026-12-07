@@ -126,6 +126,20 @@ jobs:
         run: |
           echo "GGTEST_DOCKER_IMAGE=mcr.microsoft.com/windows/nanoserver:ltsc2022" >> $GITHUB_ENV
 
+      - name: Restore the Rust build cache
+        # The wheel builds below compile the Rust binary in release mode.
+        # Only main saves this cache: the repository's cache storage is full,
+        # and a copy per pull request would push out the other caches.
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            rust/target
+          key: cargo-wheel|${{ runner.os }}|${{ hashFiles('rust/Cargo.lock', 'rust/rust-toolchain.toml') }}
+          restore-keys: |
+            cargo-wheel|${{ runner.os }}|
+
       - name: Ensure a clean package installation
         env:
           GGSHIELD_BUILD_RUST: '1'
@@ -133,6 +147,17 @@ jobs:
           uv build --wheel
           # The created wheel (.whl) file will be found and analyzed within the `dist/` folder
           uv run check-wheel-contents dist/
+
+      - name: Save the Rust build cache
+        # One job per OS is enough: they all build the same binary.
+        if: github.ref == 'refs/heads/main' && matrix.python-version == '3.13'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            rust/target
+          key: cargo-wheel|${{ runner.os }}|${{ hashFiles('rust/Cargo.lock', 'rust/rust-toolchain.toml') }}
 
       - name: Run unit tests
         run: |
