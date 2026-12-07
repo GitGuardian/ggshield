@@ -11,6 +11,7 @@ use gitguardian_api::bytes::Bytes;
 use gitguardian_api::error::{ApiError, BuildError};
 use gitguardian_api::http::header::CONTENT_TYPE;
 use gitguardian_api::http::{Request, Response, StatusCode};
+use gitguardian_api::versions::Versions;
 use gitguardian_api::{ApiCall, ApiConfig};
 use serde::Deserialize;
 use serde_json::{Map, Value};
@@ -84,6 +85,19 @@ impl<T> From<&ConfigParameterValue<T>> for ConfigSource {
     }
 }
 
+/// The OS store is the keyring and a file is the user config. `api-status` asks
+/// for neither the machine token nor an explicit token: they map to their nearest
+/// source.
+impl From<Source> for ConfigSource {
+    fn from(source: Source) -> Self {
+        match source {
+            Source::UserOsStore { .. } | Source::MachineOsStore { .. } => Self::Keyring,
+            Source::UserFile { .. } | Source::MachineFile { .. } => Self::UserConfig,
+            Source::Explicit => Self::EnvVar,
+        }
+    }
+}
+
 pub fn run(services: &Services, config: &Config, args: &ApiStatusArgs) -> Result<ExitCode, Error> {
     let (instance, instance_source) = match config.instance.values().first() {
         Some(value) => (value.get(), ConfigSource::from(value)),
@@ -123,18 +137,7 @@ fn api_key(services: &Services, config: &Config) -> Result<(String, ConfigSource
     }
     let request = ReadRequest::default().with_skip_machine_token(true);
     let credential = services.read_token(config, &request)?;
-    Ok((credential.token, stored_token_source(&credential.source)))
-}
-
-/// The source of a token of the credential store: the OS store is the keyring,
-/// a file is the user config. The request asks for neither the machine token nor
-/// an explicit token: they map to their nearest source.
-fn stored_token_source(source: &Source) -> ConfigSource {
-    match source {
-        Source::UserOsStore { .. } | Source::MachineOsStore { .. } => ConfigSource::Keyring,
-        Source::UserFile { .. } | Source::MachineFile { .. } => ConfigSource::UserConfig,
-        Source::Explicit => ConfigSource::EnvVar,
-    }
+    Ok((credential.token, ConfigSource::from(credential.source)))
 }
 
 /// What `GET /v1/health` answered, whatever its status.
@@ -142,12 +145,12 @@ fn stored_token_source(source: &Source) -> ConfigSource {
 struct Health {
     status: StatusCode,
     detail: String,
-    app_version: Option<String>,
-    secrets_engine_version: Option<String>,
+    versions: Versions,
 }
 
-/// `GET /v1/health`. Unlike `CheckHealth`, an answer with any status is a result:
-/// a rejected key or an unavailable API is a status to show, not an error.
+/// `GET /v1/health`. Unlike `CheckHealth`, an answer with any status or content
+/// type is a result: a rejected key, an unavailable API or the HTML page of a
+/// proxy is a status to show, not an error.
 struct CheckHealthAnyStatus;
 
 impl ApiCall for CheckHealthAnyStatus {
@@ -161,8 +164,7 @@ impl ApiCall for CheckHealthAnyStatus {
         Ok(Health {
             status: response.status(),
             detail: detail(&response),
-            app_version: header(&response, "x-app-version"),
-            secrets_engine_version: header(&response, "x-secrets-engine-version"),
+            versions: Versions::from_headers(response.headers()),
         })
     }
 }
@@ -200,14 +202,6 @@ impl ApiCall for CurrentTokenIfReadable {
     }
 }
 
-fn header(response: &Response<Bytes>, name: &str) -> Option<String> {
-    response
-        .headers()
-        .get(name)
-        .and_then(|value| value.to_str().ok())
-        .map(str::to_owned)
-}
-
 fn is_json(response: &Response<Bytes>) -> bool {
     response
         .headers()
@@ -242,10 +236,13 @@ fn json_output(
     let mut output = Map::new();
     output.insert("detail".into(), health.detail.clone().into());
     output.insert("status_code".into(), health.status.as_u16().into());
-    output.insert("app_version".into(), health.app_version.clone().into());
+    output.insert(
+        "app_version".into(),
+        health.versions.app_version.clone().into(),
+    );
     output.insert(
         "secrets_engine_version".into(),
-        health.secrets_engine_version.clone().into(),
+        health.versions.secrets_engine_version.clone().into(),
     );
     output.insert("instance".into(), instance.to_string().into());
     output.insert("instance_source".into(), instance_source.name().into());
@@ -282,11 +279,15 @@ fn text_output(
         output += &format!("{} {}\n", key("Workspace ID:"), token.workspace_id);
     }
     output += &format!("{} {status}\n", key("Status:"));
-    output += &format!("{} {}\n", key("App version:"), version(&health.app_version));
+    output += &format!(
+        "{} {}\n",
+        key("App version:"),
+        version(&health.versions.app_version)
+    );
     output += &format!(
         "{} {}\n\n",
         key("Secrets engine version:"),
-        version(&health.secrets_engine_version)
+        version(&health.versions.secrets_engine_version)
     );
     output += &format!(
         "{} {}\n",
@@ -356,8 +357,7 @@ mod tests {
         let health = Health {
             status,
             detail: "Invalid API key.".to_owned(),
-            app_version: None,
-            secrets_engine_version: None,
+            versions: Versions::default(),
         };
 
         let output = text_output(
@@ -413,7 +413,7 @@ mod tests {
         explicit = { Source::Explicit, ConfigSource::EnvVar },
     )]
     fn the_source_of_a_stored_token(source: Source, expected: ConfigSource) {
-        assert_eq!(stored_token_source(&source), expected);
+        assert_eq!(ConfigSource::from(source), expected);
     }
 
     /// GIVEN the API answers 200 with the current token, of a type and a status that
