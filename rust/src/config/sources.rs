@@ -124,7 +124,8 @@ impl Sources {
             .collect()
     }
 
-    /// Returns the sources if their config files are version 2 configs. The native
+    /// Returns the sources with their config files read as version 2 configs, a
+    /// version 1 file being converted. Fails for any other version. The native
     /// commands call it after `load`. The AI hook reads its config files itself.
     pub fn check_versions(self) -> Result<Self, Error> {
         Ok(Self {
