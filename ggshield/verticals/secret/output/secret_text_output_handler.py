@@ -181,16 +181,20 @@ def leak_message_located(
     offset = get_offset(padding, is_patch)
     max_width = shutil.get_terminal_size()[0] - offset if clip_long_lines else 0
 
-    old_line_index: Optional[int] = None
+    last_displayed_line_index = -1
     for line_index, line, matches in flat_matches:
         line_content = line.content
 
-        if not matches and old_line_index is not None and line_index <= old_line_index:
+        if not matches and line_index <= last_displayed_line_index:
             # Already shown as a line of the previous multiline secret
             continue
 
-        if old_line_index is not None and line_index - old_line_index != 1:
+        if (
+            last_displayed_line_index >= 0
+            and line_index > last_displayed_line_index + 1
+        ):
             leak_msg.write(format_line_count_break(padding))
+        last_displayed_line_index = max(last_displayed_line_index, line_index)
 
         if not matches:
             # The current line is just here for context
@@ -241,12 +245,12 @@ def leak_message_located(
                             min(detector_position[0], secret_position[0]),
                             max(detector_position[1], secret_position[1]),
                         )
-                    line_index += len(match.lines_with_secret) - 1
+                    last_displayed_line_index = max(
+                        last_displayed_line_index, span.line_index_end
+                    )
                 detector_position = int(detector_position[0]), int(detector_position[1])
                 detector = format_detector(match.match_type, *detector_position)
                 leak_msg.write(display_detector(detector, offset))
-
-        old_line_index = line_index
 
     return leak_msg.getvalue()
 

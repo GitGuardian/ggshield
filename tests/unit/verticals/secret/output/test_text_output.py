@@ -521,3 +521,30 @@ def test_multiline_secret_line_not_repeated():
 6 | line 6
 """
     )
+
+
+def test_context_after_multiline_matches_on_same_line():
+    content = "line 1\nkey = first half\nsecond half\nline 4\nline 5\n"
+    matches = [
+        Match(
+            match=value,
+            match_type=match_type,
+            index_start=content.index(value),
+            index_end=content.index(value) + len(value) - 1,
+        )
+        for value, match_type in (
+            ("first half\nsecond", "key"),
+            ("half\nsecond half", "value"),
+        )
+    ]
+    secret_config = SecretConfig(show_secrets=True)
+    result = Result.from_scan_result(
+        StringScannable(url="file.txt", content=content, filemode=Filemode.FILE),
+        ScanResultFactory(policy_breaks=[PolicyBreakFactory(matches=matches)]),
+        secret_config,
+    )
+    output_handler = SecretTextOutputHandler(secret_config=secret_config, verbose=True)
+
+    output = click.unstyle(output_handler.process_result(result))
+
+    assert output.endswith("4 | line 4\n5 | line 5\n")
