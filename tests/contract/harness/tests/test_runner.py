@@ -93,6 +93,43 @@ def test_failing_setup_step_is_reported(tmp_path: Path) -> None:
     assert "not a git repository" in str(error.value)
 
 
+def test_command_runs_in_cwd(tmp_path: Path) -> None:
+    """
+    GIVEN a test with `cwd: src/app` and that folder in work/
+    WHEN it is run
+    THEN the command runs in that folder
+    """
+    (tmp_path / "test" / "work" / "src" / "app").mkdir(parents=True)
+    (tmp_path / "test" / "work" / "src" / "app" / ".keep").write_text("")
+
+    outputs = run(
+        Spec(command=[], cwd="src/app"),
+        tmp_path / "test",
+        [sys.executable, "-c", "import os; print(os.getcwd())"],
+        ReplayMockServer([]),
+        tmp_path / "sandbox",
+    )
+
+    assert outputs.exit_code == 0, outputs.stderr
+    assert outputs.stdout.replace("\\", "/") == "{{work}}/src/app\n"
+
+
+def test_missing_cwd_is_reported(tmp_path: Path) -> None:
+    """
+    GIVEN a test whose `cwd` folder does not exist after setup
+    WHEN it is run
+    THEN SetupError names the folder
+    """
+    with pytest.raises(SetupError, match="`cwd` is not a folder after setup: src"):
+        run(
+            Spec(command=[], cwd="src"),
+            tmp_path / "test",
+            [sys.executable, "-c", ""],
+            ReplayMockServer([]),
+            tmp_path / "sandbox",
+        )
+
+
 POST_CWD_SCRIPT = """
 import json, os, urllib.request
 body = json.dumps([{"filename": os.getcwd() + "/a.py", "document": "x"}])

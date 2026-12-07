@@ -1,7 +1,8 @@
 """The temporary folders of one test run, and what the command changes in them.
 
     <root>/       {{tmp}}, also TMPDIR
-      work/       {{work}}, the current directory
+      work/       {{work}}, where setup and the command run (the command in its
+                  `cwd` subfolder, if test.yaml has one)
       home/       {{home}}
       config/     {{config}}
       cache/      {{cache}}

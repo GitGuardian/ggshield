@@ -33,7 +33,7 @@ _ANSI_ESCAPE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 
 
 class SetupError(Exception):
-    """A setup step failed; the message shows the step and its output."""
+    """A setup step failed, or `cwd` is not a folder after setup."""
 
 
 def run(
@@ -57,6 +57,9 @@ def run(
         )
         for step in spec.setup:
             _run_setup_step(placeholders.expand_value(step), sandbox.work, env)
+        cwd = sandbox.work / spec.cwd if spec.cwd else sandbox.work
+        if not cwd.is_dir():
+            raise SetupError(f"`cwd` is not a folder after setup: {spec.cwd}")
         before = sandbox.snapshot()
         browser = (
             FakeBrowser(
@@ -67,7 +70,7 @@ def run(
         )
         exit_code, stdout, stderr = _run_command(
             ggshield + placeholders.expand_value(spec.command),
-            sandbox.work,
+            cwd,
             env,
             placeholders.expand(spec.stdin).encode() if spec.stdin else b"",
             browser,
