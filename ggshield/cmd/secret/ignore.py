@@ -62,6 +62,10 @@ def ignore_cmd(
             )
         nb = ignore_last_found(config, ctx_obj.cache)
     else:
+        if not secret_sha:
+            raise click.UsageError(
+                "Argument `SECRET_SHA` is required, unless `--last-found` is used."
+            )
         if not name:
             raise click.UsageError(
                 "Option `--name` is required when ignoring a secret."
