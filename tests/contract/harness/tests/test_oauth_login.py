@@ -178,7 +178,8 @@ url = "https://dash/auth/login?" + query
 print("Complete the login process at:\\n  " + url + ".")
 sys.stdout.flush()
 if "%(open)s" == "yes":
-    subprocess.run([os.environ["BROWSER"], url], check=True)
+    words = os.environ["BROWSER"].split()
+    subprocess.run([word.replace("%%s", url) for word in words], check=True)
 server.timeout = %(wait)s
 server.ok = False
 for _ in range(%(requests)s):

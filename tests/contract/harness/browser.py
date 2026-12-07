@@ -11,14 +11,13 @@ What the server answers (a redirect to the dashboard's success or error page)
 is what the user's browser would show: it is kept as the `browser` output.
 
 The command is also given a browser to open (BROWSER, see environment.py): a
-script that only writes down the URL. The URL opened must be the one printed.
+Python script that only writes down the URL. The URL opened must be the one printed.
 """
 
 from __future__ import annotations
 
-import os
 import re
-import stat
+import sys
 import threading
 from pathlib import Path
 from typing import Dict, List, Optional
@@ -38,16 +37,30 @@ _LOCALHOST_CALLBACK = re.compile(r"http://localhost:(\d+)/?")
 
 Callback = Dict[str, Optional[str]]
 
-# The browser the command opens: writes the URL down, one per line
-_RECORDER = '#!/bin/sh\nprintf "%s\\n" "$1" >> "$(dirname "$0")/opened_urls.txt"\n'
+# The browser the command opens: writes the URL down, one per line. A Python
+# script rather than a shell script, so that it runs on Windows too.
+_RECORDER = """import pathlib, sys
+with open(pathlib.Path(__file__).with_name("opened_urls.txt"), "a", newline="\\n") as f:
+    f.write(sys.argv[1] + "\\n")
+"""
 
 
-def install_recorder(folder: Path) -> str:
-    """Write the browser script in `folder`; its path, for BROWSER."""
-    script = folder / "browser.sh"
-    script.write_text(_RECORDER)
-    script.chmod(script.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
-    return str(script)
+def install_recorder(folder: Path, web_login: bool) -> str:
+    """Write the browser script in `folder`; the value of BROWSER that runs it.
+
+    `<python> <script> %s`: Python's `webbrowser` splits such a command with
+    shlex and replaces `%s` with the URL; the Rust port splits it at spaces. So
+    the paths are written with / (shlex drops \\) and, for a web login
+    (`browser:` in test.yaml), must have no space. Other cases only check
+    that no browser is opened, so they run anyway (a stray open may then go
+    unnoticed).
+    """
+    script = folder / "browser.py"
+    script.write_text(_RECORDER, encoding="utf-8")
+    words = [Path(sys.executable).as_posix(), script.as_posix()]
+    if web_login and any(re.search(r"\s", word) for word in words):
+        raise ValueError(f"web logins need paths without spaces: {words}")
+    return " ".join(words + ["%s"])
 
 
 class FakeBrowser:
@@ -149,8 +162,6 @@ class FakeBrowser:
         return [self._placeholders.collapse(answer) for answer in self._answers]
 
     def _check_opened_url(self) -> None:
-        if os.name == "nt":
-            return  # BROWSER is not set there: see environment.py
         try:
             opened = self._opened_urls.read_text().splitlines()
         except FileNotFoundError:
