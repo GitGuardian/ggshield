@@ -46,6 +46,13 @@ impl Default for ExitCodePolicy {
     }
 }
 
+/// The error of a failed command and the exit code that its policy gives it.
+#[derive(Debug)]
+pub struct Failure {
+    pub error: Error,
+    pub code: ExitCode,
+}
+
 impl ExitCodePolicy {
     /// Returns the policy of a scan command, with `exit_zero` from `sources`.
     pub fn new(sources: &Sources) -> Self {
@@ -62,15 +69,19 @@ impl ExitCodePolicy {
         }
     }
 
-    /// Returns the exit code of a command that finished with `result`.
-    pub fn apply_to(&self, result: &Result<ExitCode, Error>) -> ExitCode {
+    /// Returns the exit code of a command that finished with `result`. A failure
+    /// keeps its error, which `main` prints.
+    pub fn apply(&self, result: Result<ExitCode, Error>) -> Result<ExitCode, Failure> {
         match result {
-            Ok(ExitCode::ScanFoundProblems) if self.exit_zero => ExitCode::Success,
-            Ok(code) => *code,
-            Err(error) => match Self::exit_code_of(error) {
-                ExitCode::ServerUnavailable if !self.fail_on_server_error => ExitCode::Success,
-                code => code,
-            },
+            Ok(ExitCode::ScanFoundProblems) if self.exit_zero => Ok(ExitCode::Success),
+            Ok(code) => Ok(code),
+            Err(error) => {
+                let code = match Self::exit_code_of(&error) {
+                    ExitCode::ServerUnavailable if !self.fail_on_server_error => ExitCode::Success,
+                    code => code,
+                };
+                Err(Failure { error, code })
+            }
         }
     }
 
@@ -178,16 +189,20 @@ mod tests {
             fail_on_server_error: false,
         };
 
+        let failure_code = |cause: Cause| {
+            policy
+                .apply(Err(Error::from(cause)))
+                .expect_err("failure")
+                .code
+        };
+
+        assert!(matches!(
+            policy.apply(Ok(ExitCode::ScanFoundProblems)),
+            Ok(ExitCode::Success)
+        ));
+        assert_eq!(failure_code(server_error()), ExitCode::Success);
         assert_eq!(
-            policy.apply_to(&Ok(ExitCode::ScanFoundProblems)),
-            ExitCode::Success
-        );
-        assert_eq!(
-            policy.apply_to(&Err(Error::from(server_error()))),
-            ExitCode::Success
-        );
-        assert_eq!(
-            policy.apply_to(&Err(Error::from(Cause::Unauthorized))),
+            failure_code(Cause::Unauthorized),
             ExitCode::AuthenticationFailure
         );
     }

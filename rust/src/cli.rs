@@ -1,17 +1,13 @@
 use std::ffi::OsString;
 use std::path::PathBuf;
 
-use clap::{ArgAction, Args, CommandFactory, Parser};
+use clap::{ArgAction, ArgMatches, Args, CommandFactory, Parser};
 use gg_url::DashboardUrl;
 use uuid::Uuid;
 
-use crate::config::{Config, Sources};
-use crate::error::Error;
-use crate::exit_code::{ExitCode, ExitCodePolicy};
-use crate::services::Services;
+use crate::exit_code::{ExitCode, Failure};
 use crate::subcommands::api_status::{self, ApiStatusArgs};
-use crate::subcommands::secret::scan::docset;
-use crate::subcommands::secret::scan::{SecretScanCommand, SecretScanSubcommand};
+use crate::subcommands::secret::scan;
 use crate::subcommands::secret::{SecretCommand, SecretSubcommand};
 
 /// ggshield's command-line interface.
@@ -41,11 +37,18 @@ pub struct CommandInfo {
 }
 
 impl CommandInfo {
-    /// Returns a new run of the command that the command line of `sources` selects.
-    pub fn new(sources: &Sources) -> Self {
+    /// Returns a new run of the command that `matches` selects. The path holds the
+    /// program and the subcommands, without options and arguments.
+    pub fn new(matches: &ArgMatches) -> Self {
+        let mut path = vec![env!("CARGO_PKG_NAME")];
+        let mut level = matches;
+        while let Some((name, subcommand)) = level.subcommand() {
+            path.push(name);
+            level = subcommand;
+        }
         Self {
             id: Uuid::new_v4(),
-            path: sources.command_path(),
+            path: path.join(" "),
         }
     }
 }
@@ -77,33 +80,15 @@ where
 }
 
 impl Subcommand {
-    /// Returns how the configuration changes the exit code of the
-    /// command.
-    pub fn exit_code_policy(&self, sources: &Sources) -> ExitCodePolicy {
+    /// Runs the command of `matches`. The command loads its sources and applies its
+    /// exit code policy.
+    pub fn run(self, matches: ArgMatches) -> Result<ExitCode, Failure> {
+        let command_info = CommandInfo::new(&matches);
         match self {
-            Self::ApiStatus(_) => ExitCodePolicy::default(),
+            Self::ApiStatus(args) => api_status::run(args, matches, command_info),
             Subcommand::Secret(SecretCommand {
-                command: SecretSubcommand::Scan(_),
-            }) => ExitCodePolicy::new(sources),
-        }
-    }
-
-    pub fn run(
-        self,
-        services: &Services,
-        sources: &Sources,
-        config: Config,
-    ) -> Result<ExitCode, Error> {
-        let command_info = CommandInfo::new(sources);
-        match self {
-            Self::ApiStatus(args) => api_status::run(services, &config, &args, command_info),
-            Subcommand::Secret(SecretCommand {
-                command:
-                    SecretSubcommand::Scan(SecretScanCommand {
-                        args: scan_args,
-                        command: SecretScanSubcommand::Docset(args),
-                    }),
-            }) => docset::run(args, scan_args, sources, config, services, command_info),
+                command: SecretSubcommand::Scan(command),
+            }) => scan::run(command, matches, command_info),
         }
     }
 }
@@ -186,5 +171,28 @@ mod tests {
         let error = GGShield::try_parse_from(arguments).expect_err("help");
 
         assert_ne!(error.kind(), ErrorKind::DisplayHelp);
+    }
+
+    /// GIVEN a command line with options before and between the subcommands
+    /// WHEN the run of its command is created
+    /// THEN the path is the program and the subcommands, without the options.
+    #[test]
+    fn the_command_path_lists_the_subcommands() {
+        let matches = GGShield::command()
+            .try_get_matches_from([
+                "ggshield",
+                "--verbose",
+                "secret",
+                "scan",
+                "--exit-zero",
+                "docset",
+                "file.jsonl",
+            ])
+            .expect("arguments");
+
+        assert_eq!(
+            CommandInfo::new(&matches).path,
+            "ggshield secret scan docset"
+        );
     }
 }

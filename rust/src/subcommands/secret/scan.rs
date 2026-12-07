@@ -2,8 +2,13 @@ pub mod ai_hook;
 pub mod config;
 pub mod docset;
 
-use clap::{Args, Subcommand};
+use clap::{ArgMatches, Args, Subcommand};
 
+use crate::cli::CommandInfo;
+use crate::config::Sources;
+use crate::error::Error;
+use crate::exit_code::{ExitCode, ExitCodePolicy, Failure};
+use crate::subcommands::build_config_and_services;
 use crate::subcommands::secret::scan::config::SecretScanArgs;
 use crate::subcommands::secret::scan::docset::SecretScanDocsetArgs;
 
@@ -21,4 +26,43 @@ pub struct SecretScanCommand {
 #[derive(Debug, Subcommand)]
 pub enum SecretScanSubcommand {
     Docset(SecretScanDocsetArgs),
+}
+
+/// Runs a secret scan command and applies the exit code policy of scans to its
+/// result. An error while loading the sources gets the default policy.
+pub fn run(
+    command: SecretScanCommand,
+    matches: ArgMatches,
+    command_info: CommandInfo,
+) -> Result<ExitCode, Failure> {
+    let sources = match Sources::load(matches) {
+        Ok(sources) => sources,
+        Err(error) => return ExitCodePolicy::default().apply(Err(error)),
+    };
+    ExitCodePolicy::new(&sources).apply(run_command(command, &sources, command_info))
+}
+
+/// Runs a secret scan command with the config and the services of `sources`. A
+/// token that the API rejected is not reused by the next run.
+fn run_command(
+    command: SecretScanCommand,
+    sources: &Sources,
+    command_info: CommandInfo,
+) -> Result<ExitCode, Error> {
+    let (config, services) = build_config_and_services(sources)?;
+    let SecretScanCommand {
+        args: scan_args,
+        command,
+    } = command;
+    let result = match command {
+        SecretScanSubcommand::Docset(args) => {
+            docset::run(args, scan_args, sources, config, &services, command_info)
+        }
+    };
+    if let Err(error) = &result
+        && error.is_unauthorized()
+    {
+        services.invalidate_auth_check();
+    }
+    result
 }

@@ -9,11 +9,12 @@ This crate builds the `ggshield` executable of the standalone bundle. It runs th
 `main` runs a command in these steps:
 
 1. `dispatch` decides whether the command runs in Rust or in Python.
-2. `main` parses the command line, loads `Sources`, gets the exit code policy of the command, and builds `Config`, the `Ui` and `Services`. Between the `Ui` and `Services` it starts the log output, if the config asks for one.
-3. The command runs and returns `Result<ExitCode, Error>`.
-4. `main` prints the error, if any, and applies the exit code policy to the result.
+2. `main` builds `GGShield` from the command line and passes the parsed arguments to the command.
+3. The command loads its `Sources`. `subcommands::build_config_and_services` builds the `Config`, the `Ui` and `Services` from them, shows the config warnings and, between the `Ui` and `Services`, starts the log output if the config asks for one. Then the command runs.
+4. Right before it returns, the command applies its exit code policy to its result and returns `Result<ExitCode, Failure>`.
+5. `main` prints the error of a failure and exits with the code.
 
-Errors that occur before the command runs use `ExitCodePolicy::default()`. Errors are printed, with `ui::print_error`, and exit codes are decided in `main` only.
+Exit code policies are applied in the command only, because only the command has its sources. An error while the sources are loaded gets `ExitCodePolicy::default()`. Nothing before the command can fail: arguments that clap or `GGShield` cannot take go to `ggshield-py`. Errors are printed, with `ui::print_error`, in `main` only.
 
 ### `dispatch.rs`
 
@@ -25,9 +26,9 @@ clap prints the help of a native command while it parses the command line, befor
 
 `GGShield` and `Subcommand` define the command line. The command line of a command mirrors the Python one: nested subcommands, and options accepted where Python accepts them. Options that Python accepts on every level are `global = true`.
 
-For each command, `Subcommand` provides `exit_code_policy(sources)` and `run(services, sources, config)`. A command is a function in a module under `subcommands/` whose path follows the command path, for example `subcommands::secret::scan::docset::run` for `ggshield secret scan docset`.
+`Subcommand::run` passes the parsed arguments to the group of the command. The group loads the sources, gets the config and the services from `subcommands::build_config_and_services`, and applies the exit code policy. For the secret scan commands this is `subcommands::secret::scan::run`. `api-status` has no group, so `subcommands::api_status::run` does it. A command is a function in a module under `subcommands/` whose path follows the command path, for example `subcommands::secret::scan::docset::run` for `ggshield secret scan docset`. It receives the sources, the config and the services.
 
-`Subcommand::run` creates the `CommandInfo` of a run: its ID, a UUID, and its path, such as `ggshield secret scan docset`. `Sources::command_path` reads the path from the command line. The API requests and the JSON report of the command use the ID.
+`Subcommand::run` creates the `CommandInfo` of a run: its ID, a UUID, and its path, such as `ggshield secret scan docset`, read from the parsed arguments. The API requests and the JSON report of the command use the ID.
 
 ### `config/`
 
@@ -37,15 +38,15 @@ Native commands read version 1 and version 2 config files. A file without `versi
 
 `Config` holds the settings that all commands use, such as the instance, the API key, the API timeout and the user agent. A command reads its own settings from `Sources`. A command has its own config type only when some of its settings come from more than the command line. Config types hold data only.
 
-`Config::load` returns the config together with what the person should know about the settings: a deprecated option, a key of a config file that is deprecated, written with dashes or unknown, a `/v1` path in the API URL, and a `GITGUARDIAN_DOTENV_PATH` that names no file. A warning is produced where its setting is resolved. The config is built before the `Ui`, so config code does not print the warnings, and `Config` does not hold them. `main` prints them once the `Ui` exists. `config/file.rs` lists the keys that a version 2 config file can hold. A new key is added to that list.
+`Config::load` returns the config together with what the person should know about the settings: a deprecated option, a key of a config file that is deprecated, written with dashes or unknown, a `/v1` path in the API URL, and a `GITGUARDIAN_DOTENV_PATH` that names no file. A warning is produced where its setting is resolved. The config is built before the `Ui`, so config code does not print the warnings, and `Config` does not hold them. The command prints them once the `Ui` exists. `config/file.rs` lists the keys that a version 2 config file can hold. A new key is added to that list.
 
 ### `services.rs` and `tls.rs`
 
-`Services` holds the HTTP agent, the credential store, the scan cache and the `Ui`. `main` creates them once from `Config`, and commands receive them. `main` creates the `Ui` before the other services, because the log output needs it. `Services::new` prints a warning if the config disables the TLS verification.
+`Services` holds the HTTP agent, the credential store, the scan cache and the `Ui`. The group of a command creates them once from `Config`, and the command receives them. The `Ui` is created before the other services, because the log output needs it. `Services::new` prints a warning if the config disables the TLS verification.
 
 `Services::api_client(config, scopes, telemetry)` returns a client of the GitGuardian API for the instance of the config. It reads the token from the credential store, or uses `GITGUARDIAN_API_KEY`, checks the token and its scopes, and sets the retry policy. The client sends the headers of the telemetry with every request. It also returns the secrets engine version that the API reports and the scan limits of the instance. Commands that call the API use it instead of building a client themselves.
 
-`auth_check_cache.rs` keeps the last successful check of a token in `auth_check.yaml`, in the cache directory of ggshield. The file, its format and its lifetime of five minutes are those of the Python ggshield, so both share their checks. It holds the scopes of the token, the secrets engine version, the scan limits and the remediation messages of the instance, for one instance and one token. Only `Services::api_client` uses it. While a check with the required scopes is valid, `api_client` sends no request. Otherwise it checks the token and stores the check. Unless the cache holds the metadata of the instance, it fetches it at the same time as it checks the token. `main` removes the check when a command fails because the API rejected the token.
+`auth_check_cache.rs` keeps the last successful check of a token in `auth_check.yaml`, in the cache directory of ggshield. The file, its format and its lifetime of five minutes are those of the Python ggshield, so both share their checks. It holds the scopes of the token, the secrets engine version, the scan limits and the remediation messages of the instance, for one instance and one token. Only `Services::api_client` uses it. While a check with the required scopes is valid, `api_client` sends no request. Otherwise it checks the token and stores the check. Unless the cache holds the metadata of the instance, it fetches it at the same time as it checks the token. `subcommands::secret::scan::run` removes the check when a command fails because the API rejected the token.
 
 `Services::read_token(config, request)` reads a token from the credential store. Without a token, its error tells how to get one. `Services::client(config, token, telemetry)` builds the same client for a token that the command found itself, and does not check the token. Only a command that must work with a rejected token uses them, such as `api-status`, which reports the token's status.
 
@@ -79,7 +80,7 @@ A `Progress` is removed from the terminal when it is dropped. The scan drops it 
 
 `ui/progress.rs` holds everything about progress bars, and is the only user of the `indicatif` crate. The `Ui` holds the set of bars and prints each message through it, so a message appears above a bar.
 
-Log lines are written with the macros of `tracing`. Without a log output they are dropped. `Config::log_output` is the log output: the file of `--log-file` or `GITGUARDIAN_LOG_FILE`, or else stderr with `--debug`, `--log-file -` or `debug: true` in a config file. A log output also sets the verbosity to its highest level. `main` installs the `tracing` subscriber for it before it builds `Services`, so lines written while the config is loaded are dropped. Lines for stderr are written through `Ui::log_writer`. Lines for a file are added at its end.
+Log lines are written with the macros of `tracing`. Without a log output they are dropped. `Config::log_output` is the log output: the file of `--log-file` or `GITGUARDIAN_LOG_FILE`, or else stderr with `--debug`, `--log-file -` or `debug: true` in a config file. A log output also sets the verbosity to its highest level. `log_output::write_log_lines` installs the `tracing` subscriber for it before `Services` are built, so lines written while the config is loaded are dropped. Lines for stderr are written through `Ui::log_writer`. Lines for a file are added at its end.
 
 The subscriber also receives the lines that dependencies write with the `log` crate, such as the HTTP client. It writes the lines of this crate at all levels, and the lines of dependencies up to the debug level. Dependencies must stay at debug: at the trace level the HTTP client writes whole requests, with the token and the scanned content.
 
@@ -89,7 +90,7 @@ A failure that a command continues after, such as a scan cache that cannot be wr
 
 `Error` holds a `Cause` and context lines. A cause describes what failed and does not name a command. Commands add context lines instead.
 
-`exit_code.rs` contains the exit codes and how errors map to them. Its public items are `ExitCode` and `ExitCodePolicy`. `ExitCodePolicy::apply_to` returns the exit code of a command's result. The mapping from causes to exit codes is private to this module. A token that a scan request rejects leads to the usage failure code, as in the Python ggshield. A token that the check before the scan rejects leads to the authentication failure code.
+`exit_code.rs` contains the exit codes and how errors map to them. Its public items are `ExitCode`, `ExitCodePolicy` and `Failure`. `ExitCodePolicy::apply` returns the exit code of a command's result, and for an error a `Failure` with the error and its code. The mapping from causes to exit codes is private to this module. A token that a scan request rejects leads to the usage failure code, as in the Python ggshield. A token that the check before the scan rejects leads to the authentication failure code.
 
 ### `scan_pipeline/`
 

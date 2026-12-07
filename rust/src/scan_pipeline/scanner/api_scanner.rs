@@ -713,7 +713,12 @@ mod tests {
             Some(ScanEvent::Skipped(_)) => None,
             Some(ScanEvent::Error { error, .. }) => {
                 let failures = Cause::ScanFailures(vec![error]);
-                Some(ExitCodePolicy::default().apply_to(&Err(failures.into())))
+                Some(
+                    ExitCodePolicy::default()
+                        .apply(Err(failures.into()))
+                        .expect_err("failure")
+                        .code,
+                )
             }
             _ => panic!("expected one skipped document or one error"),
         };
