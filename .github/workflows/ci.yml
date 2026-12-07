@@ -8,6 +8,9 @@ name: CI
 
 on:
   pull_request:
+    # The default types, plus ready_for_review: draft pull requests skip the
+    # jobs, and run them once marked ready.
+    types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches:
       - '*'
@@ -33,6 +36,7 @@ env:
 jobs:
   lint:
     name: Lint package
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-22.04
     permissions:
       contents: read
@@ -85,6 +89,7 @@ jobs:
 
   build:
     name: Build and Test
+    if: github.event.pull_request.draft != true
     runs-on: ${{ matrix.os }}
     permissions:
       contents: read
@@ -126,6 +131,20 @@ jobs:
         run: |
           echo "GGTEST_DOCKER_IMAGE=mcr.microsoft.com/windows/nanoserver:ltsc2022" >> $GITHUB_ENV
 
+      - name: Restore the Rust build cache
+        # The wheel builds below compile the Rust binary in release mode.
+        # Only main saves this cache: the repository's cache storage is full,
+        # and a copy per pull request would push out the other caches.
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            rust/target
+          key: cargo-wheel|${{ runner.os }}|${{ hashFiles('rust/Cargo.lock', 'rust/rust-toolchain.toml') }}
+          restore-keys: |
+            cargo-wheel|${{ runner.os }}|
+
       - name: Ensure a clean package installation
         env:
           GGSHIELD_BUILD_RUST: '1'
@@ -133,6 +152,17 @@ jobs:
           uv build --wheel
           # The created wheel (.whl) file will be found and analyzed within the `dist/` folder
           uv run check-wheel-contents dist/
+
+      - name: Save the Rust build cache
+        # One job per OS is enough: they all build the same binary.
+        if: github.ref == 'refs/heads/main' && matrix.python-version == '3.13'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            rust/target
+          key: cargo-wheel|${{ runner.os }}|${{ hashFiles('rust/Cargo.lock', 'rust/rust-toolchain.toml') }}
 
       - name: Run unit tests
         run: |
@@ -168,6 +198,8 @@ jobs:
         # would pick Apple's Python 3.9, which warns about LibreSSL on stderr.
         # Dependency versions come from uv.lock, as in the other steps: a newer
         # release that prints a warning would break the stderr comparisons.
+        # Each test has its own sandbox and mock server port, so they run in
+        # parallel.
         if: matrix.python-version == '3.13'
         shell: bash
         run: |
@@ -175,12 +207,12 @@ jobs:
           uv venv "$RUNNER_TEMP/wheel-venv"
           uv pip install --python "$RUNNER_TEMP/wheel-venv" -c "$RUNNER_TEMP/constraints.txt" dist/*.whl
           if [ "$RUNNER_OS" = Windows ]; then bin=Scripts/ggshield.exe; else bin=bin/ggshield; fi
-          uv run pytest tests/contract --impl=rust --rust-bin="$RUNNER_TEMP/wheel-venv/$bin"
+          uv run pytest tests/contract -n auto --impl=rust --rust-bin="$RUNNER_TEMP/wheel-venv/$bin"
 
   functest_api:
     name: Functional tests (API)
     # See note about steps requiring the GITGUARDIAN_API at the top of this file
-    if: ${{ !github.event.pull_request.head.repo.fork }}
+    if: ${{ !github.event.pull_request.head.repo.fork && github.event.pull_request.draft != true }}
     runs-on: ubuntu-22.04
     permissions:
       contents: read
@@ -237,6 +269,7 @@ jobs:
     # bug was found). Enumerating that list is a maintenance burden whose
     # failure mode is a silent false negative, so the job just always runs.
     # A few minutes of CI is the cheaper side of that trade.
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-22.04
     permissions:
       contents: read
@@ -314,7 +347,7 @@ jobs:
   test_github_secret_scan_action:
     name: Test GitHub action for `secret scan`
     # See note about steps requiring the GITGUARDIAN_API at the top of this file
-    if: ${{ !github.event.pull_request.head.repo.fork }}
+    if: ${{ !github.event.pull_request.head.repo.fork && github.event.pull_request.draft != true }}
     runs-on: ubuntu-22.04
     permissions:
       contents: read
