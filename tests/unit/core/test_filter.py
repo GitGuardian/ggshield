@@ -5,7 +5,13 @@ from typing import List, Set
 import pytest
 from pygitguardian.models import Match, PolicyBreak
 
-from ggshield.core.filter import censor_match, censor_string, get_ignore_sha
+from ggshield.core.filter import (
+    censor_match,
+    censor_string,
+    get_ignore_sha,
+    init_exclusion_regexes,
+)
+from ggshield.utils.files import is_path_excluded
 from tests.unit.conftest import (
     _MULTILINE_SECRET,
     _MULTIPLE_SECRETS_SCAN_RESULT,
@@ -129,3 +135,36 @@ def test_censor_match(input_match: Match, expected_value: str) -> None:
 def test_censor_string(text: str, expected: str) -> None:
     censored = censor_string(text)
     assert censored == expected
+
+
+@pytest.mark.parametrize(
+    ["pattern", "path", "excluded"],
+    (
+        # A trailing "**" matches everything inside the directory, at any depth
+        ("foo/**", "foo/a", True),
+        ("foo/**", "foo/bar.py", True),
+        ("foo/**", "foo/bar/baz.py", True),
+        ("foo/**", "src/foo/bar/baz.py", True),
+        ("foo/**", "foo", False),
+        ("foo/**", "foobar/baz.py", False),
+        ("/foo/**", "foo/bar/baz.py", True),
+        ("/foo/**", "src/foo/bar/baz.py", False),
+        ("**/tmp/**", "a/b/tmp/c/d.txt", True),
+        ("**/tmp/**", "a/b/tmpdir/c.txt", False),
+        ("**", "a/b/c.txt", True),
+        # Other "*" and "**" sequences are unchanged
+        ("foo/*", "foo/bar.py", True),
+        ("foo/*", "foo/bar/baz.py", False),
+        ("foo/**/bar.py", "foo/bar.py", True),
+        ("foo/**/bar.py", "foo/a/b/bar.py", True),
+        ("**/*.env", "a/b/prod.env", True),
+    ),
+)
+def test_exclusion_patterns(pattern: str, path: str, excluded: bool) -> None:
+    """
+    GIVEN an exclusion pattern
+    WHEN checking whether a file path is excluded
+    THEN the result follows the .gitignore-like semantics of the pattern
+    """
+    regexes = init_exclusion_regexes([pattern])
+    assert is_path_excluded(path, regexes) == excluded

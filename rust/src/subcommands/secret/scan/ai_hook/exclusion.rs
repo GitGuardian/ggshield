@@ -171,6 +171,11 @@ fn translate_user_pattern(pattern: &str) -> String {
         format!("(^|/){escaped}")
     };
 
+    // A trailing "**" matches everything inside the directory, as in .gitignore.
+    if let Some(prefix) = translated.strip_suffix("\\*\\*$") {
+        translated = format!("{prefix}.*$");
+    }
+
     // Order matters: "**/" first, so the "*" rule cannot eat half of one.
     translated = translated.replace("\\*\\*/", "([^/]+/)*");
     translated.replace("\\*", "([^/]+)")
@@ -193,8 +198,9 @@ mod tests {
     #[test]
     fn the_translation_is_the_python_one() {
         for (pattern, expected) in [
-            ("tests/fixtures/**", "(^|/)tests/fixtures/([^/]+)([^/]+)$"),
-            ("**/tmp/**", "(^|/)([^/]+/)*tmp/([^/]+)([^/]+)$"),
+            ("tests/fixtures/**", "(^|/)tests/fixtures/.*$"),
+            ("**/tmp/**", "(^|/)([^/]+/)*tmp/.*$"),
+            ("**", "(^|/).*$"),
             ("/rooted/path", "^rooted/path$"),
             ("a directory/", "(^|/)a directory/"),
             ("**/*.sops", "(^|/)([^/]+/)*([^/]+)\\.sops$"),
@@ -228,16 +234,18 @@ mod tests {
         assert!(!excluded.is_excluded("/home/me/repo/src/creds.py", ""));
     }
 
-    /// GIVEN a trailing `**`, which Python expands to `([^/]+)([^/]+)$`
+    /// GIVEN a trailing `**`
     /// WHEN a nested path is tested
-    /// THEN it does NOT match: a trailing `**` spans one segment only. Python's
-    /// quirk, pinned so the two agree.
+    /// THEN it matches: a trailing `**` matches everything inside the
+    /// directory, at any depth, as in Python and in .gitignore.
     #[test]
-    fn a_trailing_double_star_spans_one_segment_as_in_python() {
+    fn a_trailing_double_star_matches_at_any_depth() {
         let excluded = exclusions(&["tests/fixtures/**"]);
+        assert!(excluded.is_excluded("tests/fixtures/a", ""));
         assert!(excluded.is_excluded("tests/fixtures/creds.py", ""));
-        assert!(!excluded.is_excluded("tests/fixtures/sub/creds.py", ""));
-        assert!(!excluded.is_excluded("/abs/tests/fixtures/sub/creds.py", ""));
+        assert!(excluded.is_excluded("tests/fixtures/sub/creds.py", ""));
+        assert!(excluded.is_excluded("/abs/tests/fixtures/sub/creds.py", ""));
+        assert!(!excluded.is_excluded("tests/fixturesdir/creds.py", ""));
     }
 
     /// GIVEN a Windows path
