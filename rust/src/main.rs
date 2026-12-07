@@ -72,7 +72,7 @@ fn main() {
 
 fn run(matches: ArgMatches) -> Result<ExitCode, Error> {
     let cli = GGShield::from_arg_matches(&matches)?;
-    let sources = Sources::load(matches)?.check_versions()?;
+    let sources = Sources::load(matches)?;
     let exit_code_policy = cli.command.exit_code_policy(&sources);
     let (config, warnings) = Config::load(&sources)?;
     let ui = Ui::new(*config.verbosity.value());

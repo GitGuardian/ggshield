@@ -372,9 +372,7 @@ mod tests {
                     .chain(arguments),
             )
             .expect("arguments");
-        let config = Sources::load(matches)
-            .and_then(Sources::check_versions)
-            .and_then(|sources| Config::load(&sources));
+        let config = Sources::load(matches).and_then(|sources| Config::load(&sources));
         unsafe {
             for (name, value) in saved {
                 match value {

@@ -33,7 +33,7 @@ For each command, `Subcommand` provides `exit_code_policy(sources)` and `run(ser
 
 `Sources` reads the command line, `.env`, the process environment, the local config file and the global config file, in this order of precedence. As in Python, a variable in `.env` hides the same variable in the process environment, which is then not read. A `Setting` lists where a value can come from. `Sources` returns a `ConfigParameter` with each value and its source, in order of precedence. An invalid value is an error that names its source.
 
-Native commands read version 1 and version 2 config files. A file without `version` is a version 1 file, converted to version 2 with deprecation warnings. `main` calls `Sources::check_versions` after `Sources::load`. The AI hook does not, because it reads the config files with its own loader.
+Native commands read version 1 and version 2 config files. A file without `version` is a version 1 file, converted to version 2 with deprecation warnings. `ConfigFile::read` checks the version of a file and converts a version 1 file, so every reader of `Sources` gets version 2 content and its warnings.
 
 `Config` holds the settings that all commands use, such as the instance, the API key, the API timeout and the user agent. A command reads its own settings from `Sources`. A command has its own config type only when some of its settings come from more than the command line. Config types hold data only.
 

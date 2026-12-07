@@ -85,14 +85,17 @@ impl ConfigFile {
         }
     }
 
+    /// Reads the config file at `path` as a version 2 config. A version 1 file is
+    /// converted, and any other version is refused.
     pub fn read(path: PathBuf) -> Result<Self, Error> {
         let text = read_to_string(&path)?;
         match from_str(&text) {
-            Ok(content) => Ok(Self {
+            Ok(content) => Self {
                 path,
                 content,
                 warnings: Vec::new(),
-            }),
+            }
+            .check_version(),
             Err(source) => Err(ConfigError::Parse { path, source }.into()),
         }
     }
@@ -149,7 +152,7 @@ impl ConfigFile {
     /// 2. Keys with dashes are read under their names with underscores. The
     /// deprecation warnings, and in a version 2 file those about keys that ggshield
     /// does not know, are kept in the file's warnings. Fails for any other version.
-    pub(super) fn check_version(self) -> Result<Self, Error> {
+    fn check_version(self) -> Result<Self, Error> {
         if self.content.is_null() {
             return Ok(self);
         }
@@ -400,7 +403,7 @@ mod tests {
         let directory = tempdir().expect("tempdir");
         let path = directory.path().join(".gitguardian.yaml");
         write(&path, yaml).expect("write");
-        ConfigFile::read(path).and_then(ConfigFile::check_version)
+        ConfigFile::read(path)
     }
 
     /// GIVEN a version 2 config file with `ignore_known_secrets` at the root, with or
@@ -448,9 +451,7 @@ mod tests {
                     secret:\n  show-secrets: true\n  ignored-matches:\n  - match-name: x\n";
         write(&path, yaml).expect("write");
 
-        let file = ConfigFile::read(path.clone())
-            .and_then(ConfigFile::check_version)
-            .expect("version 2");
+        let file = ConfigFile::read(path.clone()).expect("version 2");
 
         assert_eq!(file.flag("exit_zero"), Some(true));
         assert_eq!(file.text("max_commits_for_hook").as_deref(), Some("20"));
@@ -501,9 +502,7 @@ mod tests {
         let path = directory.path().join(".gitguardian.yaml");
         write(&path, format!("version: 2\n{line}\n")).expect("write");
 
-        let file = ConfigFile::read(path.clone())
-            .and_then(ConfigFile::check_version)
-            .expect("version 2");
+        let file = ConfigFile::read(path.clone()).expect("version 2");
 
         assert_eq!(file.flag("insecure"), insecure);
         let expected: Vec<String> = expected
@@ -517,9 +516,7 @@ mod tests {
         let directory = tempdir().expect("tempdir");
         let path = directory.path().join(".gitguardian.yaml");
         write(&path, yaml).expect("write");
-        let file = ConfigFile::read(path.clone())
-            .and_then(ConfigFile::check_version)
-            .expect("config");
+        let file = ConfigFile::read(path.clone()).expect("config");
         let warnings = file.warnings().to_vec();
         (file, warnings, path)
     }

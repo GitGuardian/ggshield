@@ -124,17 +124,6 @@ impl Sources {
             .collect()
     }
 
-    /// Returns the sources with their config files read as version 2 configs, a
-    /// version 1 file being converted. Fails for any other version. The native
-    /// commands call it after `load`. The AI hook reads its config files itself.
-    pub fn check_versions(self) -> Result<Self, Error> {
-        Ok(Self {
-            local: self.local.map(ConfigFile::check_version).transpose()?,
-            global: self.global.map(ConfigFile::check_version).transpose()?,
-            ..self
-        })
-    }
-
     /// Returns the command that the command line selects, without its options and
     /// arguments, for example `ggshield secret scan docset`.
     pub fn command_path(&self) -> String {
@@ -397,8 +386,6 @@ mod tests {
             global: Some(file("global.yaml")),
             warnings: Vec::new(),
         };
-
-        let sources = sources.check_versions().expect("version 2 files");
 
         let warning = |name: &str| {
             format!(
