@@ -13,7 +13,9 @@ expected/files/<folder>/<path>. The cache is not: the harness writes there
 itself (update_check.yaml) and ggshield keeps run-specific caches.
 
 The command runs with umask 022, so file modes are the same on every machine.
-Not checked on Windows (no POSIX modes).
+Not checked on Windows (no POSIX modes). On Windows, only the user, SYSTEM and
+the Administrators can write in <root>, as in a user profile: ggshield refuses
+to read a credential file that others can write.
 """
 
 from __future__ import annotations
@@ -21,6 +23,7 @@ from __future__ import annotations
 import os
 import shutil
 import stat
+import subprocess
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -71,6 +74,9 @@ class Sandbox:
     @classmethod
     def create(cls, root: Path) -> Sandbox:
         sandbox = cls(root)
+        if os.name == "nt":
+            root.mkdir(parents=True, exist_ok=True)
+            _restrict_to_user(root)
         for path in [*sandbox.tracked().values(), sandbox.cache]:
             path.mkdir(parents=True)
         # ggshield checks GitHub for a newer version after most commands, unless it
@@ -119,6 +125,33 @@ class Sandbox:
                         stat.S_IMODE(path.stat().st_mode),
                     )
         return files
+
+
+# Well-known SIDs of SYSTEM and of the Administrators group
+_WINDOWS_TRUSTED_SIDS = ("S-1-5-18", "S-1-5-32-544")
+
+
+def _restrict_to_user(root: Path) -> None:
+    """Let only the current user, SYSTEM and the Administrators write in `root`
+    and in what is created in it later. A temporary folder can inherit write
+    access for other users, such as on CI runners, or have its own (Python 3.13
+    gives a folder made with mode 0o700 a write access for OWNER RIGHTS)."""
+    output = subprocess.run(
+        ["whoami", "/user", "/fo", "csv", "/nh"],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+    user_sid = output.strip().split(",")[-1].strip('"')
+    grants: List[str] = []
+    for sid in (user_sid, *_WINDOWS_TRUSTED_SIDS):
+        grants += ["/grant:r", f"*{sid}:(OI)(CI)F"]
+    subprocess.run(["icacls", str(root), "/reset"], check=True, capture_output=True)
+    subprocess.run(
+        ["icacls", str(root), "/inheritance:r", *grants],
+        check=True,
+        capture_output=True,
+    )
 
 
 # What ggshield writes in a .git folder (config entries, hooks). The rest
