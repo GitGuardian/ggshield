@@ -1,0 +1,7 @@
+exit_code: 0
+stdout: full
+stderr:
+  contains:
+  - Results may be incomplete
+  - config.env
+  - file is too big

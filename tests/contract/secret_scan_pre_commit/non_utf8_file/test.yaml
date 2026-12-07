@@ -1,0 +1,6 @@
+# A staged file in Latin-1 with a secret.
+# The secret is found. The accented letters are left out of the shown line.
+setup:
+  - [git, init]
+  - [git, add, legacy.env]
+command: [secret, scan, pre-commit]

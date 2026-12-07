@@ -1,0 +1,10 @@
+diff --git a/sub/settings.env b/sub/settings.env
+index 8d83a10..ceb281d 100644
+--- a/sub/settings.env
++++ b/sub/settings.env
+@@ -1,4 +1,4 @@
+-OPTION_1=value1
++OPTION_1=changed
+ OPTION_2=value2
+ OPTION_3=value3
+ OPTION_4=value4

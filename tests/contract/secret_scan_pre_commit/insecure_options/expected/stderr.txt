@@ -1,0 +1,14 @@
+Warning: The --allow-self-signed option is deprecated. Use --insecure instead.
+Warning: SSL verification is disabled. Your connection to the GitGuardian API is NOT encrypted and is vulnerable to man-in-the-middle attacks. Traffic, including API keys and scan results, can be intercepted and modified.
+Warning: To securely use self-signed certificates with Python >= 3.10, disable this option and install your certificate in your system's trust store. See: https://docs.gitguardian.com/ggshield-docs/configuration#support-for-self-signed-certificates
+> How to remediate
+
+  Since the secret was detected before the commit was made:
+  1. replace the secret with its reference (e.g. environment variable).
+  2. commit again.
+
+> [Apply with caution] If you want to bypass ggshield (false positive or other reason), run:
+  - if you use the pre-commit framework:
+
+    SKIP=ggshield git commit -m "<your message>"
+    

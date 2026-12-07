@@ -1,0 +1,5 @@
+# --show-secrets: the secret is shown in plain text.
+setup:
+  - [git, init]
+  - [git, add, config.env]
+command: [secret, scan, pre-commit, --show-secrets]

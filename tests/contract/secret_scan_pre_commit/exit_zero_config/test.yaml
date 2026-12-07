@@ -1,0 +1,5 @@
+# Same as exit_zero, set with exit_zero in the local config.
+setup:
+  - [git, init]
+  - [git, add, config.env]
+command: [secret, scan, pre-commit]

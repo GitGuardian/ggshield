@@ -1,0 +1,7 @@
+# GG_MAX_DOCS=1 with two staged files: one scan request per file.
+setup:
+  - [git, init]
+  - [git, add, config.env, notes.txt]
+env:
+  GG_MAX_DOCS: '1'
+command: [secret, scan, pre-commit]

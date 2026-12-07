@@ -4,6 +4,8 @@ calls:
     uri: /v1/api_tokens/self
     headers:
       Authorization: Token {{api_key}}
+      GGShield-Machine-Hostname: null
+      GGShield-Repository-URL: null
       User-Agent: '*'
     body: null
   response:
@@ -22,6 +24,8 @@ calls:
     uri: /v1/metadata
     headers:
       Authorization: Token {{api_key}}
+      GGShield-Machine-Hostname: null
+      GGShield-Repository-URL: null
       User-Agent: '*'
     body: null
   response:
@@ -67,6 +71,7 @@ calls:
       GGShield-Machine-Username: '*'
       GGShield-OS-Name: '*'
       GGShield-OS-Version: '*'
+      GGShield-Repository-URL: null
       GGShield-Version: '*'
       User-Agent: '*'
       mode: pre_commit

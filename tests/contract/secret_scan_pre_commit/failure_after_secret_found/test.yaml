@@ -1,0 +1,10 @@
+# GG_MAX_DOCS=1: the first scan request finds the secret, the second gets a
+# 403 HTML page. The secret is still reported, with the scan failure.
+setup:
+  - [git, init]
+  - [git, add, config.env, notes.txt]
+env:
+  GG_MAX_DOCS: '1'
+command: [secret, scan, pre-commit]
+# api_calls.yaml is hand-written: the real API never gives this answer to a valid key.
+record_api: false

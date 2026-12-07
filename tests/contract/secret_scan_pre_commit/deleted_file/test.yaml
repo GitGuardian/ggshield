@@ -1,0 +1,8 @@
+# A file holding a committed secret is deleted: the deletion is sent, its secret
+# is counted as ignored, and the exit code is 0.
+setup:
+  - [git, init]
+  - [git, add, config.env]
+  - [git, commit, -m, base]
+  - [git, rm, --cached, -q, config.env]
+command: [secret, scan, pre-commit]

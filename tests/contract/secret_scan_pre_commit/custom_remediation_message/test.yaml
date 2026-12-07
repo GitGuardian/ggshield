@@ -1,0 +1,8 @@
+# The workspace has its own pre-commit remediation message: it is shown after
+# the secret instead of the default one.
+setup:
+  - [git, init]
+  - [git, add, config.env]
+command: [secret, scan, pre-commit]
+# api_calls.yaml is hand-written: the real API never gives this answer to a valid key.
+record_api: false

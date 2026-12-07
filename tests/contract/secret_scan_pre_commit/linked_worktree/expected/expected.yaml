@@ -1,0 +1,7 @@
+exit_code: 1
+stdout: full
+stderr: full
+files:
+  work/wt/.cache_ggshield: data
+file_modes:
+  work/wt/.cache_ggshield: '0600'

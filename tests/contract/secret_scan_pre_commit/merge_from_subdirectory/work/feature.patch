@@ -1,0 +1,9 @@
+diff --git a/sub/settings.env b/sub/settings.env
+index 8d83a10..9fd2490 100644
+--- a/sub/settings.env
++++ b/sub/settings.env
+@@ -6,3 +6,4 @@ OPTION_5=value5
+ OPTION_6=value6
+ OPTION_7=value7
+ OPTION_8=value8
++GITHUB_CLIENT_SECRET=7dfc7a8b97409e216c35b21e4008938d599def9a

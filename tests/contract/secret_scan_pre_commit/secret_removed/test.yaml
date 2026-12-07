@@ -1,0 +1,8 @@
+# A staged change removes a committed secret: the change is sent, the secret is
+# counted as ignored, and the exit code is 0.
+setup:
+  - [git, init]
+  - [git, add, settings.env]
+  - [git, commit, -m, base]
+  - [git, apply, --cached, remove_secret.patch]
+command: [secret, scan, pre-commit]

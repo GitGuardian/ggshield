@@ -1,0 +1,17 @@
+
+> commit://staged/config.env: 1 secret detected
+
+>> Secret detected: Generic High Entropy Secret
+   Validity: No Checker
+   Occurrences: 1
+   Known by GitGuardian dashboard: NO
+   Incident URL: N/A
+   Secret SHA: cb98f0eccd1025bbc84e6b4e0440b897cb884e9b8a72d8a9972a351791b46eca
+   Secret found in vault: No
+   Detector documentation: https://docs.gitguardian.com/secrets-detection/secrets-detection-engine/detectors/generics/generic_high_entropy_secret
+
+    | @@ -0,0 +1,2 @@
+  1 | +GITHUB_CLIENT_SECRET=8304cba7c19a6eab053feddc6a34d968995149f8  # ggigno…
+  2 | +GITLAB_CLIENT_SECRET=d8e53cb**************************04954de
+                            |________________apikey________________|
+

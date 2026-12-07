@@ -1,0 +1,9 @@
+# --with-incident-details needs the incidents:read scope, even though the text
+# output of pre-commit never shows incident details.
+# stdout is blank: Python prints a blank line before the error, Rust nothing.
+setup:
+  - [git, init]
+  - [git, add, config.env]
+command: [secret, scan, pre-commit, --with-incident-details]
+# api_calls.yaml is hand-written: the real API never gives this answer to a valid key.
+record_api: false

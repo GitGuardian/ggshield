@@ -1,0 +1,6 @@
+exit_code: 3
+stdout:
+  matches: ['\A\s*\Z']
+stderr:
+  contains:
+  - API key is needed

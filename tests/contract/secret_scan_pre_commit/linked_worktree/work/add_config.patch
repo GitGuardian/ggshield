@@ -1,0 +1,7 @@
+diff --git a/config.env b/config.env
+new file mode 100644
+index 0000000..8abc0ca
+--- /dev/null
++++ b/config.env
+@@ -0,0 +1 @@
++GITHUB_CLIENT_SECRET=7dfc7a8b97409e216c35b21e4008938d599def9a

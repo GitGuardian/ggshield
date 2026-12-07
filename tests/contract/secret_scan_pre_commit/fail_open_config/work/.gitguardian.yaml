@@ -1,0 +1,3 @@
+version: 2
+secret:
+  fail_on_server_error: false

@@ -1,0 +1,7 @@
+# A staged .gitattributes marks *.env with -diff: git shows config.env as
+# binary.
+# The secret is not scanned.
+setup:
+  - [git, init]
+  - [git, add, .gitattributes, config.env]
+command: [secret, scan, pre-commit]
