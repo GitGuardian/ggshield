@@ -22,6 +22,7 @@ use std::ffi::OsString;
 use std::process::exit;
 use std::sync::Mutex;
 
+use clap::error::ErrorKind;
 use clap::{ArgMatches, CommandFactory, FromArgMatches};
 use gg_fs::{Access, File, OpenOptions};
 use tracing::{Level, debug};
@@ -50,8 +51,12 @@ fn main() {
     if dispatch::is_warm_notifier(&args) {
         exit(ai_hook::warm_notifier());
     }
-    let Ok(matches) = GGShield::command().try_get_matches_from(args_os()) else {
-        dispatch::delegate(&args);
+    let matches = match GGShield::command().try_get_matches_from(args_os()) {
+        Ok(matches) => matches,
+        Err(error) if error.kind() == ErrorKind::DisplayHelp && cli::is_native_help(args_os()) => {
+            error.exit()
+        }
+        Err(_) => dispatch::delegate(&args),
     };
     let code = match run(matches) {
         Ok(code) => code,
@@ -65,11 +70,6 @@ fn main() {
 
 fn run(matches: ArgMatches) -> Result<ExitCode, Error> {
     let cli = GGShield::from_arg_matches(&matches)?;
-    if cli.command.asks_for_help() {
-        // Before the config is loaded: the help shows even if the config is broken.
-        let _ = cli::print_help(&matches);
-        return Ok(ExitCode::Success);
-    }
     let sources = Sources::load(matches)?.check_versions()?;
     let exit_code_policy = cli.command.exit_code_policy(&sources);
     let (config, warnings) = Config::load(&sources)?;

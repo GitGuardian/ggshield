@@ -15,7 +15,6 @@ use gitguardian_api::{ApiCall, ApiConfig};
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
-use crate::cli::HelpFlag;
 use crate::config::{Config, ConfigParameterValue};
 use crate::error::Error;
 use crate::exit_code::ExitCode;
@@ -33,8 +32,6 @@ const UNHEALTHY: Style = AnsiColor::Red.on_default();
 pub struct ApiStatusArgs {
     #[command(flatten)]
     format: FormatArgs,
-    #[command(flatten)]
-    pub help: HelpFlag,
 }
 
 /// Where the instance or the API key comes from.

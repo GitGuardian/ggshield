@@ -19,7 +19,7 @@ Errors that occur before the command runs use `ExitCodePolicy::default()`. Error
 
 A command runs in Rust if clap parses its arguments. Other arguments, including options that the Rust command does not support, go to `ggshield-py`. The AI hook is recognized by its exact arguments before clap runs.
 
-A native command prints its own help. It disables clap's help flag and flattens `cli::HelpFlag`, so its `--help` parses, and `main` prints the help before it loads the config. `ggshield --help` uses clap's help flag, which fails the parse and goes to `ggshield-py`, because only Python knows every command.
+clap prints the help of a native command while it parses the command line, before the config is loaded. clap would show `ggshield --help` with the native commands only, so `main` hands it to `ggshield-py` (see `cli::is_native_help`), because only Python knows every command.
 
 ### `cli.rs`
 
