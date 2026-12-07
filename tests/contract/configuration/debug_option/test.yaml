@@ -1,3 +1,6 @@
 # --debug writes debug log lines on stderr. Only their level tag is checked: the
-# lines hold times, process ids and versions.
+# lines hold times, process ids and versions. Each implementation writes its own
+# log format, so expected.yaml accepts both:
+#   Python: 2026-12-04 17:49:07 69743:4400216 [D] ggshield.cmd.utils.debug:36 args=[...]
+#   Rust:   2026-12-04T18:02:14.790323Z DEBUG ThreadId(01) ggshield: 80: ggshield started ...
 command: [api-status, --debug]
