@@ -1,4 +1,5 @@
 import re
+import sys
 from typing import Any, List, Optional, Tuple
 
 import click
@@ -227,9 +228,9 @@ def token_login(config: Config, instance: Optional[str]) -> None:
     instance_config = config.auth_config.get_or_create_instance(instance_name=instance)
 
     token = None
-    if not click.get_text_stream("stdin").isatty():
+    if not sys.stdin.isatty():
         # Read from stdin only when the stdin is not connected to terminal, but is provided from the pipe
-        token = click.get_text_stream("stdin").read().strip()
+        token = sys.stdin.read().strip()
 
     # Prompt if the token was not provided with stdin
     if not token:

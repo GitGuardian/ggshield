@@ -431,17 +431,9 @@ class TestAuthLoginToken:
 
         token = "mysupertoken"
 
-        get_text_stream_mock = Mock()
-        get_text_stream_mock.isatty.return_value = False
-        get_text_stream_mock.read.return_value = token
-        monkeypatch.setattr(
-            "ggshield.cmd.auth.click.get_text_stream",
-            Mock(return_value=get_text_stream_mock),
-        )
-
         cmd = ["auth", "login", "--method=token"]
 
-        result = cli_fs_runner.invoke(cli, cmd, color=False)
+        result = cli_fs_runner.invoke(cli, cmd, color=False, input=token)
 
         config = Config()
         assert_invoke_ok(result)
