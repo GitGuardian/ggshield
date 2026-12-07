@@ -177,16 +177,6 @@ impl WrittenApiUrl {
     }
 }
 
-/// The instance that `--instance` names: only its scheme, host and port are kept,
-/// and a SaaS API URL becomes its dashboard URL.
-fn instance_from_option(DashboardUrl(url): DashboardUrl) -> DashboardUrl {
-    let origin = url.origin().ascii_serialization();
-    origin
-        .parse::<ApiUrl>()
-        .map(DashboardUrl::from)
-        .unwrap_or(DashboardUrl(url))
-}
-
 impl fmt::Debug for ApiKey {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("ApiKey(..)")
@@ -209,7 +199,13 @@ impl Config {
         let instance_option =
             sources.setting::<DashboardUrl, _>(Setting::new().option("instance"))?;
         for value in instance_option.values() {
-            instance.push(value.clone().map(instance_from_option));
+            instance.push(value.clone().map(|DashboardUrl(url)| {
+                url.origin()
+                    .ascii_serialization()
+                    .parse::<ApiUrl>()
+                    .map(DashboardUrl::from)
+                    .unwrap_or(DashboardUrl(url))
+            }));
         }
         let api_url =
             sources.setting::<WrittenApiUrl, _>(Setting::new().variable("GITGUARDIAN_API_URL"))?;
