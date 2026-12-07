@@ -107,7 +107,11 @@ pub fn run(services: &Services, config: &Config, args: &ApiStatusArgs) -> Result
     let client = services.client(config, &api_key)?;
 
     let health = client.send(&CheckHealthAnyStatus)?;
-    let token = client.send(&CurrentTokenIfReadable)?;
+    let token = if is_unavailable(health.status) {
+        None
+    } else {
+        client.send(&CurrentTokenIfReadable)?
+    };
 
     let output = Output::new(None);
     match args.format.format() {
@@ -127,6 +131,16 @@ pub fn run(services: &Services, config: &Config, args: &ApiStatusArgs) -> Result
         ))?,
     }
     Ok(ExitCode::Success)
+}
+
+/// Returns whether `status` says that the server is unavailable. The client
+/// retries these statuses until it gives up, so a token request would wait as
+/// long again, and could not be answered either.
+fn is_unavailable(status: StatusCode) -> bool {
+    matches!(
+        status,
+        StatusCode::BAD_GATEWAY | StatusCode::SERVICE_UNAVAILABLE | StatusCode::GATEWAY_TIMEOUT
+    )
 }
 
 /// Returns the API key and its source: `GITGUARDIAN_API_KEY`, or else the token of
@@ -451,6 +465,21 @@ mod tests {
             .expect("no error");
 
         assert_eq!(token, None);
+    }
+
+    /// GIVEN the status of the health check
+    /// WHEN it is checked
+    /// THEN only the statuses that the client retries say the server is unavailable.
+    #[parameterized(
+        bad_gateway = { StatusCode::BAD_GATEWAY, true },
+        service_unavailable = { StatusCode::SERVICE_UNAVAILABLE, true },
+        gateway_timeout = { StatusCode::GATEWAY_TIMEOUT, true },
+        internal_server_error = { StatusCode::INTERNAL_SERVER_ERROR, false },
+        unauthorized = { StatusCode::UNAUTHORIZED, false },
+        ok = { StatusCode::OK, false },
+    )]
+    fn an_unavailable_server(status: StatusCode, expected: bool) {
+        assert_eq!(is_unavailable(status), expected);
     }
 
     /// GIVEN the API answers 200 with JSON that is not a token
