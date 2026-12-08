@@ -1,0 +1,13 @@
+# --agent configures the named assistant even when it is not detected.
+command:
+  [
+    machine,
+    setup,
+    --agent,
+    claude-code,
+    --no-git-hooks,
+    --no-plugins,
+    --no-honeytokens,
+  ]
+env:
+  GGSHIELD_NO_ENDPOINT_REGISTRATION: '1'

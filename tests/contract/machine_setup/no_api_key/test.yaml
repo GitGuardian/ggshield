@@ -1,0 +1,5 @@
+# No API key: the plugins step cannot authenticate and fails the run.
+command: [machine, setup, --no-ai-hooks, --no-git-hooks, --no-honeytokens]
+env:
+  GGSHIELD_NO_ENDPOINT_REGISTRATION: '1'
+  GITGUARDIAN_API_KEY: null

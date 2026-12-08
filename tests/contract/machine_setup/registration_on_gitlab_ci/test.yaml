@@ -1,0 +1,12 @@
+# A CI detected from its own variable (GitLab), without CI set.
+command:
+  [
+    machine,
+    setup,
+    --no-ai-hooks,
+    --no-git-hooks,
+    --no-plugins,
+    --no-honeytokens,
+  ]
+env:
+  GITLAB_CI: 'true'

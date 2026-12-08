@@ -1,0 +1,4 @@
+# Claude Code is detected (~/.claude exists): its AI hook is configured.
+command: [machine, setup, --no-git-hooks, --no-plugins, --no-honeytokens]
+env:
+  GGSHIELD_NO_ENDPOINT_REGISTRATION: '1'

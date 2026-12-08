@@ -1,0 +1,4 @@
+# machine setup has no --instance option (unlike auth and api-status): usage error.
+command: [machine, setup, --instance, '{{mock_url}}']
+env:
+  GGSHIELD_NO_ENDPOINT_REGISTRATION: '1'

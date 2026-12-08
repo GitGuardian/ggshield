@@ -636,7 +636,7 @@ def install_all_agent_hooks(
     if not agents:
         click.echo(
             "No AI coding assistants detected on this machine. "
-            "Use --only <assistant> to configure one explicitly "
+            "Use --agent <assistant> to configure one explicitly "
             f"({', '.join(sorted(AGENTS))})."
         )
         return SetupSummary()

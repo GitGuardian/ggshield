@@ -1,0 +1,9 @@
+# --system without root: hooks go in the machine-wide data dir and the system
+# git config. Both are redirected into the sandbox (GG_SYSTEM_DATA_DIR,
+# GIT_CONFIG_SYSTEM).
+command: [machine, setup, --system, --no-ai-hooks, --no-honeytokens]
+env:
+  GGSHIELD_NO_ENDPOINT_REGISTRATION: '1'
+  GG_SYSTEM_DATA_DIR: '{{data}}/system'
+  GIT_CONFIG_SYSTEM: '{{config}}/system-gitconfig'
+  GIT_CONFIG_NOSYSTEM: null

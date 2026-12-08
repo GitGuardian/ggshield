@@ -1,0 +1,4 @@
+# An assistant name outside the list is a usage error for --exclude-agent too.
+command: [machine, setup, --exclude-agent, emacs]
+env:
+  GGSHIELD_NO_ENDPOINT_REGISTRATION: '1'

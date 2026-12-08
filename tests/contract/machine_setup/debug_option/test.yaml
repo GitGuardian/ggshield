@@ -1,0 +1,16 @@
+# --debug is accepted and writes debug log lines on stderr. Only their level tag
+# is checked, as in configuration/debug_option:
+#   Python: 2026-12-04 17:49:07 69743:4400216 [D] ggshield.cmd.utils.debug:36 args=[...]
+#   Rust:   2026-12-04T18:02:14.790323Z DEBUG ThreadId(01) ggshield: 80: ggshield started ...
+command:
+  [
+    machine,
+    setup,
+    --debug,
+    --no-ai-hooks,
+    --no-git-hooks,
+    --no-plugins,
+    --no-honeytokens,
+  ]
+env:
+  GGSHIELD_NO_ENDPOINT_REGISTRATION: '1'

@@ -1,0 +1,2 @@
+#!/bin/sh
+ggshield secret scan pre-push --verbose "$@"

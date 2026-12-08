@@ -1,0 +1,9 @@
+# --system when the system git config already sets core.hooksPath: hooks go
+# there and the config is not changed.
+command:
+  [machine, setup, --system, --no-ai-hooks, --no-plugins, --no-honeytokens]
+env:
+  GGSHIELD_NO_ENDPOINT_REGISTRATION: '1'
+  GG_SYSTEM_DATA_DIR: '{{data}}/system'
+  GIT_CONFIG_SYSTEM: '{{config}}/system-gitconfig'
+  GIT_CONFIG_NOSYSTEM: null

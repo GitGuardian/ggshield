@@ -1,0 +1,1 @@
+Warning:   a core.hooksPath override ({{work}}/.husky) takes precedence here, so ggshield's hook will not run in that context. Integrate ggshield into that hook manager or unset the override (`ggshield machine doctor` flags this per repo).

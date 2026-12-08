@@ -1,0 +1,4 @@
+# --agent and --exclude-agent cannot be combined: usage error before any step.
+command: [machine, setup, --agent, claude-code, --exclude-agent, codex]
+env:
+  GGSHIELD_NO_ENDPOINT_REGISTRATION: '1'
