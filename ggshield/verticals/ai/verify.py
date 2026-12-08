@@ -6,16 +6,21 @@ event, writes a receipt. rust/src/subcommands/secret/scan/ai_hook/verify.rs
 writes the same receipt.
 """
 
+import json
 import secrets
+import shutil
+import subprocess
 import tempfile
+import threading
 import time
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 import click
 
+from ggshield import __version__
 from ggshield.core.dirs import get_cache_dir
 from ggshield.utils.os import is_root
 
@@ -33,6 +38,10 @@ PROMPT_EVENTS = ["user_prompt"]
 READ_EVENTS = ["pre_tool_use", "post_tool_use"]
 # ggshield hooks only Vibe's tool events, so the code reaches it through a file read.
 FILE_READ_AGENTS = {"vibe"}
+
+CODEX_TRUST_TIMEOUT_SECONDS = 10
+# Codex runs a hook only in these states; it skips the others until trusted in /hooks.
+CODEX_TRUSTED = {"trusted", "managed"}
 
 
 def event_name(event_type: EventType) -> str:
@@ -98,6 +107,125 @@ def _wait_for_receipt(code: str, timeout: int) -> Optional[Dict[str, Any]]:
         time.sleep(POLL_INTERVAL_SECONDS)
 
 
+def _codex_app_server_command() -> Optional[List[str]]:
+    codex = shutil.which("codex")
+    return [codex, "app-server"] if codex else None
+
+
+def codex_hook_trust() -> List[Tuple[str, str]]:
+    """(event, trust status) of each ggshield hook handler Codex lists for this folder.
+
+    Asks the experimental `codex app-server` over JSON-RPC, which writes state
+    files into CODEX_HOME. Raises RuntimeError when Codex gives no answer.
+    """
+    command = _codex_app_server_command()
+    if command is None:
+        raise RuntimeError("codex is not on the PATH")
+    requests = [
+        {
+            "id": 1,
+            "method": "initialize",
+            "params": {"clientInfo": {"name": "ggshield", "version": __version__}},
+        },
+        {"method": "initialized"},
+        {"id": 2, "method": "hooks/list", "params": {"cwds": []}},
+    ]
+    try:
+        proc = subprocess.Popen(
+            command,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            encoding="utf-8",
+        )
+    except OSError as exc:
+        raise RuntimeError(str(exc)) from exc
+    assert proc.stdin and proc.stdout
+    stdout = proc.stdout
+    replies: List[Dict[str, Any]] = []
+
+    def read_reply() -> None:
+        for line in stdout:
+            try:
+                message = json.loads(line)
+            except ValueError:
+                continue
+            if (
+                isinstance(message, dict)
+                and message.get("id") == 2
+                and "method" not in message
+            ):
+                replies.append(message)
+                return
+
+    # A thread, because a launcher's child can keep stdout open past a kill.
+    reader = threading.Thread(target=read_reply, daemon=True)
+    try:
+        # stdin stays open until the reply: Codex exits without answering on EOF.
+        proc.stdin.write("".join(json.dumps(r) + "\n" for r in requests))
+        proc.stdin.flush()
+        reader.start()
+        reader.join(CODEX_TRUST_TIMEOUT_SECONDS)
+    except OSError:
+        pass  # Codex exited early: reported below as no answer
+    finally:
+        # Closing stdin lets Codex exit cleanly; kill it if it does not.
+        try:
+            proc.stdin.close()
+            proc.wait(timeout=2)
+        except (OSError, subprocess.TimeoutExpired):
+            proc.kill()
+            proc.wait()
+    if not replies:
+        raise RuntimeError("`codex app-server` did not answer")
+    reply = replies[0]
+    if "error" in reply:
+        error = reply["error"]
+        raise RuntimeError(
+            str(error.get("message") if isinstance(error, dict) else error)
+        )
+    try:
+        return [
+            (str(hook["eventName"]), str(hook["trustStatus"]))
+            for entry in reply["result"]["data"]
+            for hook in entry["hooks"]
+            if "ggshield" in str(hook.get("command"))
+        ]
+    except (TypeError, KeyError, AttributeError) as exc:
+        raise RuntimeError(f"unexpected answer from `codex app-server`: {exc}") from exc
+
+
+def _echo_codex_hook_trust() -> None:
+    try:
+        handlers = codex_hook_trust()
+    except RuntimeError as exc:
+        click.echo(
+            f"{click.style('-', fg='yellow')} Could not ask Codex whether it trusts"
+            f" the ggshield hook: {exc}"
+        )
+        return
+    if not handlers:
+        click.echo(
+            f"{click.style('-', fg='yellow')} Codex lists no ggshield hook for"
+            f" {Path.cwd()}"
+        )
+        return
+    untrusted = [
+        f"{event} ({status})"
+        for event, status in handlers
+        if status not in CODEX_TRUSTED
+    ]
+    if untrusted:
+        click.echo(
+            f"{click.style('✗', fg='red')} Codex skips the ggshield hook until you"
+            f" trust it: {', '.join(untrusted)}. Open Codex and type /hooks to"
+            " review it."
+        )
+    else:
+        click.echo(f"{click.style('✓', fg='green')} Codex trusts the ggshield hook")
+
+
 def run_verify(agent_name: str, timeout: int) -> int:
     """Wait for the hook of `agent_name` to scan a fresh code. Returns the exit code."""
     agent = AGENTS[agent_name].display_name
@@ -113,6 +241,9 @@ def run_verify(agent_name: str, timeout: int) -> int:
     pending_path = cache_dir / PENDING_FILENAME
     receipt_path = cache_dir / RECEIPT_FILENAME
     code_file: Optional[Path] = None
+    if agent_name == "codex":
+        # Before the pending check starts, so its slowness does not eat the timeout.
+        _echo_codex_hook_trust()
     try:
         receipt_path.unlink(missing_ok=True)
         if agent_name in FILE_READ_AGENTS:
