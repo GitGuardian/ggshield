@@ -69,6 +69,16 @@ back into its own placeholder, `{{mock_url:urlencoded}}` for example, so the
 encoding is still compared. OAuth logins add three placeholders, for values
 that change on every run: see "OAuth logins".
 
+The identity of the machine, which `honeytoken plant` sends in `machine_info`,
+shows as `{{machine_id}}` (the hardware id ggshield derives) and `{{hostname}}`.
+The sandbox's `~/.ggshield/machine_id` is created beforehand with a fixed id,
+so the command does not write it on a machine without a hardware id. When the
+command fails to read the hardware id (on Windows, WMIC and PowerShell may
+time out under load), it sends the fixed one: both show as `{{machine_id}}`. The user
+is the same everywhere: `LOGNAME`, `USER`, `LNAME` and `USERNAME` are set to
+`contract-user`, which Python's `getpass.getuser()` reads before asking the OS
+(a Rust port must read them too).
+
 `{{command_id}}` only appears in outputs. ggshield sends a random id in the
 `GGShield-Command-Id` header on every run, and JSON output repeats it. When the
 command sent exactly one id to the mock, that id shows as `{{command_id}}` in

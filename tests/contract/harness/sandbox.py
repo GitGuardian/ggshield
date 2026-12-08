@@ -29,6 +29,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Dict, List, Tuple
 
+from . import machine_identity
 from .files import decode_text, write_utf8
 
 
@@ -84,6 +85,7 @@ class Sandbox:
         # command line (adding --no-check-for-updates would change the argv, which
         # the Rust dispatcher matches exactly).
         write_utf8(sandbox.cache / "update_check.yaml", f"check-at: {time.time()}\n")
+        machine_identity.seed_machine_id(sandbox.home)
         return sandbox
 
     def seed(self, test_folder: Path, expand: Callable[..., str]) -> None:

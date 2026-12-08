@@ -1,0 +1,4 @@
+# The kubeconfig cannot be parsed: the deployment is confirmed failed and
+# the run fails. The error does not quote the file (it may hold secrets).
+command: [honeytoken, plant, --type, kubeconfig]
+record_api: false

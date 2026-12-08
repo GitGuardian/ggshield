@@ -1,0 +1,4 @@
+# --type all reconciles each type, and applies the deployments of both answers
+# once (each answer lists every live deployment of the user).
+command: [honeytoken, plant, --type, all]
+record_api: false

@@ -1,0 +1,3 @@
+# A type outside the list is a usage error.
+command: [honeytoken, plant, --type, gcp]
+record_api: false

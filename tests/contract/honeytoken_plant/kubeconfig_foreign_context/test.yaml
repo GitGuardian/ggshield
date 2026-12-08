@@ -1,0 +1,4 @@
+# The decoy's user holds another bearer: left untouched without --force,
+# the deployment is confirmed failed and the run fails.
+command: [honeytoken, plant, --type, kubeconfig]
+record_api: false

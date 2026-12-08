@@ -1,0 +1,3 @@
+# --force overwrites a profile of the same name holding other credentials.
+command: [honeytoken, plant, --force]
+record_api: false

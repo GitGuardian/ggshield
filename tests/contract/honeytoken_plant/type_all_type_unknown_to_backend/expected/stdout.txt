@@ -1,0 +1,2 @@
+[contract-user] kubeconfig honeytokens are not available on this workspace, skipped (endpoint-deployments API error (400): {"detail": "Invalid request.", "extra": {"type": ["\"kubeconfig\" is not a valid choice."]}})
+[contract-user] reconciled — 1 written, 0 skipped, 0 removed

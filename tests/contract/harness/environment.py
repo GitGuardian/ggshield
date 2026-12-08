@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 from typing import Dict, List, Mapping, Optional
 
+from .machine_identity import USERNAME, USERNAME_VARIABLES
 from .sandbox import Sandbox
 
 
@@ -64,6 +65,8 @@ def build_env(
             "GIT_CONFIG_COUNT": "1",
             "GIT_CONFIG_KEY_0": "init.defaultBranch",
             "GIT_CONFIG_VALUE_0": "main",
+            # The user the command runs as, see machine_identity.py
+            **{name: USERNAME for name in USERNAME_VARIABLES},
         }
     )
     if browser is not None:

@@ -1,0 +1,3 @@
+# A rotation: the revoked profile is removed, then the new one written in its place.
+command: [honeytoken, plant]
+record_api: false

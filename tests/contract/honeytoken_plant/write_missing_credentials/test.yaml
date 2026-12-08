@@ -1,0 +1,3 @@
+# A write without its token is confirmed failed.
+command: [honeytoken, plant]
+record_api: false
