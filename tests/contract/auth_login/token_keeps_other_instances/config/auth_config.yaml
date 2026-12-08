@@ -1,0 +1,9 @@
+# Another instance the user is logged in to (fabricated token).
+instances:
+- url: https://dashboard.example.com
+  accounts:
+  - workspace_id: 2
+    token: contract-test-fake-token-other
+    type: PAT
+    token_name: other-token
+    expire_at: null

@@ -1,0 +1,8 @@
+# With GITGUARDIAN_API_KEY set, the key checked is the one from the environment, not the saved
+# token (see the Authorization header in api_calls.yaml).
+# The harness fails the test if the command opens a browser.
+command: [auth, login]
+env: { GITGUARDIAN_API_URL: null, GITGUARDIAN_INSTANCE: '{{mock_url}}' }
+# api_calls.yaml is hand-written: logging in needs a token the recording
+# would have to send to the real API.
+record_api: false

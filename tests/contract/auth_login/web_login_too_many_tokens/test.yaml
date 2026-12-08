@@ -1,0 +1,7 @@
+# error=too_many_tokens: the message tells where to manage the tokens.
+# The harness plays the browser: it reads the authorize URL on stdout and calls the localhost
+# callback with the code (browser: below); `browser` in expected.yaml is what the callback answered.
+command: [auth, login, --token-name, contract-test-token]
+env: { GITGUARDIAN_API_KEY: null }
+browser:
+  error: too_many_tokens

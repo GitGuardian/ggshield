@@ -1,0 +1,8 @@
+# The callback comes with a code but no state: refused like a wrong state.
+# The harness plays the browser: it reads the authorize URL on stdout and calls the localhost
+# callback with the code (browser: below); `browser` in expected.yaml is what the callback answered.
+command: [auth, login, --token-name, contract-test-token]
+env: { GITGUARDIAN_API_KEY: null }
+browser:
+  code: contract-test-code
+  state: null

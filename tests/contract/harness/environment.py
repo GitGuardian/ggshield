@@ -22,6 +22,7 @@ def build_env(
     sandbox: Sandbox,
     mock_url: str,
     extra: Optional[Mapping[str, Optional[str]]] = None,
+    browser: Optional[str] = None,
 ) -> Dict[str, str]:
     """A clean environment: nothing from the developer's machine leaks in."""
     env = {k: os.environ[k] for k in _INHERITED_VARIABLES if k in os.environ}
@@ -48,6 +49,10 @@ def build_env(
             # Not a terminal: no colours, no prompts expected
             "NO_COLOR": "1",
             "PYTHONIOENCODING": "utf-8",
+            # Python only: a hidden prompt without a terminal warns with the path
+            # of getpass.py, different on every machine. "Warning: Password input
+            # may be echoed." is still printed: tests allow it (see auth_login).
+            "PYTHONWARNINGS": "ignore::getpass.GetPassWarning",
             # Git: same commit hashes on every machine and run
             "GIT_CONFIG_NOSYSTEM": "1",
             "GIT_AUTHOR_NAME": "Contract Test",
@@ -61,6 +66,10 @@ def build_env(
             "GIT_CONFIG_VALUE_0": "main",
         }
     )
+    if browser is not None:
+        # A web login opens a browser: run a script that writes the URL down
+        # instead (browser.py). Not on Windows: see the README.
+        env["BROWSER"] = browser
     for key, value in (extra or {}).items():
         if value is None:
             env.pop(key, None)

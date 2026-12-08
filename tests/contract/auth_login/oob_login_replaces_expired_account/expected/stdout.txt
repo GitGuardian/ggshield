@@ -1,0 +1,7 @@
+Success! You are now authenticated.
+The personal access token has been created and stored in your ggshield config.
+
+token name: contract-test-token
+token expiration date: never
+
+You do not need to run "ggshield auth login" again. Future requests will automatically use the token.

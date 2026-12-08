@@ -7,6 +7,11 @@
       GITGUARDIAN_INSTANCE: null
     stdin: '...'              # optional
     record_api: false         # optional; api_calls.yaml is hand-written, see Spec
+    browser:                  # optional; answers the localhost server of a web
+      code: contract-test-code  # login, see browser.py. The state of the authorize
+                              # URL is added, unless given (null: not sent). A
+                              # list of such mappings: one call each, in order
+    skip_on_windows: '...'    # optional; the reason, shown when skipped
 
 Command, env and stdin values must be strings: YAML turns `5` into an int and `true` into a bool, and
 converting them back (`True`) is a trap.
@@ -16,17 +21,28 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Union
 
 import yaml
 
 from .files import read_utf8
 
 
-_ALLOWED_KEYS = {"command", "setup", "env", "stdin", "record_api"}
+_ALLOWED_KEYS = {
+    "command",
+    "setup",
+    "env",
+    "stdin",
+    "record_api",
+    "browser",
+    "skip_on_windows",
+}
 
 # Programs a setup step may run
 _SETUP_PROGRAMS = {"git"}
+
+
+Callback = Dict[str, Optional[str]]
 
 
 @dataclass
@@ -38,6 +54,18 @@ class Spec:
     # False for a hand-written api_calls.yaml (error answers the real API never
     # gives a valid key): --record-api keeps it and records expected/ from it.
     record_api: bool = True
+    # Query parameters of the calls to the web login's localhost server, made
+    # by the harness acting as the browser (one mapping, or a list for several
+    # calls); None: the command must not open a browser
+    browser: Union[None, Callback, List[Callback]] = None
+    # Why the test cannot run on Windows (hidden prompts read the console
+    # there, not stdin); None: it runs there too
+    skip_on_windows: Optional[str] = None
+
+    def callbacks(self) -> List[Callback]:
+        if self.browser is None:
+            return []
+        return self.browser if isinstance(self.browser, list) else [self.browser]
 
 
 class SpecError(Exception):
@@ -55,6 +83,8 @@ def load(path: Path) -> Spec:
         env=data.get("env") or {},
         stdin=data.get("stdin"),
         record_api=data.get("record_api", True),
+        browser=data.get("browser"),
+        skip_on_windows=data.get("skip_on_windows"),
     )
 
 
@@ -101,6 +131,34 @@ def validate(spec: Any) -> List[str]:
     record_api = spec.get("record_api", True)
     if not isinstance(record_api, bool):
         errors.append(f"`record_api` must be true or false, got {record_api!r}")
+
+    browser = spec.get("browser")
+    if browser is not None:
+        callbacks = browser if isinstance(browser, list) else [browser]
+        if not callbacks:
+            errors.append("`browser` must not be an empty list")
+        for index, callback in enumerate(callbacks):
+            errors.extend(_validate_callback(index, callback))
+
+    skip = spec.get("skip_on_windows")
+    if skip is not None and (not isinstance(skip, str) or not skip):
+        errors.append("`skip_on_windows` must be the reason, a non-empty string")
+    return errors
+
+
+def _validate_callback(index: int, callback: Any) -> List[str]:
+    if not isinstance(callback, dict) or not callback:
+        return [f"browser call {index} must be a non-empty mapping of query parameters"]
+    errors = []
+    for name, value in callback.items():
+        if not isinstance(name, str):
+            errors.append(_not_a_string(f"browser call {index} parameter", name))
+        elif value is not None and not isinstance(value, str):
+            errors.append(
+                _not_a_string(
+                    f"browser call {index} value for {name}", value, nullable=True
+                )
+            )
     return errors
 
 

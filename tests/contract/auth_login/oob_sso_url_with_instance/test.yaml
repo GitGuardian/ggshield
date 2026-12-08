@@ -1,0 +1,17 @@
+# --instance and --sso-url on the same instance: the SSO page is used. stdin is empty: ggshield aborts at the code prompt.
+# stderr is compared whole, as one regex. With no terminal, Python's hidden prompt also prints
+# "Warning: Password input may be echoed.": that line is optional, nothing else is.
+command:
+  [
+    auth,
+    login,
+    --method,
+    oob,
+    --instance,
+    '{{mock_url}}',
+    --sso-url,
+    '{{mock_url}}/auth/sso/0123abcd-0000-4000-8000-000000000000',
+  ]
+env: { GITGUARDIAN_API_URL: null }
+stdin: ''
+skip_on_windows: hidden prompts read the console on Windows, not stdin

@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 from typing import Iterable, List, Mapping, Tuple
+from urllib.parse import quote
 
 from .environment import FAKE_API_KEY
 from .sandbox import Sandbox
@@ -14,18 +15,44 @@ from .sandbox import Sandbox
 class Placeholders:
     def __init__(self, values: Mapping[str, str]):
         self._values = dict(values)
+        # (port, placeholder) added during the run, see add_port()
+        self._ports: List[Tuple[str, str]] = []
+        self._forms: List[Tuple[str, str]] = self._build_forms()
+
+    def _build_forms(self) -> List[Tuple[str, str]]:
         # Every spelling of every value, longest first, so the most specific
         # placeholder wins ({{cache}}/... rather than {{tmp}}/cache/...).
-        # Built once: collapse() runs on every request, output and written file.
-        self._forms: List[Tuple[str, str]] = sorted(
-            (
-                (form, "{{" + name + "}}")
-                for name, value in self._values.items()
-                for form in _forms_of(value)
-            ),
-            key=lambda pair: len(pair[0]),
-            reverse=True,
-        )
+        # Built once per value: collapse() runs on every request, output and
+        # written file.
+        forms = [
+            (form, "{{" + name + "}}")
+            for name, value in self._values.items()
+            for form in _forms_of(value)
+        ]
+        # URL-encoded (a URL inside a query, as in a redirect): its own
+        # placeholder, so a value printed encoded where it should not be, or the
+        # reverse, still shows
+        forms += [
+            (quote(form, safe=""), "{{" + name + ":urlencoded}}")
+            for name, value in self._values.items()
+            for form in _forms_of(value)
+            if quote(form, safe="") != form
+        ]
+        for port, placeholder in self._ports:
+            forms += [
+                (f":{port}", f":{placeholder}"),
+                (f"%3A{port}", f"%3A{placeholder}"),
+            ]
+        return sorted(forms, key=lambda pair: len(pair[0]), reverse=True)
+
+    def add_port(self, name: str, port: str) -> None:
+        """A port known only during the run (the web login's localhost server).
+        Only `:<port>` is replaced, raw or URL-encoded (`%3A<port>`), so the host
+        and the encoding around it are still compared. collapse() may run in
+        another thread: the list of forms is replaced in one assignment."""
+        placeholder = "{{" + name + "}}"
+        self._ports.append((port, placeholder))
+        self._forms = self._build_forms()
 
     @classmethod
     def for_run(cls, sandbox: Sandbox, mock_url: str) -> Placeholders:
@@ -44,7 +71,10 @@ class Placeholders:
 
     def with_value(self, name: str, value: str) -> Placeholders:
         """A copy that also turns `value` into `{{name}}`."""
-        return Placeholders({**self._values, name: value})
+        copy = Placeholders({**self._values, name: value})
+        copy._ports = list(self._ports)  # {{callback_port}}, added during the run
+        copy._forms = copy._build_forms()
+        return copy
 
     def expand(self, text: str) -> str:
         for name, value in self._values.items():

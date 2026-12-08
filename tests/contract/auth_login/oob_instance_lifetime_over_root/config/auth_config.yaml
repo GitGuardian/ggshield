@@ -1,0 +1,11 @@
+# Root default 7, instance default 0; the account's token has expired (fabricated token).
+default_token_lifetime: 7
+instances:
+- url: {{mock_url}}
+  default_token_lifetime: 0
+  accounts:
+  - workspace_id: 1
+    token: contract-test-fake-token-config
+    type: PAT
+    token_name: contract-test-token
+    expire_at: 2020-01-01T00:00:00Z

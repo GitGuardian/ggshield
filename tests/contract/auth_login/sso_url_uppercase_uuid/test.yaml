@@ -1,0 +1,10 @@
+# The UUID of the SSO URL must be lowercase.
+command:
+  [
+    auth,
+    login,
+    --method,
+    oob,
+    --sso-url,
+    'https://dashboard.example.com/auth/sso/0123ABCD-0000-4000-8000-000000000000',
+  ]

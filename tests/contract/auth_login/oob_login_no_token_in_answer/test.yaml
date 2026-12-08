@@ -1,0 +1,10 @@
+# The token request succeeds but its answer holds no token: the login fails, and nothing is saved.
+# stderr is compared whole, as one regex. With no terminal, Python's hidden prompt also prints
+# "Warning: Password input may be echoed.": that line is optional, nothing else is.
+command: [auth, login, --method, oob, --token-name, contract-test-token]
+env: { GITGUARDIAN_API_KEY: null }
+stdin: "contract-test-code\n"
+# api_calls.yaml is hand-written: logging in needs a token the recording
+# would have to send to the real API.
+record_api: false
+skip_on_windows: hidden prompts read the console on Windows, not stdin

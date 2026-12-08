@@ -1,0 +1,11 @@
+# --lifetime with the web method: sent in the state of the authorize URL and with the token
+# request; the expiry date of the created token is shown and saved.
+# The harness plays the browser: it reads the authorize URL the command prints and calls the
+# localhost server with the code (browser: below); `browser` in expected.yaml is what it answered.
+command: [auth, login, --token-name, contract-test-token, --lifetime, '30']
+env: { GITGUARDIAN_API_KEY: null }
+# api_calls.yaml is hand-written: logging in needs a token the recording
+# would have to send to the real API.
+record_api: false
+browser:
+  code: contract-test-code

@@ -1,0 +1,19 @@
+# --sso-url with the web method: the authorize URL is on the SSO page of the workspace, and the
+# instance comes from the SSO URL.
+# The harness plays the browser: it reads the authorize URL the command prints and calls the
+# localhost server with the code (browser: below); `browser` in expected.yaml is what it answered.
+command:
+  [
+    auth,
+    login,
+    --token-name,
+    contract-test-token,
+    --sso-url,
+    '{{mock_url}}/auth/sso/0123abcd-0000-4000-8000-000000000000',
+  ]
+env: { GITGUARDIAN_API_KEY: null, GITGUARDIAN_API_URL: null }
+# api_calls.yaml is hand-written: logging in needs a token the recording
+# would have to send to the real API.
+record_api: false
+browser:
+  code: contract-test-code

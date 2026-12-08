@@ -1,0 +1,9 @@
+# The callback comes with another state: the code is refused, no token is requested, and the browser
+# is sent to the dashboard's error page.
+# The harness plays the browser: it reads the authorize URL on stdout and calls the localhost
+# callback with the code (browser: below); `browser` in expected.yaml is what the callback answered.
+command: [auth, login, --token-name, contract-test-token]
+env: { GITGUARDIAN_API_KEY: null }
+browser:
+  code: contract-test-code
+  state: forged

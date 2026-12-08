@@ -1,0 +1,8 @@
+Success! You are now authenticated.
+The personal access token has been created and stored in your ggshield config.
+
+token name: contract-test-token
+token expiration date: June 15, 2099
+ Warning: the expiration date has been adjusted to comply with your workspace's setting for the maximum lifetime of personal access tokens.
+
+You do not need to run "ggshield auth login" again. Future requests will automatically use the token.

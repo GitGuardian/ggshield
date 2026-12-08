@@ -1,0 +1,6 @@
+# A code made of spaces is refused after the prompt; no request is made.
+# stderr is compared whole, as one regex. With no terminal, Python's hidden prompt also prints
+# "Warning: Password input may be echoed.": that line is optional, nothing else is.
+command: [auth, login, --method, oob]
+stdin: "   \n"
+skip_on_windows: hidden prompts read the console on Windows, not stdin

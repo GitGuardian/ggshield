@@ -1,0 +1,13 @@
+# The default_token_lifetime of the instance (0) wins over the root one (7), even though 0 is
+# falsy. The saved token has expired, so it is not checked and the flow starts. stdin is empty: ggshield aborts at the code prompt.
+# stderr is compared whole, as one regex. With no terminal, Python's hidden prompt also prints
+# "Warning: Password input may be echoed.": that line is optional, nothing else is.
+command: [auth, login, --method, oob]
+env:
+  {
+    GITGUARDIAN_API_KEY: null,
+    GITGUARDIAN_API_URL: null,
+    GITGUARDIAN_INSTANCE: '{{mock_url}}',
+  }
+stdin: ''
+skip_on_windows: hidden prompts read the console on Windows, not stdin

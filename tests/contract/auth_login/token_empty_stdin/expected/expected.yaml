@@ -1,0 +1,5 @@
+exit_code: 1
+stdout: full
+stderr:
+  matches:
+  - '\A(Warning: Password input may be echoed\.\n)?Enter your GitGuardian API token: Aborted!\n\Z'

@@ -1,0 +1,5 @@
+exit_code: 128
+stdout: full
+stderr: full
+browser:
+- 301 {{mock_url}}/authentication-error?message=Cannot+create+a+token%3A+Invalid+authorization+code.

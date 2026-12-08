@@ -1,0 +1,6 @@
+# The instance answers 200 with an HTML page instead of JSON: the login fails, and nothing is saved.
+command: [auth, login, --method, token]
+stdin: contract-test-fake-token-login
+# api_calls.yaml is hand-written: logging in needs a token the recording
+# would have to send to the real API.
+record_api: false

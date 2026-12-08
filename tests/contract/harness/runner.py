@@ -8,11 +8,16 @@ key are turned back into placeholders.
 
 from __future__ import annotations
 
+import os
 import re
 import subprocess
+import threading
+import time
 from pathlib import Path
-from typing import Dict, List
+from typing import IO, Dict, List, Optional, Tuple
 
+from . import pkce
+from .browser import FakeBrowser, install_recorder
 from .environment import build_env
 from .expected import Outputs
 from .expected_files import WrittenFiles
@@ -47,32 +52,146 @@ def run(
         # api_calls.yaml stores them
         mock.normalize = placeholders.collapse
         sandbox.seed(test_folder, placeholders.expand)
-        env = build_env(sandbox, mock.url, placeholders.expand_value(spec.env))
+        recorder = install_recorder(sandbox.root) if os.name != "nt" else None
+        env = build_env(
+            sandbox, mock.url, placeholders.expand_value(spec.env), browser=recorder
+        )
         for step in spec.setup:
             _run_setup_step(placeholders.expand_value(step), sandbox.work, env)
         before = sandbox.snapshot()
-        proc = subprocess.run(
+        browser = (
+            FakeBrowser(
+                placeholders.expand_value(spec.callbacks()), placeholders, sandbox.root
+            )
+            if spec.browser is not None
+            else None
+        )
+        exit_code, stdout, stderr = _run_command(
             ggshield + placeholders.expand_value(spec.command),
-            cwd=sandbox.work,
-            env=env,
-            input=placeholders.expand(spec.stdin).encode() if spec.stdin else b"",
-            capture_output=True,
-            timeout=COMMAND_TIMEOUT,
-            umask=COMMAND_UMASK,  # Ignored on Windows
+            sandbox.work,
+            env,
+            placeholders.expand(spec.stdin).encode() if spec.stdin else b"",
+            browser,
         )
         written, deleted = changes(before, sandbox.snapshot())
+        # Reported with the API calls, as a test failure: never recorded
+        if browser is not None:
+            browser_result = browser.finish()
+            mock.errors.extend(browser.errors)
+        else:
+            browser_result = None
+            opened = sandbox.root / "opened_urls.txt"
+            if opened.exists():
+                mock.errors.append(
+                    "the command opened a browser, but the test gives none"
+                    f" (browser: in test.yaml): {opened.read_text().strip()}"
+                )
+        # The token request is where the verifier was sent
+        mock.errors.extend(pkce.check(mock.code_verifiers, clean(stdout + stderr)))
+
     if len(mock.command_ids) == 1:
         placeholders = placeholders.with_value("command_id", *mock.command_ids)
 
-    def output(data: bytes) -> str:
-        return placeholders.collapse(clean(data.decode("utf-8", "replace")))
+    def output(text: str) -> str:
+        return pkce.collapse_challenges(placeholders.collapse(clean(text)))
 
     return Outputs(
-        exit_code=proc.returncode,
-        stdout=output(proc.stdout),
-        stderr=output(proc.stderr),
+        exit_code=exit_code,
+        stdout=output(stdout),
+        stderr=output(stderr),
         written=WrittenFiles.from_changes(written, deleted, placeholders.collapse),
+        browser=browser_result,
     )
+
+
+def _run_command(
+    argv: List[str],
+    cwd: Path,
+    env: Dict[str, str],
+    stdin: bytes,
+    browser: Optional[FakeBrowser],
+) -> Tuple[int, str, str]:
+    """Run the command; (exit code, stdout, stderr). With a browser, stdout is
+    read while the command runs, for the authorize URL."""
+    options = dict(
+        cwd=cwd,
+        env=env,
+        umask=COMMAND_UMASK,  # Ignored on Windows
+        # No controlling terminal: hidden prompts (getpass) read /dev/tty
+        # when there is one, and would wait for the developer instead of
+        # reading stdin. Ignored on Windows.
+        start_new_session=True,
+    )
+    if browser is None:
+        proc = subprocess.run(
+            argv, input=stdin, capture_output=True, timeout=COMMAND_TIMEOUT, **options
+        )
+        return proc.returncode, _decode(proc.stdout), _decode(proc.stderr)
+
+    popen = subprocess.Popen(
+        argv,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        **options,
+    )
+    stdout, stderr = bytearray(), bytearray()
+
+    def read(stream: IO[bytes], buffer: bytearray) -> None:
+        # The authorize URL may be printed on stdout or stderr. Whatever feed()
+        # does, the stream is read to its end: a command blocked on a full
+        # pipe would only end with the timeout.
+        for chunk in iter(lambda: stream.read1(65536), b""):  # type: ignore[attr-defined]
+            buffer.extend(chunk)
+            try:
+                browser.feed(clean(_decode(bytes(buffer))))
+            except Exception as error:  # A harness bug: shown, not a hang
+                browser.errors.append(f"browser: {error!r}")
+                browser.gave_up.set()
+
+    readers = [
+        threading.Thread(target=read, args=(popen.stdout, stdout)),
+        threading.Thread(target=read, args=(popen.stderr, stderr)),
+    ]
+    for reader in readers:
+        reader.start()
+    try:
+        try:
+            assert popen.stdin is not None
+            popen.stdin.write(stdin)
+            popen.stdin.close()
+        except BrokenPipeError:
+            pass  # The command exited without reading stdin
+        exit_code = _wait(popen, browser)
+    except BaseException:
+        # Timeout, Ctrl-C...: the command runs in its own session, so nothing
+        # else stops it (subprocess.run does the same)
+        popen.kill()
+        popen.wait()
+        raise
+    finally:
+        for reader in readers:
+            reader.join()
+    return exit_code, _decode(bytes(stdout)), _decode(bytes(stderr))
+
+
+def _wait(popen: subprocess.Popen, browser: FakeBrowser) -> int:
+    """Wait for the command; stop it as soon as the browser cannot answer it,
+    rather than wait for the command's own timeout."""
+    deadline = time.monotonic() + COMMAND_TIMEOUT
+    while True:
+        try:
+            return popen.wait(timeout=0.1)
+        except subprocess.TimeoutExpired:
+            if browser.gave_up.is_set():
+                popen.kill()
+                return popen.wait()
+            if time.monotonic() >= deadline:
+                raise subprocess.TimeoutExpired(popen.args, COMMAND_TIMEOUT)
+
+
+def _decode(data: bytes) -> str:
+    return data.decode("utf-8", "replace")
 
 
 def _run_setup_step(step: List[str], cwd: Path, env: Dict[str, str]) -> None:
@@ -82,7 +201,7 @@ def _run_setup_step(step: List[str], cwd: Path, env: Dict[str, str]) -> None:
     if proc.returncode != 0:
         raise SetupError(
             f"Setup step failed (exit code {proc.returncode}): {step}\n"
-            + clean((proc.stdout + proc.stderr).decode("utf-8", "replace"))
+            + clean(_decode(proc.stdout + proc.stderr))
         )
 
 

@@ -1,0 +1,7 @@
+# --method token reads the token from stdin, checks it, and saves it in auth_config.yaml (0600).
+# The instance comes from GITGUARDIAN_API_URL: no hint to make it the default.
+command: [auth, login, --method, token]
+stdin: "contract-test-fake-token-login\n"
+# api_calls.yaml is hand-written: logging in needs a token the recording
+# would have to send to the real API.
+record_api: false
