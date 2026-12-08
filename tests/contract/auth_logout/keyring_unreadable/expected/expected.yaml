@@ -2,6 +2,6 @@ exit_code: 3
 stdout: full
 stderr:
   contains:
-  - The token for '{{mock_url}}' is in the
+  - "{{mock_url}}: the OS store is unavailable"
   - GGSHIELD_NO_KEYRING
   - auth logout --no-revoke

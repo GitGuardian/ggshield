@@ -22,7 +22,7 @@ A command runs in Rust if clap parses its arguments. Other arguments, including 
 
 clap prints the help of a native command while it parses the command line, before the config is loaded. Only the arguments of a native command without subcommands declare a help flag, `-h` and `--help`. `ggshield` and the groups of commands, such as `ggshield secret scan`, have none: clap would show their help with the native commands only. A help request for them fails to parse, so `main` hands it to `ggshield-py`, because only Python knows every command. A new native command declares the help flag in its arguments.
 
-A group whose subcommands are partly native, such as `auth`, requires a subcommand. `ggshield auth` and the Python-only subcommands, such as `ggshield auth logout`, then fail the parse and go to `ggshield-py`. `cli::is_native_help` treats only a leaf command, such as `ggshield auth login`, as native, so `ggshield auth --help` goes to `ggshield-py` too.
+A group such as `auth` requires a subcommand. `ggshield auth` alone, and any Python-only subcommand of a group, then fail the parse and go to `ggshield-py`. `cli::is_native_help` treats only a leaf command, such as `ggshield auth login`, as native, so `ggshield auth --help` goes to `ggshield-py` too.
 
 ### `cli.rs`
 
@@ -114,7 +114,7 @@ The scan commands share the pipeline. The pipeline does not deal with exit codes
 
 `subcommands/secret/scan/` contains the scan commands and `SecretScanArgs`. The options of `SecretScanArgs` are defined on `secret scan` and are `global = true`, so they are also accepted after the scan command, as in Python.
 
-`subcommands/auth.rs` holds the `ggshield auth` group, of which only `login` is native. The other subcommands and the help of the group fail the parse and go to Python. `subcommands/auth/login.rs` holds `ggshield auth login`: the token method and the helpers that the methods share. `subcommands/auth/login/` holds the OAuth methods in `oauth.rs`, the local server of the web method in `callback.rs`, the API calls in `api.rs` and the errors that only a login has in `error.rs`.
+`subcommands/auth.rs` holds the `ggshield auth` group and what `login` and `logout` both use: the personal access tokens stored on the device, the name of the credential store of the OS and the error of a failed request. The help of the group fails the parse and goes to Python. `subcommands/auth/api.rs` holds the calls of both commands to the API. `subcommands/auth/login.rs` holds `ggshield auth login`: the token method and the helpers that the methods share. `subcommands/auth/login/` holds the OAuth methods in `oauth.rs`, the local server of the web method in `callback.rs` and the errors that only a login has in `error.rs`. `subcommands/auth/logout.rs` holds `ggshield auth logout`. It revokes the stored token with `POST /v1/token/revoke`, unless the token has expired, removes it from the device, and removes the cached auth checks and the HasMySecretLeaked token from the cache directory.
 
 `ai_hook` has its own config loading, error messages and mapping from errors to exit codes. It will be moved to the structure above last. Until then, do not change it. It already takes `AiHookFailurePolicy` and `DEFAULT_IGNORED_PATHS` from `scan_pipeline` and `latin1_header_value` from `utils`, so that each exists once. When a new `Cause` is added, add the match arms that its matches require, and nothing else.
 

@@ -20,10 +20,10 @@ use crate::output::Output;
 use crate::services::Services;
 use crate::subcommands::auth::login::callback::CallbackServer;
 use crate::subcommands::auth::login::{
-    DEFAULT_SCOPES, LoginArgs, LoginError, Method, Target, connection_error, login_client,
-    pretty_date, print_default_instance_message, prompt, refuse_machine_token, save_token,
-    warn_missing_scopes,
+    DEFAULT_SCOPES, LoginArgs, LoginError, Method, Target, login_client, pretty_date,
+    print_default_instance_message, prompt, refuse_machine_token, save_token, warn_missing_scopes,
 };
+use crate::subcommands::auth::{connection_error, user_tokens};
 use crate::telemetry::Telemetry;
 use crate::utils::browser;
 
@@ -220,15 +220,9 @@ fn existing_token(
                 .context(format!("Failed to check the token stored for {instance}.")));
         }
     }
-    let stored = services
-        .credential_store
-        .list()?
-        .tokens
+    let stored = user_tokens(services)?
         .into_iter()
-        .find(|token| {
-            token.instance == *instance
-                && matches!(token.location, Location::UserOsStore | Location::UserFile)
-        });
+        .find(|token| token.instance == *instance);
     let Some(stored) = stored else {
         return Ok(ExistingToken::NoExpiry);
     };

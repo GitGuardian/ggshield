@@ -1,1 +1,3 @@
-Error: Unknown instance: 'https://unknown.example.com'
+Error: a GitGuardian API key is needed to use ggshield
+  No token found for instance https://unknown.example.com.
+  First try to login by running: ggshield auth login --instance https://unknown.example.com

@@ -1,4 +1,4 @@
-exit_code: 128
+exit_code: 0
 stdout: full
 stderr: full
 files:

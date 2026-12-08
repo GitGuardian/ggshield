@@ -1,6 +1,5 @@
 # --instance given the SaaS API URL, while the instance is saved under its
-# dashboard URL: logout's --instance is looked up as given (unlike the global
-# --instance, it is not turned into the dashboard URL), so it is unknown.
-# --no-revoke: no API call would be made anyway.
+# dashboard URL: like the global option, it is turned into the dashboard URL,
+# so the saved instance is logged out. --no-revoke: no API call.
 command: [auth, logout, --instance, 'https://api.gitguardian.com', --no-revoke]
 env: { GITGUARDIAN_API_KEY: null }

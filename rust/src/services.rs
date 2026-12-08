@@ -310,7 +310,7 @@ fn retry_policy() -> RetryPolicy {
         .with_max_jitter(Duration::from_millis(500))
 }
 /// The command that logs in to `instance`.
-fn login_command(instance: &DashboardUrl) -> String {
+pub fn login_command(instance: &DashboardUrl) -> String {
     if *instance == DashboardUrl::default() {
         "ggshield auth login".to_owned()
     } else {

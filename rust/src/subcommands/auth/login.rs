@@ -37,6 +37,7 @@ use crate::exit_code::{ExitCode, ExitCodePolicy, Failure};
 use crate::output::Output;
 use crate::services::Services;
 pub use crate::subcommands::auth::login::error::LoginError;
+use crate::subcommands::auth::{OS_STORE, connection_error};
 use crate::subcommands::build_config_and_services;
 use crate::telemetry::Telemetry;
 
@@ -263,17 +264,6 @@ fn is_name_resolution_failure(error: &ureq::Error) -> bool {
     }
 }
 
-/// The error of a request to `instance` that failed.
-fn connection_error(error: ClientError, instance: &DashboardUrl) -> Error {
-    match error {
-        ClientError::Ureq(_) => Error::from(Cause::ApiClient(error))
-            .context(format!("Failed to connect to {instance}.")),
-        error => Error::from(Cause::from(error)).context(format!(
-            "Unexpected answer from {instance}. Check your instance URL settings."
-        )),
-    }
-}
-
 /// Stores `token` for `instance` with its `details`, and returns its expiry date.
 /// Warns if the OS store refused the token, which is then in clear text in a file.
 fn save_token(
@@ -311,16 +301,6 @@ fn save_token(
     }
     Ok(expire_at)
 }
-
-/// The name of the credential store of the OS.
-#[cfg(target_os = "macos")]
-const OS_STORE: &str = "macOS Keychain";
-#[cfg(windows)]
-const OS_STORE: &str = "Windows Credential Manager";
-#[cfg(target_os = "linux")]
-const OS_STORE: &str = "Secret Service";
-#[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
-const OS_STORE: &str = "OS credential store";
 
 /// How to move a token from the file to the credential store of the OS.
 #[cfg(target_os = "macos")]
