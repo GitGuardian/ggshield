@@ -1,0 +1,6 @@
+# An instance without a saved token (as auth_config.yaml holds a logged-out
+# instance).
+instances:
+- url: {{mock_url}}
+  accounts:
+  - null

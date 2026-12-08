@@ -1,0 +1,3 @@
+Error: No token found for instance {{mock_url}}
+First try to login by running:
+  ggshield auth login

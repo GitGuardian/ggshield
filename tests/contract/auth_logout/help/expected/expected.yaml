@@ -1,0 +1,8 @@
+exit_code: 0
+stdout:
+  contains:
+  - --instance
+  - --revoke
+  - --no-revoke
+  - --all
+stderr: full

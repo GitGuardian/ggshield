@@ -1,0 +1,9 @@
+# Nothing is saved and the environment is cleared: the default instance is
+# unknown, and no request is made.
+command: [auth, logout]
+env:
+  {
+    GITGUARDIAN_API_KEY: null,
+    GITGUARDIAN_API_URL: null,
+    GITGUARDIAN_INSTANCE: null,
+  }

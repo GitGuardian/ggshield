@@ -1,0 +1,4 @@
+# --all logs out from every saved instance, in the order they are saved
+# (--no-revoke: no API call).
+command: [auth, logout, --all, --no-revoke]
+env: { GITGUARDIAN_API_KEY: null }

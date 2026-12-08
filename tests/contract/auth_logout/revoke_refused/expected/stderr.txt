@@ -1,0 +1,3 @@
+Error: Could not perform the logout command because your token is already revoked or invalid.
+Please try with the following command:
+  ggshield auth logout --no-revoke

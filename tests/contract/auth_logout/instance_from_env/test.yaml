@@ -1,0 +1,9 @@
+# Without --instance, GITGUARDIAN_INSTANCE selects the instance (before
+# GITGUARDIAN_API_URL, which points to the mock). Its trailing slash is removed
+# before the lookup. --no-revoke: no API call.
+command: [auth, logout, --no-revoke]
+env:
+  {
+    GITGUARDIAN_API_KEY: null,
+    GITGUARDIAN_INSTANCE: 'https://dashboard.example.com/',
+  }

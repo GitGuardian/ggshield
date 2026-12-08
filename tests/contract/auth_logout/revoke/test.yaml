@@ -1,0 +1,9 @@
+# Logout from the default instance (the mock): the token is revoked on the
+# server, then removed from the configuration. The auth check cache and the
+# HasMySecretLeaked token are deleted too: GG_CACHE_DIR points to a tracked
+# folder so their deletion is checked.
+command: [auth, logout]
+env: { GITGUARDIAN_API_KEY: null, GG_CACHE_DIR: '{{data}}/cache' }
+# api_calls.yaml is hand-written: revoking a token on the real API cannot be
+# recorded.
+record_api: false
