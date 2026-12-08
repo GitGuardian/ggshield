@@ -1,0 +1,3 @@
+AI hooks
+No AI coding assistants detected on this machine. Use --agent <assistant> to configure one explicitly (claude-code, codex, copilot, cursor, junie, kiro, vibe, vscode).
+Endpoints: skipped (disabled by GGSHIELD_NO_ENDPOINT_REGISTRATION)

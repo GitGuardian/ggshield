@@ -1,0 +1,7 @@
+AI hooks
+No AI coding assistants detected on this machine. Use --agent <assistant> to configure one explicitly (claude-code, codex, copilot, cursor, junie, kiro, vibe, vscode).
+Git hooks
+pre-commit successfully added in {{data}}/git-hooks/pre-commit
+pre-push successfully added in {{data}}/git-hooks/pre-push
+Plugins
+Endpoints: skipped (disabled by GGSHIELD_NO_ENDPOINT_REGISTRATION)

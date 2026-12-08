@@ -1,0 +1,4 @@
+# The global hooks path points at current ggshield hooks: nothing is written.
+command: [machine, setup, --no-ai-hooks, --no-plugins, --no-honeytokens]
+env:
+  GGSHIELD_NO_ENDPOINT_REGISTRATION: '1'

@@ -1,0 +1,10 @@
+# endpoint_registration: false in the local .gitguardian.yaml.
+command:
+  [
+    machine,
+    setup,
+    --no-ai-hooks,
+    --no-git-hooks,
+    --no-plugins,
+    --no-honeytokens,
+  ]

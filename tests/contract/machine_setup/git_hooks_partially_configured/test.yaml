@@ -1,0 +1,5 @@
+# pre-commit is already a current ggshield hook, pre-push is missing: only
+# pre-push is installed.
+command: [machine, setup, --no-ai-hooks, --no-plugins, --no-honeytokens]
+env:
+  GGSHIELD_NO_ENDPOINT_REGISTRATION: '1'
