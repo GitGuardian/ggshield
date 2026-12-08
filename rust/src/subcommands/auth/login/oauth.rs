@@ -6,6 +6,8 @@ use chrono::{DateTime, FixedOffset, Local};
 use gg_credential_store::{Cause as StoreCause, Location, ReadRequest, Setting};
 use gg_url::DashboardUrl;
 use gitguardian_api::api::v1::metadata::RetrieveMetadata;
+use gitguardian_api::api::v1::oauth::CreateOAuthToken;
+use gitguardian_api::api::v1::token::RetrieveTokenDetails;
 use gitguardian_api::error::ApiError;
 use gitguardian_api::http::StatusCode;
 use gitguardian_client::Error as ClientError;
@@ -16,7 +18,6 @@ use crate::error::{Cause, Error};
 use crate::exit_code::ExitCode;
 use crate::output::Output;
 use crate::services::Services;
-use crate::subcommands::auth::login::api::{CurrentTokenDetails, ExchangeCode, Exchanged};
 use crate::subcommands::auth::login::callback::CallbackServer;
 use crate::subcommands::auth::login::{
     DEFAULT_SCOPES, LoginArgs, LoginError, Method, Target, connection_error, login_client,
@@ -297,23 +298,28 @@ fn claim_token(
     redirect_uri: &str,
 ) -> Result<Claimed, Error> {
     let instance = &request.target.instance;
-    let form = exchange_form(request, code, redirect_uri);
     // The code can be used once: the exchange is not retried.
     let client = login_client(services, telemetry, instance, "")?;
-    let (token, downsized) = match client.send(&ExchangeCode { form }) {
-        Ok(Exchanged::Token { key, downsized }) => (key, downsized),
-        Ok(Exchanged::Refused { detail }) => {
-            let detail = detail.unwrap_or_else(|| "[no error message]".to_owned());
+    let created = match client.send(&exchange_call(request, code, redirect_uri)) {
+        Ok(created) => created,
+        Err(ClientError::Api(ApiError::Status { ref detail, .. })) if is_json(detail) => {
+            let detail = refusal_detail(detail);
             return Err(LoginError::TokenNotCreated { detail }.into());
         }
         Err(error) => return Err(connection_error(error, instance)),
     };
+    // Older self-hosted instances send the token in `key` only.
+    let token = created.key;
+    let downsized = created.expire_at_downsized;
     refuse_machine_token(&token)?;
     let client = login_client(services, telemetry, instance, &token)?;
-    let details = client
-        .send(&CurrentTokenDetails)
-        .map_err(|error| connection_error(error, instance))?
-        .ok_or(LoginError::CreatedTokenInvalid)?;
+    let details = match client.send(&RetrieveTokenDetails) {
+        Ok(details) => details,
+        Err(ClientError::Api(ApiError::Status { .. })) => {
+            return Err(LoginError::CreatedTokenInvalid.into());
+        }
+        Err(error) => return Err(connection_error(error, instance)),
+    };
     let expire_at = save_token(services, instance, &token, &details)?;
     Ok(Claimed {
         token,
@@ -383,23 +389,29 @@ fn authorize_url(request: &LoginRequest, redirect_uri: &str) -> String {
     page.to_string()
 }
 
-/// The form that exchanges `code` for a token.
-fn exchange_form(request: &LoginRequest, code: &str, redirect_uri: &str) -> String {
-    let lifetime = request.lifetime.map(|days| days.to_string());
-    let mut pairs = vec![("name", request.token_name.as_str())];
-    if let Some(lifetime) = &lifetime {
-        pairs.push(("lifetime", lifetime));
+/// The exchange of `code` for a token, with the name and the lifetime of the login.
+fn exchange_call(request: &LoginRequest, code: &str, redirect_uri: &str) -> CreateOAuthToken {
+    let mut call = CreateOAuthToken::new(code, redirect_uri, CLIENT_ID, &request.pkce.verifier);
+    call.name = Some(request.token_name.clone());
+    call.lifetime = request.lifetime;
+    call
+}
+
+/// Whether the body of a refused exchange is JSON: if not, such as the page of a
+/// proxy, the instance is not the API.
+fn is_json(body: &str) -> bool {
+    serde_json::from_str::<serde_json::Value>(body).is_ok()
+}
+
+/// The message of a refused exchange: the `detail` of its JSON body, or
+/// `[no error message]`.
+fn refusal_detail(body: &str) -> String {
+    let value = serde_json::from_str::<serde_json::Value>(body).unwrap_or_default();
+    match value.get("detail") {
+        Some(serde_json::Value::String(text)) => text.clone(),
+        Some(other) => other.to_string(),
+        None => "[no error message]".to_owned(),
     }
-    pairs.extend([
-        ("grant_type", "authorization_code"),
-        ("client_id", CLIENT_ID),
-        ("code_verifier", &request.pkce.verifier),
-        ("code", code),
-        ("redirect_uri", redirect_uri),
-    ]);
-    form_urlencoded::Serializer::new(String::new())
-        .extend_pairs(pairs)
-        .finish()
 }
 
 /// `code` with all but its first 4 characters replaced by `*`, or all of them if
@@ -512,10 +524,10 @@ mod tests {
     }
 
     /// GIVEN a login with a lifetime of 0 days
-    /// WHEN the exchange form is built
-    /// THEN the lifetime is sent, and each value is form-encoded.
+    /// WHEN the exchange is built
+    /// THEN it sends the name, the lifetime and the PKCE verifier.
     #[test]
-    fn the_exchange_form_sends_a_zero_lifetime() {
+    fn the_exchange_sends_a_zero_lifetime() {
         let target = Target {
             instance: DashboardUrl::default(),
             cmdline_instance: None,
@@ -533,11 +545,33 @@ mod tests {
             },
         };
 
-        assert_eq!(
-            exchange_form(&request, "c/d", OOB_REDIRECT_URI),
-            "name=my+token&lifetime=0&grant_type=authorization_code&client_id=ggshield_oauth\
-             &code_verifier=v%7E&code=c%2Fd&redirect_uri=urn%3Aietf%3Awg%3Aoauth%3A2.0%3Aoob"
-        );
+        let mut expected = CreateOAuthToken::new("c/d", OOB_REDIRECT_URI, CLIENT_ID, "v~");
+        expected.name = Some("my token".to_owned());
+        expected.lifetime = Some(0);
+
+        assert_eq!(exchange_call(&request, "c/d", OOB_REDIRECT_URI), expected);
+    }
+
+    /// GIVEN the JSON body of a refused exchange
+    /// WHEN its message is read
+    /// THEN it is the `detail`, or a placeholder without one.
+    #[parameterized(
+        text = { r#"{"detail": "Invalid code"}"#, "Invalid code" },
+        not_text = { r#"{"detail": ["a"]}"#, r#"["a"]"# },
+        none = { "{}", "[no error message]" },
+    )]
+    fn the_detail_of_a_refusal(body: &str, expected: &str) {
+        assert!(is_json(body));
+        assert_eq!(refusal_detail(body), expected);
+    }
+
+    /// GIVEN a body that is not JSON, such as the page of a proxy
+    /// WHEN it is checked
+    /// THEN it is not taken for a refusal.
+    #[test]
+    fn a_page_is_not_a_refusal() {
+        assert!(!is_json("<html>Bad gateway</html>"));
+        assert!(!is_json(""));
     }
 
     /// GIVEN the name of a token, its expiry date, and whether it was shortened

@@ -5,7 +5,6 @@
 //! browser and receives the code on a local server, `oob` asks the person to paste
 //! the code.
 
-mod api;
 mod callback;
 mod error;
 mod oauth;
@@ -14,7 +13,7 @@ use std::fmt::Display;
 use std::io::{IsTerminal, Read, stdin};
 use std::sync::LazyLock;
 
-use chrono::{DateTime, Datelike, FixedOffset, NaiveDate, NaiveDateTime, NaiveTime, Utc};
+use chrono::{DateTime, Datelike, FixedOffset, Utc};
 use clap::error::ErrorKind;
 use clap::{ArgAction, ArgMatches, Args, CommandFactory, ValueEnum};
 use gg_credential_store::{
@@ -22,8 +21,11 @@ use gg_credential_store::{
 };
 use gg_url::{DashboardUrl, HttpUrl};
 use gitguardian_api::api::v1::api_token::RetrieveCurrentApiToken;
+use gitguardian_api::api::v1::token::RetrieveTokenDetails;
+use gitguardian_api::error::ApiError;
 use gitguardian_api::http::HeaderValue;
 use gitguardian_api::models::api_token::scope::ApiTokenScope;
+use gitguardian_api::models::token_details::TokenDetails;
 use gitguardian_client::ureq::Client;
 use gitguardian_client::{Error as ClientError, RetryPolicy};
 use regex::Regex;
@@ -34,7 +36,6 @@ use crate::error::{Cause, Error};
 use crate::exit_code::{ExitCode, ExitCodePolicy, Failure};
 use crate::output::Output;
 use crate::services::Services;
-use crate::subcommands::auth::login::api::{CurrentTokenDetails, TokenDetails};
 pub use crate::subcommands::auth::login::error::LoginError;
 use crate::subcommands::build_config_and_services;
 use crate::telemetry::Telemetry;
@@ -173,9 +174,10 @@ fn token_login(
         return Err(Cause::Unauthorized.into());
     }
     let client = login_client(services, telemetry, instance, &token)?;
-    let details = match client.send(&CurrentTokenDetails) {
-        Ok(Some(details)) => details,
-        Ok(None) => return Err(Cause::Unauthorized.into()),
+    let details = match client.send(&RetrieveTokenDetails) {
+        Ok(details) => details,
+        // A status that is not a success: the token is not valid.
+        Err(ClientError::Api(ApiError::Status { .. })) => return Err(Cause::Unauthorized.into()),
         Err(ClientError::Ureq(error)) if is_name_resolution_failure(&error) => {
             return Err(usage_error(format!("Invalid instance: {instance}.")));
         }
@@ -275,11 +277,11 @@ fn save_token(
     token: &str,
     details: &TokenDetails,
 ) -> Result<Option<DateTime<FixedOffset>>, Error> {
-    let expire_at = details.expire_at.as_deref().map(parse_expiry).transpose()?;
+    let expire_at = details.expire_at;
     let info = TokenInfo {
         token_type: TokenType::from(details.token_type.as_str()),
         expire_at: expire_at.map(|date| date.with_timezone(&Utc)),
-        workspace_id: details.account_id,
+        workspace_id: details.account_id.into(),
         name: details.name.clone(),
         scopes: Vec::new(),
     };
@@ -328,36 +330,6 @@ const OS_STORE_REMEDY: &str =
 #[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
 const OS_STORE_REMEDY: &str = "To move it, make the OS credential store available and run \
                                `ggshield auth login` again.";
-
-/// Parses the expiry date of a token, keeping its offset. As Python's
-/// `fromisoformat`, also accepts a date and time without an offset, read as UTC,
-/// and a date alone, at midnight UTC.
-fn parse_expiry(text: &str) -> Result<DateTime<FixedOffset>, Error> {
-    if let Ok(date) = DateTime::parse_from_rfc3339(text) {
-        return Ok(date);
-    }
-    let naive = [
-        "%Y-%m-%dT%H:%M:%S%.f",
-        "%Y-%m-%d %H:%M:%S%.f",
-        "%Y-%m-%dT%H:%M",
-        "%Y-%m-%d %H:%M",
-    ]
-    .iter()
-    .find_map(|format| NaiveDateTime::parse_from_str(text, format).ok())
-    .or_else(|| {
-        NaiveDate::parse_from_str(text, "%Y-%m-%d")
-            .ok()
-            .map(|date| date.and_time(NaiveTime::MIN))
-    });
-    naive
-        .map(|date| date.and_utc().fixed_offset())
-        .ok_or_else(|| {
-            Cause::UnexpectedResponse(serde::de::Error::custom(format!(
-                "invalid expiry date: {text}"
-            )))
-            .into()
-        })
-}
 
 /// Returns a date as `June 5, 2099`, in its own offset.
 fn pretty_date(date: &DateTime<FixedOffset>) -> String {
@@ -570,20 +542,10 @@ mod tests {
         negative_offset = { "2099-06-15T23:30:00-05:00", "June 15, 2099" },
         utc = { "2099-06-05T00:00:00Z", "June 5, 2099" },
         fraction = { "2099-12-31T23:59:59.123456+01:00", "December 31, 2099" },
-        without_offset = { "2099-06-15T23:30:00", "June 15, 2099" },
-        date_alone = { "2099-06-05", "June 5, 2099" },
     )]
     fn a_pretty_date(text: &str, expected: &str) {
-        let date = parse_expiry(text).expect("date");
+        let date = DateTime::parse_from_rfc3339(text).expect("date");
 
         assert_eq!(pretty_date(&date), expected);
-    }
-
-    /// GIVEN an expiry date that is not a date
-    /// WHEN it is parsed
-    /// THEN it is refused.
-    #[test]
-    fn an_invalid_expiry_is_refused() {
-        assert!(parse_expiry("tomorrow").is_err());
     }
 }
