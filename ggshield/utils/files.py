@@ -1,7 +1,7 @@
 import os
 from enum import Enum, auto
 from pathlib import Path, PurePath, PurePosixPath
-from typing import List, Optional, Pattern, Set, Tuple, Union
+from typing import BinaryIO, List, Optional, Pattern, Set, Tuple, Union
 from urllib.parse import quote
 
 from ggshield.utils._binary_extensions import BINARY_EXTENSIONS
@@ -169,6 +169,91 @@ def is_path_binary(path: Union[str, Path]) -> bool:
     ext = Path(path).suffix
     # `[1:]` because `ext` starts with a "." but extensions in `BINARY_EXTENSIONS` do not
     return ext[1:] in BINARY_EXTENSIONS
+
+
+# Magic numbers of thin Mach-O executables and libraries, 32 and 64-bit, grouped by
+# the byte order of the rest of their header
+_MACH_O_BIG_ENDIAN_MAGICS = (b"\xfe\xed\xfa\xce", b"\xfe\xed\xfa\xcf")
+_MACH_O_LITTLE_ENDIAN_MAGICS = (b"\xce\xfa\xed\xfe", b"\xcf\xfa\xed\xfe")
+
+# Highest file type of a Mach-O header (MH_FILESET)
+_MACH_O_MAX_FILETYPE = 12
+
+# Magic numbers of universal ("fat") Mach-O binaries, 32 and 64-bit. Java class files
+# also start with the first one.
+_MACH_O_UNIVERSAL_MAGICS = (b"\xca\xfe\xba\xbe", b"\xca\xfe\xba\xbf")
+
+# Size of the DOS header at the start of a PE file. Its last 4 bytes are the offset of
+# the PE signature.
+_DOS_HEADER_SIZE = 64
+
+
+def is_content_binary(fp: BinaryIO) -> bool:
+    """
+    Return True if the content of `fp` starts like an executable or a library: ELF,
+    Mach-O, PE or WebAssembly.
+
+    `fp` must be seekable. Its position is not restored.
+
+    This looks at file signatures instead of looking for non-text bytes, because
+    ggshield scans UTF-16 and UTF-32 files, which are full of zero bytes.
+    """
+    fp.seek(0)
+    header = fp.read(_DOS_HEADER_SIZE)
+
+    # ELF: magic, then class (32 or 64-bit), data encoding (little or big-endian) and
+    # version (always 1)
+    if (
+        header[:4] == b"\x7fELF"
+        and header[4:5] in (b"\x01", b"\x02")
+        and header[5:6] in (b"\x01", b"\x02")
+        and header[6:7] == b"\x01"
+    ):
+        return True
+
+    # Mach-O: the magic alone is not enough, some text files start with the same bytes
+    # in encodings such as GBK or UTF-16 without BOM. Also check the file type, the
+    # fourth 32-bit field of the header.
+    if header[:4] in _MACH_O_BIG_ENDIAN_MAGICS and len(header) >= 16:
+        return 1 <= int.from_bytes(header[12:16], "big") <= _MACH_O_MAX_FILETYPE
+    if header[:4] in _MACH_O_LITTLE_ENDIAN_MAGICS and len(header) >= 16:
+        return 1 <= int.from_bytes(header[12:16], "little") <= _MACH_O_MAX_FILETYPE
+
+    # Universal Mach-O: the magic is followed by the number of architectures, as a
+    # big-endian 32-bit integer. For a Java class file these 4 bytes are the version of
+    # the format, which is small enough to match too: this is fine, it is a binary.
+    if header[:4] in _MACH_O_UNIVERSAL_MAGICS and len(header) >= 8:
+        return 1 <= int.from_bytes(header[4:8], "big") <= 0xFFFF
+
+    # WebAssembly: magic, then version 1
+    if header[:8] == b"\0asm\x01\0\0\0":
+        return True
+
+    # PE: "MZ" is too short to be trusted on its own, a text file can start with these
+    # letters. Check the PE signature the DOS header points to.
+    if header[:2] == b"MZ" and len(header) == _DOS_HEADER_SIZE:
+        fp.seek(int.from_bytes(header[-4:], "little"))
+        return fp.read(4) == b"PE\0\0"
+
+    return False
+
+
+def is_file_binary(path: Path) -> bool:
+    """
+    Return True if `path` is a binary file, according to its extension or, failing
+    that, to its content.
+    """
+    if is_path_binary(path):
+        return True
+    # Only open regular files: opening a FIFO would block
+    if not path.is_file():
+        return False
+    try:
+        with path.open("rb") as fp:
+            return is_content_binary(fp)
+    except OSError:
+        # Not readable: let the scan report it
+        return False
 
 
 def url_for_path(path: PurePath) -> str:

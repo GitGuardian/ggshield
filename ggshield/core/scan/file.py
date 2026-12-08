@@ -2,7 +2,7 @@ from pathlib import Path
 from typing import List, Optional, Pattern, Set, Tuple, Union
 
 from ggshield.core.errors import UnexpectedError
-from ggshield.utils.files import ListFilesMode, is_path_binary, list_files, url_for_path
+from ggshield.utils.files import ListFilesMode, is_file_binary, list_files, url_for_path
 
 from .scannable import Scannable
 
@@ -72,7 +72,7 @@ def create_files_from_paths(
     files: List[Scannable] = []
     binary_paths: List[Path] = []
     for path in filepaths:
-        if is_path_binary(path):
+        if is_file_binary(path):
             binary_paths.append(path)
             continue
 

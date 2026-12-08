@@ -1,6 +1,9 @@
+import io
+import json
 import re
 import subprocess
 import sys
+import tarfile
 from pathlib import Path
 from typing import Dict, List
 from unittest.mock import patch
@@ -265,3 +268,49 @@ class TestDockerSave:
                 docker_save_to_tmp(
                     "ggshield-non-existant", self.TMP_ARCHIVE, DOCKER_TIMEOUT
                 )
+
+
+def add_tar_member(tar: tarfile.TarFile, name: str, content: bytes) -> None:
+    tar_info = tarfile.TarInfo(name)
+    tar_info.size = len(content)
+    tar.addfile(tar_info, io.BytesIO(content))
+
+
+@pytest.mark.parametrize("layer_mode", ["w", "w:gz"])
+def test_docker_archive_skips_executables(tmp_path: Path, layer_mode: str):
+    """
+    GIVEN a Docker archive with a layer containing executables without a binary
+    extension and text files
+    WHEN listing the scannables of the layer
+    THEN only the text files are returned
+    AND their content can be read
+    """
+    elf_content = b"\x7fELF\x02\x01\x01" + bytes(57)
+    text_files = {
+        "/app/run": "#!/bin/sh\necho hello\n",
+        "/app/app.conf": "password = 1\n",
+    }
+
+    layer = io.BytesIO()
+    with tarfile.open(fileobj=layer, mode=layer_mode) as tar:
+        add_tar_member(tar, "app/python3.12", elf_content)
+        add_tar_member(tar, "app/run", text_files["/app/run"].encode())
+        add_tar_member(tar, "app/lib/libfoo.so.1", elf_content)
+        add_tar_member(tar, "app/app.conf", text_files["/app/app.conf"].encode())
+
+    manifest = [{"Config": "config.json", "Layers": ["layer/layer.tar"]}]
+    config = {
+        "history": [{"created_by": "COPY . /"}],
+        "rootfs": {"diff_ids": ["sha256:1234"]},
+    }
+    image_path = tmp_path / "image.tar"
+    with tarfile.open(image_path, mode="w") as tar:
+        add_tar_member(tar, "manifest.json", json.dumps(manifest).encode())
+        add_tar_member(tar, "config.json", json.dumps(config).encode())
+        add_tar_member(tar, "layer/layer.tar", layer.getvalue())
+
+    with DockerImage.open(image_path) as image:
+        (layer_info,) = image.layer_infos
+        scannables = list(image.get_layer_scannables(layer_info, set()))
+
+        assert {x.path.as_posix(): x.content for x in scannables} == text_files
