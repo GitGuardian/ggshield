@@ -1,4 +1,4 @@
-//! `ggshield`: `secret scan ai-hook` natively, everything else to Python.
+//! `ggshield`: `secret scan ai-hook` and `api-status` in Rust, everything else in Python.
 //!
 //! This is the `ggshield` the standalone bundle puts on the PATH, so a bug in
 //! `dispatch` breaks every ggshield command, not just the hook. See
@@ -22,6 +22,7 @@ use std::ffi::OsString;
 use std::process::exit;
 use std::sync::Mutex;
 
+use clap::error::ErrorKind;
 use clap::{ArgMatches, CommandFactory, FromArgMatches};
 use gg_fs::{Access, File, OpenOptions};
 use tracing::{Level, debug};
@@ -50,8 +51,12 @@ fn main() {
     if dispatch::is_warm_notifier(&args) {
         exit(ai_hook::warm_notifier());
     }
-    let Ok(matches) = GGShield::command().try_get_matches_from(args_os()) else {
-        dispatch::delegate(&args);
+    let matches = match GGShield::command().try_get_matches_from(args_os()) {
+        Ok(matches) => matches,
+        Err(error) if error.kind() == ErrorKind::DisplayHelp && cli::is_native_help(args_os()) => {
+            error.exit()
+        }
+        Err(_) => dispatch::delegate(&args),
     };
     let code = match run(matches) {
         Ok(code) => code,

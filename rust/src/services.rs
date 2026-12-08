@@ -115,7 +115,7 @@ impl Services {
 
     /// Returns the token that `request` asks for, for the instance of `config`.
     /// Without a token, or with an expired one, the error tells how to get one.
-    fn read_token(&self, config: &Config, request: &ReadRequest) -> Result<Credential, Error> {
+    pub fn read_token(&self, config: &Config, request: &ReadRequest) -> Result<Credential, Error> {
         let instance = config.instance.value();
         self.credential_store
             .read(instance, request)
@@ -130,7 +130,7 @@ impl Services {
     /// Returns a client for the instance of `config` that sends `token`, without
     /// checking the token. The client retries a failed request up to five times.
     /// Warns, through the `Ui`, when certificates are not verified.
-    fn client(&self, config: &Config, token: &str) -> Result<Client, Error> {
+    pub fn client(&self, config: &Config, token: &str) -> Result<Client, Error> {
         let api_url = ApiUrl::from(config.instance.value().clone());
         let mut api_config = ApiConfig::with_api_url(token, &api_url)
             .map_err(|error| Error::from(Cause::InvalidSetting(Box::new(error))))?;

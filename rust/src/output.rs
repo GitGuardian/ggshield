@@ -21,7 +21,6 @@ use crate::error::{Cause, Error};
 const DEFAULT_TERMINAL_WIDTH: usize = 80;
 
 /// The format of the result of a command that prints text or JSON.
-#[allow(dead_code, reason = "no command has a text and JSON result yet")]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, ValueEnum)]
 pub enum Format {
     #[default]
@@ -31,7 +30,6 @@ pub enum Format {
 
 /// The options that select the format of the result of a command that prints text
 /// or JSON. A command flattens them into its own arguments.
-#[allow(dead_code, reason = "no command has a text and JSON result yet")]
 #[derive(Debug, Default, Args)]
 pub struct FormatArgs {
     /// Shorthand for `--format json`.
@@ -42,7 +40,6 @@ pub struct FormatArgs {
     pub format: Option<Format>,
 }
 
-#[allow(dead_code, reason = "no command has a text and JSON result yet")]
 impl FormatArgs {
     /// Returns the format these options select, text if none is given.
     pub fn format(&self) -> Format {

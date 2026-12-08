@@ -17,7 +17,9 @@ Errors that occur before the command runs use `ExitCodePolicy::default()`. Error
 
 ### `dispatch.rs`
 
-A command runs in Rust if clap parses its arguments. Other arguments, including `--help` and options that the Rust command does not support, go to `ggshield-py`. The AI hook is recognized by its exact arguments before clap runs.
+A command runs in Rust if clap parses its arguments. Other arguments, including options that the Rust command does not support, go to `ggshield-py`. The AI hook is recognized by its exact arguments before clap runs.
+
+clap prints the help of a native command while it parses the command line, before the config is loaded. clap would show `ggshield --help` with the native commands only, so `main` hands it to `ggshield-py` (see `cli::is_native_help`), because only Python knows every command.
 
 ### `cli.rs`
 
@@ -29,7 +31,7 @@ For each command, `Subcommand` provides `exit_code_policy(sources)` and `run(ser
 
 `Sources` reads the command line, `.env`, the process environment, the local config file and the global config file, in this order of precedence. As in Python, a variable in `.env` hides the same variable in the process environment, which is then not read. A `Setting` lists where a value can come from. `Sources` returns a `ConfigParameter` with each value and its source, in order of precedence. An invalid value is an error that names its source.
 
-Native commands read version 1 and version 2 config files, as Python does: a file without `version` is a version 1 file, converted to version 2 with deprecation warnings. `main` calls `Sources::check_versions` after `Sources::load`. The AI hook does not, because it reads the config files with its own loader.
+Native commands read version 1 and version 2 config files. A file without `version` is a version 1 file, converted to version 2 with deprecation warnings. `main` calls `Sources::check_versions` after `Sources::load`. The AI hook does not, because it reads the config files with its own loader.
 
 `Config` holds the settings that all commands use, such as the instance, the API key, the API timeout and the user agent. `Config::load` returns the config and, apart from it, the warnings about the configuration, such as a deprecated setting; `main` shows them through the `Ui`. A command reads its own settings from `Sources`. A command has its own config type only when some of its settings come from more than the command line. Config types hold data only.
 
@@ -38,6 +40,8 @@ Native commands read version 1 and version 2 config files, as Python does: a fil
 `Services` holds the HTTP agent, the credential store, the scan cache and the `Ui`. `main` creates them once from `Config`, and commands receive them. `main` creates the `Ui` before the other services, because the log output needs it.
 
 `Services::api_client(config, scopes)` returns a client of the GitGuardian API for the instance of the config. It reads the token from the credential store, or uses `GITGUARDIAN_API_KEY`, checks the token and its scopes, and sets the retry policy and the user agent. It also returns the secrets engine version that the API reports. Commands that call the API use it instead of building a client themselves.
+
+`Services::read_token(config, request)` reads a token from the credential store. Without a token, its error tells how to get one. `Services::client(config, token)` builds the same client for a token that the command found itself, and does not check the token. Only a command that must work with a rejected token uses them, such as `api-status`, which reports the token's status.
 
 `tls.rs` builds the HTTP agent. It uses the platform verifier, plus the CA bundle of the config or, without one, the Mozilla roots. Connecting, and each read and write, fail after the API timeout.
 
