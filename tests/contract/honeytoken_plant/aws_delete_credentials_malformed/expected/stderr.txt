@@ -1,2 +1,3 @@
 [contract-user] could not parse {{home}}/.aws/credentials: not a valid AWS credentials/INI file (MissingSectionHeaderError at line 1)
 [contract-user] reconciled with 1 failure(s) (0 written, 0 skipped, 0 removed)
+Error: the honeytokens could not all be synchronized

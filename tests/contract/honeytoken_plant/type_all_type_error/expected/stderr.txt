@@ -1,1 +1,2 @@
 [contract-user] kubeconfig: endpoint-deployments API error (500): {"detail": "Internal server error."}
+Error: the honeytokens could not all be synchronized

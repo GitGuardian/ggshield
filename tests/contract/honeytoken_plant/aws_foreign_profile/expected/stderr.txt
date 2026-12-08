@@ -1,2 +1,3 @@
 [contract-user] profile [prod-backup] in {{home}}/.aws/credentials already exists with different credentials (access key id and/or secret differ from ours) — refusing to overwrite without --force
 [contract-user] reconciled with 1 failure(s) (0 written, 0 skipped, 0 removed)
+Error: the honeytokens could not all be synchronized

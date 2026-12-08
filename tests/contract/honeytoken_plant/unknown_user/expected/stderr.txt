@@ -1,1 +1,1 @@
-could not resolve home directory for user 'contract-test-no-such-user'
+Error: invalid setting: could not resolve home directory for user 'contract-test-no-such-user'

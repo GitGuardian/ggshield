@@ -1,2 +1,3 @@
 [contract-user] deployment dep-aws: unsupported deployment method — client may be out of date
 [contract-user] reconciled with 1 failure(s) (0 written, 0 skipped, 0 removed)
+Error: the honeytokens could not all be synchronized
