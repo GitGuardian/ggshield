@@ -1,0 +1,7 @@
+exit_code: 0
+stdout: full
+stderr: full
+files:
+  home/.aws/credentials: full
+file_modes:
+  home/.aws/credentials: '0644'

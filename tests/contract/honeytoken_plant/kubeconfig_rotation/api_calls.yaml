@@ -1,0 +1,47 @@
+calls:
+- request:
+    method: POST
+    uri: /v1/honeytokens/endpoint-deployments
+    headers:
+      Authorization: Token {{api_key}}
+      User-Agent: '*'
+      Content-Type: application/json
+    body: '{"machine_info": {"machine_id": "{{machine_id}}", "username": "contract-user", "hostname":
+      "{{hostname}}"}, "type": "kubeconfig"}'
+  response:
+    status: 200
+    headers:
+      Content-Type: application/json
+    body: '{"deployments": [{"id": "dep-old", "action": "delete", "method": "kubeconfig", "config": {"filename":
+      "config"}, "token": {"kubeconfig": "apiVersion: v1\nkind: Config\nclusters:\n- name: old111\n  cluster:\n    server:
+      https://old111.example.com\nusers:\n- name: kubernetes-admin-old111\n  user:\n    token: old-bearer\ncontexts:\n-
+      name: kubernetes-admin-old111@old111\n  context:\n    cluster: old111\n    user: kubernetes-admin-old111\n",
+      "context_name": "kubernetes-admin-old111@old111"}}, {"id": "dep-new", "action": "write", "method":
+      "kubeconfig", "config": {"filename": "config"}, "token": {"kubeconfig": "apiVersion: v1\nkind: Config\nclusters:\n-
+      name: new222\n  cluster:\n    server: https://new222.example.com\nusers:\n- name: kubernetes-admin-new222\n  user:\n    token:
+      new-bearer\ncontexts:\n- name: kubernetes-admin-new222@new222\n  context:\n    cluster: new222\n    user:
+      kubernetes-admin-new222\n", "context_name": "kubernetes-admin-new222@new222"}}]}'
+- request:
+    method: PATCH
+    uri: /v1/honeytokens/endpoint-deployments/dep-old
+    headers:
+      Authorization: Token {{api_key}}
+      User-Agent: '*'
+      Content-Type: application/json
+    body: '{"status": "removed"}'
+  response:
+    status: 204
+    headers: {}
+    body: ''
+- request:
+    method: PATCH
+    uri: /v1/honeytokens/endpoint-deployments/dep-new
+    headers:
+      Authorization: Token {{api_key}}
+      User-Agent: '*'
+      Content-Type: application/json
+    body: '{"status": "planted"}'
+  response:
+    status: 204
+    headers: {}
+    body: ''

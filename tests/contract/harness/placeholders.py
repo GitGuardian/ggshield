@@ -5,16 +5,23 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Iterable, List, Mapping, Tuple
+from typing import Iterable, List, Mapping, Optional, Sequence, Tuple
 from urllib.parse import quote
 
+from . import machine_identity
 from .environment import FAKE_API_KEY
 from .sandbox import Sandbox
 
 
 class Placeholders:
-    def __init__(self, values: Mapping[str, str]):
+    def __init__(
+        self,
+        values: Mapping[str, str],
+        aliases: Optional[Mapping[str, Sequence[str]]] = None,
+    ):
+        """`aliases`: other values also collapsed into `{{name}}` (never expanded)."""
         self._values = dict(values)
+        self._aliases = {name: list(others) for name, others in (aliases or {}).items()}
         # (port, placeholder) added during the run, see add_port()
         self._ports: List[Tuple[str, str]] = []
         self._forms: List[Tuple[str, str]] = self._build_forms()
@@ -24,9 +31,17 @@ class Placeholders:
         # placeholder wins ({{cache}}/... rather than {{tmp}}/cache/...).
         # Built once per value: collapse() runs on every request, output and
         # written file.
+        values = [
+            *self._values.items(),
+            *(
+                (name, alias)
+                for name, others in self._aliases.items()
+                for alias in others
+            ),
+        ]
         forms = [
             (form, "{{" + name + "}}")
-            for name, value in self._values.items()
+            for name, value in values
             for form in _forms_of(value)
         ]
         # URL-encoded (a URL inside a query, as in a redirect): its own
@@ -34,7 +49,7 @@ class Placeholders:
         # reverse, still shows
         forms += [
             (quote(form, safe=""), "{{" + name + ":urlencoded}}")
-            for name, value in self._values.items()
+            for name, value in values
             for form in _forms_of(value)
             if quote(form, safe="") != form
         ]
@@ -66,12 +81,16 @@ class Placeholders:
                 "mock_url": mock_url,
                 # The fake key: api_calls.yaml checks `Authorization: Token {{api_key}}`
                 "api_key": FAKE_API_KEY,
-            }
+                # What honeytoken plant sends in machine_info
+                **machine_identity.placeholders(),
+            },
+            # The command may fall back to the fixed id, see machine_identity.py
+            aliases={"machine_id": machine_identity.machine_id_aliases()},
         )
 
     def with_value(self, name: str, value: str) -> Placeholders:
         """A copy that also turns `value` into `{{name}}`."""
-        copy = Placeholders({**self._values, name: value})
+        copy = Placeholders({**self._values, name: value}, self._aliases)
         copy._ports = list(self._ports)  # {{callback_port}}, added during the run
         copy._forms = copy._build_forms()
         return copy

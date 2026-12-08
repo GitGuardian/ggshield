@@ -1,0 +1,4 @@
+# A kubeconfig delete without its token cannot tell which context is ours:
+# nothing is removed, the deployment is confirmed failed.
+command: [honeytoken, plant, --type, kubeconfig]
+record_api: false

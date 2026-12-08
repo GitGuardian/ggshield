@@ -1,0 +1,4 @@
+# A revoked context is removed with its cluster and user; the real context,
+# still current, and the comment are kept.
+command: [honeytoken, plant, --type, kubeconfig]
+record_api: false

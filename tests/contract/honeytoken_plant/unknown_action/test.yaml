@@ -1,0 +1,4 @@
+# An action this client does not know (a newer backend) is ignored with a
+# message, not confirmed.
+command: [honeytoken, plant]
+record_api: false

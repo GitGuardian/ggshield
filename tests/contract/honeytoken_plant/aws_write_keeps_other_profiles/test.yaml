@@ -1,0 +1,3 @@
+# The credentials file already holds a profile and a comment: both are kept.
+command: [honeytoken, plant]
+record_api: false
