@@ -21,6 +21,7 @@ stored as `_git` under expected/files/ (expected.yaml keeps the real path).
 
 from __future__ import annotations
 
+import os
 import re
 import shutil
 from dataclasses import dataclass, field
@@ -31,7 +32,7 @@ from typing import Any, Callable, Dict, List, Optional, Set
 import yaml
 
 from .files import decode_text, read_utf8, write_utf8
-from .sandbox import CHECKS_PERMISSIONS, FileState
+from .sandbox import CHECKS_PERMISSIONS, FileState, is_git_config
 from .text import (
     canonical_json,
     comparable_data,
@@ -40,6 +41,14 @@ from .text import (
     indent,
     unix_newlines,
 )
+
+
+def _comparable(key: str, text: str) -> str:
+    """Windows paths in a git config file, with forward slashes: see
+    is_git_config()."""
+    if os.name == "nt" and is_git_config(Path(key).name):
+        return text.replace("\\\\", "/")
+    return text
 
 
 class BinaryFileWritten(Exception):
@@ -94,7 +103,7 @@ class WrittenFiles:
             )
         return cls(
             files={
-                key: collapse(unix_newlines(text))
+                key: _comparable(key, collapse(unix_newlines(text)))
                 for key, text in texts.items()
                 if text is not None
             },

@@ -86,9 +86,10 @@ class Sandbox:
         write_utf8(sandbox.cache / "update_check.yaml", f"check-at: {time.time()}\n")
         return sandbox
 
-    def seed(self, test_folder: Path, expand: Callable[[str], str]) -> None:
+    def seed(self, test_folder: Path, expand: Callable[..., str]) -> None:
         """Copy the test's input folders into the tracked folders of the same
-        name, expanding placeholders in UTF-8 text files only.
+        name, expanding placeholders in UTF-8 text files only (with forward
+        slashes in git config files, see is_git_config()).
 
         Copied files get the modes git stores (0644, or 0755 when executable),
         not the ones of the checkout, which depend on the umask of whoever
@@ -110,7 +111,9 @@ class Sandbox:
                 text = decode_text(data)
                 if text is None:
                     continue  # binary file: copied as is
-                path.write_bytes(expand(text).encode("utf-8"))
+                path.write_bytes(
+                    expand(text, posix=is_git_config(path.name)).encode("utf-8")
+                )
 
     def snapshot(self) -> Dict[str, FileState]:
         """Every file in the tracked folders, keyed `<folder>/<posix path>`.
@@ -129,6 +132,14 @@ class Sandbox:
 
 # Well-known SIDs of SYSTEM and of the Administrators group
 _WINDOWS_TRUSTED_SIDS = ("S-1-5-18", "S-1-5-32-544")
+
+
+def is_git_config(name: str) -> bool:
+    """A git config file (.gitconfig, system-gitconfig). On Windows, the paths
+    in them are seeded with forward slashes, and the ones the command writes
+    (escaped as `C:\\\\Users\\\\...`) are recorded with forward slashes: git
+    reads both the same, and the recordings stay the same on every OS."""
+    return name.endswith("gitconfig")
 
 
 def _restrict_to_user(root: Path) -> None:

@@ -76,8 +76,12 @@ class Placeholders:
         copy._forms = copy._build_forms()
         return copy
 
-    def expand(self, text: str) -> str:
+    def expand(self, text: str, posix: bool = False) -> str:
+        """`posix`: paths with forward slashes, for a git config file, where
+        git reads a backslash as an escape (`C:\\Users` is a bad config line)."""
         for name, value in self._values.items():
+            if posix and Path(value).is_absolute():
+                value = Path(value).as_posix()
             text = text.replace("{{" + name + "}}", value)
         return text
 

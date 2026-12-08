@@ -1,6 +1,7 @@
 """Tests of what the harness does for OAuth logins: form bodies, PKCE values,
 and the browser of a web login (no ggshield involved: Python scripts stand in)."""
 
+import os
 import sys
 import time
 from pathlib import Path
@@ -20,6 +21,11 @@ from tests.contract.harness.spec import Spec
 RFC_VERIFIER = "dBjftJeZ4CVP-mJ92K0hJ6ihr6HmL2-bAdRV4AqmnnpanY7TKdXgXu1"
 RFC_CHALLENGE = "a_ufsJLWZXAATWzvsaXHEJhtsDc4VCEhiAdcwVJJcVw"
 OTHER_VERIFIER = "Zq0Xw9Vr8Ut7Sy6Rz5Qa4Pb3Oc2Nd1Me0Lf9Kg8Jh7Ii6"
+
+# The browser recorder is a shell script: BROWSER is not set on Windows
+needs_browser = pytest.mark.skipif(
+    os.name == "nt", reason="web logins need $BROWSER, not set on Windows"
+)
 
 
 @pytest.fixture(autouse=True)
@@ -226,6 +232,7 @@ def _web_login(tmp_path: Path, browser, script: str = ""):
     return outputs, mock
 
 
+@needs_browser
 def test_browser_completes_a_web_login(tmp_path: Path) -> None:
     """
     GIVEN a command that prints an authorize URL and waits on localhost
@@ -244,6 +251,7 @@ def test_browser_completes_a_web_login(tmp_path: Path) -> None:
     assert "code_challenge={{code_challenge}}" in outputs.stdout
 
 
+@needs_browser
 def test_browser_can_send_another_state(tmp_path: Path) -> None:
     outputs, mock = _web_login(tmp_path, {"code": "c0de", "state": "forged"})
 
@@ -253,6 +261,7 @@ def test_browser_can_send_another_state(tmp_path: Path) -> None:
     assert len(mock.unused()) == 1
 
 
+@needs_browser
 def test_browser_makes_each_call_in_order(tmp_path: Path) -> None:
     """
     GIVEN two calls for the browser: a forged state, then the genuine one
@@ -272,6 +281,7 @@ def test_browser_makes_each_call_in_order(tmp_path: Path) -> None:
     assert mock.unused() == []
 
 
+@needs_browser
 def test_call_nothing_answers_is_reported(tmp_path: Path) -> None:
     """
     GIVEN two calls for the browser
@@ -286,6 +296,7 @@ def test_call_nothing_answers_is_reported(tmp_path: Path) -> None:
     assert any("calling the localhost server failed" in e for e in mock.errors)
 
 
+@needs_browser
 def test_null_state_is_not_sent(tmp_path: Path) -> None:
     """
     GIVEN `state: null` for the browser
@@ -297,6 +308,7 @@ def test_null_state_is_not_sent(tmp_path: Path) -> None:
     assert outputs.browser == ["301 https://dash/no-state"]
 
 
+@needs_browser
 def test_developer_proxy_is_not_used(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -316,6 +328,7 @@ def test_developer_proxy_is_not_used(
     assert outputs.browser == ["301 https://dash/ok"]
 
 
+@needs_browser
 def test_browser_not_opened_is_reported(tmp_path: Path) -> None:
     outputs, mock = _web_login(tmp_path, {"code": "c0de"}, _script(open_browser=False))
 
@@ -323,6 +336,7 @@ def test_browser_not_opened_is_reported(tmp_path: Path) -> None:
     assert any("must open the authorize URL it printed" in e for e in mock.errors)
 
 
+@needs_browser
 def test_browser_opened_without_browser_spec_is_reported(tmp_path: Path) -> None:
     """
     GIVEN a test without `browser:`
@@ -366,6 +380,7 @@ def test_command_not_on_localhost_is_stopped_at_once(tmp_path: Path) -> None:
     assert any("is not http://localhost:<port>" in e for e in mock.errors)
 
 
+@needs_browser
 def test_verifier_not_matching_the_printed_challenge_fails(tmp_path: Path) -> None:
     """
     GIVEN a command whose printed challenge is right, but which sends another
