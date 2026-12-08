@@ -505,7 +505,9 @@ class AgentHookStatus:
     """The AI hook configuration of one detected assistant.
 
     ``project`` is the current directory's own hook file. ``disabled_reason`` names
-    the setting that turns every hook off, if one does.
+    the setting that turns every hook off, if one does. ``hint`` is a doubt
+    that never fails the check, such as a hook the agent may still need the user
+    to approve.
     """
 
     name: str
@@ -513,6 +515,7 @@ class AgentHookStatus:
     user: HookFileStatus
     project: Optional[HookFileStatus] = None
     disabled_reason: Optional[str] = None
+    hint: Optional[str] = None
 
     @property
     def ok(self) -> bool:
@@ -533,6 +536,8 @@ def ai_hook_posture(project: bool = True) -> List[AgentHookStatus]:
             agent.name, agent.display_name, hook_file_status(agent.name, "global")
         )
         status.disabled_reason = agent.hooks_disabled_reason(cwd if project else None)
+        if status.user.state == "configured":
+            status.hint = agent.hook_approval_hint()
         if project:
             local = _settings_file(agent, "local")
             if local.exists() and local.resolve() != Path(status.user.path).resolve():
@@ -579,6 +584,8 @@ def format_hook_status(
     lines = [f"{_MARKS[mark]} {status.display_name}  {_describe_hook_file(user, fix)}"]
     if status.disabled_reason:
         lines.append(f"{_MARKS['warn']}   hooks do not run: {status.disabled_reason}")
+    if status.hint:
+        lines.append(f"{_MARKS['warn']}   hint: {status.hint}")
     if status.project:
         project_mark = "ok" if status.project.state == "configured" else "warn"
         lines.append(

@@ -249,6 +249,18 @@ class TestCheckAiHooks:
             f"{Path('.claude', 'settings.json')} sets disableAllHooks",
         ]
 
+    def test_codex_hook_awaiting_approval_is_a_hint(self, home):
+        install_hooks("codex", mode="global")
+
+        check = _check_ai_hooks()
+
+        assert check.ok is True
+        assert _lines(check) == [
+            "✓ Codex  configured",
+            "!   hint: Codex may need you to approve the hook: "
+            "open Codex and type /hooks",
+        ]
+
     def test_project_only_install_is_reported(self, home):
         (home / ".claude").mkdir()
         install_hooks("claude-code", mode="local")

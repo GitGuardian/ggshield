@@ -1372,3 +1372,95 @@ class TestAiHookPosture:
         for status in (self._status("claude-code"), without_project):
             assert status.disabled_reason == f"{settings} sets disableAllHooks"
             assert not status.ok
+
+    @staticmethod
+    def _approve_codex_hooks(home: Path, extra: str = "") -> None:
+        hooks = home / ".codex" / "hooks.json"
+        entries = "".join(
+            f"[hooks.state.'{hooks}:{event}:0:0']\n"
+            f'trusted_hash = "sha256:00"\n{extra}\n'
+            for event in ("pre_tool_use", "post_tool_use", "user_prompt_submit")
+        )
+        (home / ".codex" / "config.toml").write_text(entries)
+
+    def test_codex_hook_without_approval_gets_a_hint(
+        self, _cmd: Any, home: Path, project: Path
+    ):
+        install_hooks("codex", mode="global")
+
+        status = self._status("codex")
+
+        assert status.hint == (
+            "Codex may need you to approve the hook: open Codex and type /hooks"
+        )
+        assert status.ok
+        assert any("/hooks" in line for line in format_hook_status(status))
+
+    def test_approved_codex_hook_gets_no_hint(
+        self, _cmd: Any, home: Path, project: Path
+    ):
+        install_hooks("codex", mode="global")
+        self._approve_codex_hooks(home)
+
+        assert self._status("codex").hint is None
+
+    def test_disabled_codex_hook_gets_a_hint(
+        self, _cmd: Any, home: Path, project: Path
+    ):
+        install_hooks("codex", mode="global")
+        self._approve_codex_hooks(home, extra="enabled = false")
+
+        assert "/hooks" in (self._status("codex").hint or "")
+
+    @pytest.mark.parametrize(
+        "features, key",
+        [
+            ("hooks = false", "hooks"),
+            # Codex's legacy alias, used only when `hooks` is absent.
+            ("codex_hooks = false", "codex_hooks"),
+            ("hooks = false\ncodex_hooks = true", "hooks"),
+        ],
+    )
+    def test_codex_hooks_feature_off_gets_a_hint(
+        self, _cmd: Any, home: Path, project: Path, features: str, key: str
+    ):
+        install_hooks("codex", mode="global")
+        self._approve_codex_hooks(home)
+        config = home / ".codex" / "config.toml"
+        config.write_text(f"[features]\n{features}\n\n" + config.read_text())
+
+        assert self._status("codex").hint == (
+            f"Codex may not run hooks: {config} sets [features] {key} = false"
+        )
+
+    def test_codex_hooks_feature_on_wins_over_legacy_alias(
+        self, _cmd: Any, home: Path, project: Path
+    ):
+        install_hooks("codex", mode="global")
+        self._approve_codex_hooks(home)
+        config = home / ".codex" / "config.toml"
+        config.write_text(
+            "[features]\nhooks = true\ncodex_hooks = false\n\n" + config.read_text()
+        )
+
+        assert self._status("codex").hint is None
+
+    def test_unconfigured_codex_gets_no_approval_hint(
+        self, _cmd: Any, home: Path, project: Path
+    ):
+        (home / ".codex").mkdir()
+
+        assert self._status("codex").hint is None
+
+    def test_odd_codex_hooks_file_gets_no_crash(
+        self, _cmd: Any, home: Path, project: Path
+    ):
+        install_hooks("codex", mode="global")
+        hooks = home / ".codex" / "hooks.json"
+        config = json.loads(hooks.read_text())
+        config["hooks"]["Stop"] = 3
+        config["hooks"]["SessionStart"] = [{"hooks": 3}, "x"]
+        hooks.write_text(json.dumps(config))
+        self._approve_codex_hooks(home)
+
+        assert self._status("codex").hint is None
