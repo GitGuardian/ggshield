@@ -95,8 +95,6 @@ pub struct Summary {
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
-
     use tempfile::tempdir;
     use yare::parameterized;
 
@@ -139,7 +137,7 @@ mod tests {
     )]
     fn a_result_with_an_ignored_secret_is_not_cached(ignored: bool, cached: bool) {
         let directory = tempdir().expect("tempdir");
-        let cache = ScanCache::new(directory.path(), Duration::from_secs(900));
+        let cache = ScanCache::new(directory.path());
         let key = CacheKey::new(&["doc-1"]);
         let ignored_secrets = match ignored {
             true => vec![ignored_secret("Slack", "b2", IgnoreKind::IgnoredDetector)],

@@ -62,10 +62,10 @@ impl ApiScanner {
             client,
             api_url,
             token,
-            secrets_engine_version,
-            mut limits,
+            check,
         } = api_client;
         let key = CacheKey::new(&[&api_url.to_string(), &token]);
+        let mut limits = ScanLimits::from(&check);
         if let Some(size) = secret_config.maximum_document_size {
             limits.maximum_document_size = size.get();
         }
@@ -84,7 +84,7 @@ impl ApiScanner {
             scope: key,
             secret_config: secret_config.clone(),
             info: ScannerInfo {
-                secrets_engine_version,
+                secrets_engine_version: check.secrets_engine_version,
             },
         }
     }

@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 
+use crate::auth_check_cache::AuthCheck;
 use crate::error::Error;
 pub use crate::scan_pipeline::scanner::api_scanner::ApiScanner;
 use crate::scan_pipeline::{CacheKey, Origin, ScanCache, ScanInput, Secret, Skipped};
@@ -60,6 +61,28 @@ impl Default for ScanLimits {
     }
 }
 
+impl From<&AuthCheck> for ScanLimits {
+    /// Returns the limits that `check` reports, with the default of each limit that
+    /// it does not hold.
+    fn from(check: &AuthCheck) -> Self {
+        let default = Self::default();
+        let preferences = check.secret_scan_preferences;
+        Self {
+            maximum_document_size: preferences
+                .map_or(default.maximum_document_size, |preferences| {
+                    preferences.maximum_document_size
+                }),
+            maximum_documents_per_scan: preferences
+                .map_or(default.maximum_documents_per_scan, |preferences| {
+                    preferences.maximum_documents_per_scan
+                }),
+            maximum_payload_size: check
+                .maximum_payload_size
+                .unwrap_or(default.maximum_payload_size),
+        }
+    }
+}
+
 /// What a scanner reports about itself, or for a scannable or a group of
 /// scannables.
 pub enum ScanEvent {
@@ -88,4 +111,42 @@ pub struct Scanned {
     pub ignored_secrets: Vec<Secret>,
     /// The cache key of the result. `None` if the result was read from the cache.
     pub cache_key: Option<CacheKey>,
+}
+
+#[cfg(test)]
+mod tests {
+    use yare::parameterized;
+
+    use super::*;
+    use crate::auth_check_cache::ScanPreferences;
+
+    /// GIVEN a check with or without the limits of the instance
+    /// WHEN the scan limits are read from it
+    /// THEN each limit of the check applies, and the default replaces each missing one.
+    #[parameterized(
+        all_limits = {
+            Some(4_096),
+            Some(ScanPreferences { maximum_document_size: 1_024, maximum_documents_per_scan: 4 }),
+            ScanLimits { maximum_document_size: 1_024, maximum_documents_per_scan: 4, maximum_payload_size: 4_096 },
+        },
+        payload_size_only = {
+            Some(4_096),
+            None,
+            ScanLimits { maximum_payload_size: 4_096, ..ScanLimits::default() },
+        },
+        no_limits = { None, None, ScanLimits::default() },
+    )]
+    fn the_limits_of_a_check_replace_the_defaults(
+        maximum_payload_size: Option<usize>,
+        secret_scan_preferences: Option<ScanPreferences>,
+        expected: ScanLimits,
+    ) {
+        let check = AuthCheck {
+            maximum_payload_size,
+            secret_scan_preferences,
+            ..AuthCheck::default()
+        };
+
+        assert_eq!(ScanLimits::from(&check), expected);
+    }
 }

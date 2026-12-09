@@ -23,14 +23,10 @@ use ureq::Agent;
 use crate::auth_check_cache::{AuthCheck, AuthCheckCache};
 use crate::config::Config;
 use crate::error::{Cause, Error};
-use crate::scan_pipeline::{ScanCache, ScanLimits};
 use crate::subcommands::secret::scan::ai_hook::ApiError as ServerError;
 use crate::telemetry::Telemetry;
 use crate::tls;
 use crate::ui::Ui;
-
-/// How long an entry of the scan cache stays fresh.
-const SCAN_CACHE_TTL: Duration = Duration::from_secs(15 * 60);
 
 /// The handles that the commands of the process share.
 pub struct Services {
@@ -41,10 +37,6 @@ pub struct Services {
     /// The cache of the checks of tokens. `None` if the cache directory of ggshield
     /// cannot be found.
     auth_check_cache: Option<AuthCheckCache>,
-    /// The cache of scan results. `None` if the cache directory of ggshield cannot be
-    /// found.
-    #[expect(dead_code)]
-    pub scan_cache: Option<ScanCache>,
     /// The messages and the progress shown to the person who runs the command.
     pub ui: Ui,
 }
@@ -57,10 +49,9 @@ pub struct ApiClient {
     pub api_url: ApiUrl,
     /// The token the client sends.
     pub token: String,
-    /// The version of the secrets engine that the API reported, if it did.
-    pub secrets_engine_version: Option<String>,
-    /// The limits of the instance for scan requests.
-    pub limits: ScanLimits,
+    /// What the check of the token found: the scopes of the token, the version of
+    /// the secrets engine and what the instance reports about itself.
+    pub check: AuthCheck,
 }
 
 impl Services {
@@ -88,9 +79,6 @@ impl Services {
             agent: tls::agent(insecure, ca_bundle, config.api_timeout.value().duration())?,
             credential_store: CredentialStore::new()?,
             auth_check_cache: cache_directory.as_deref().map(AuthCheckCache::new),
-            scan_cache: cache_directory
-                .as_deref()
-                .map(|directory| ScanCache::new(directory, SCAN_CACHE_TTL)),
             ui,
         })
     }
@@ -100,9 +88,9 @@ impl Services {
     /// retries a failed request up to five times.
     /// Fails if no token is available, the API rejects it or a scope is missing.
     ///
-    /// A successful check of the token is kept for five minutes, with the limits of
+    /// A successful check of the token is kept for five minutes, with the metadata of
     /// the instance. While it is valid, the API is not asked again. Otherwise the
-    /// token and the limits are requested at the same time.
+    /// token and the metadata are requested at the same time.
     pub fn api_client(
         &self,
         config: &Config,
@@ -136,8 +124,7 @@ impl Services {
                 client,
                 api_url,
                 token: credential.token,
-                secrets_engine_version: check.secrets_engine_version.clone(),
-                limits: check.limits(),
+                check: check.clone(),
             });
         }
 
@@ -169,7 +156,9 @@ impl Services {
 
         let instance_check = cached.or_else(|| {
             metadata?
-                .inspect_err(|error| warn!("the scan limits could not be fetched: {error}"))
+                .inspect_err(|error| {
+                    warn!("the metadata of the instance could not be fetched: {error}")
+                })
                 .ok()
                 .map(|metadata| AuthCheck::from(&metadata))
         });
@@ -179,23 +168,21 @@ impl Services {
             .map(ToString::to_string)
             .collect();
         scopes.sort();
-        let check = instance_check.map(|check| AuthCheck {
+        let has_metadata = instance_check.is_some();
+        let check = AuthCheck {
             scopes: Some(scopes),
-            secrets_engine_version: versions.secrets_engine_version.clone(),
-            ..check
-        });
-        if let Some((cache, check)) = self.auth_check_cache.as_ref().zip(check.as_ref()) {
-            cache.store(&cache_key, &credential.token, check);
+            secrets_engine_version: versions.secrets_engine_version,
+            ..instance_check.unwrap_or_default()
+        };
+        if has_metadata && let Some(cache) = &self.auth_check_cache {
+            cache.store(&cache_key, &credential.token, &check);
         }
 
         Ok(ApiClient {
             client,
             api_url,
             token: credential.token,
-            secrets_engine_version: versions.secrets_engine_version,
-            limits: check
-                .as_ref()
-                .map_or_else(ScanLimits::default, AuthCheck::limits),
+            check,
         })
     }
 

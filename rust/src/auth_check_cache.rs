@@ -8,7 +8,6 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tracing::warn;
 
-use crate::scan_pipeline::ScanLimits;
 use crate::utils::now;
 
 /// The name of the cache file, which the Python ggshield reads and writes too.
@@ -56,28 +55,6 @@ pub struct RemediationMessages {
     pub pre_push: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pre_receive: Option<String>,
-}
-
-impl AuthCheck {
-    /// Returns the scan limits of the instance, with the default of each limit that
-    /// the check does not hold.
-    pub fn limits(&self) -> ScanLimits {
-        let default = ScanLimits::default();
-        let preferences = self.secret_scan_preferences;
-        ScanLimits {
-            maximum_document_size: preferences
-                .map_or(default.maximum_document_size, |preferences| {
-                    preferences.maximum_document_size
-                }),
-            maximum_documents_per_scan: preferences
-                .map_or(default.maximum_documents_per_scan, |preferences| {
-                    preferences.maximum_documents_per_scan
-                }),
-            maximum_payload_size: self
-                .maximum_payload_size
-                .unwrap_or(default.maximum_payload_size),
-        }
-    }
 }
 
 impl From<&ServerMetadata> for AuthCheck {
@@ -259,13 +236,13 @@ mod tests {
                 Some(vec!["incidents:read".to_string(), "scan".to_string()])
             );
             assert_eq!(check.secrets_engine_version.as_deref(), Some("2.99.0"));
+            assert_eq!(check.maximum_payload_size, Some(5_242_880));
             assert_eq!(
-                check.limits(),
-                ScanLimits {
+                check.secret_scan_preferences,
+                Some(ScanPreferences {
                     maximum_document_size: 524_288,
                     maximum_documents_per_scan: 4,
-                    maximum_payload_size: 5_242_880,
-                }
+                })
             );
         }
     }
