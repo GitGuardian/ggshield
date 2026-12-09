@@ -22,7 +22,6 @@ RFC_CHALLENGE = "a_ufsJLWZXAATWzvsaXHEJhtsDc4VCEhiAdcwVJJcVw"
 OTHER_VERIFIER = "Zq0Xw9Vr8Ut7Sy6Rz5Qa4Pb3Oc2Nd1Me0Lf9Kg8Jh7Ii6"
 
 
-
 @pytest.fixture(autouse=True)
 def forget_verifiers():
     """Each test may send the same verifier: forget the ones already seen."""
