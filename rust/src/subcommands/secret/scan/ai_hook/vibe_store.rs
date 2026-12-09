@@ -203,7 +203,10 @@ fn read_document(path: &Path, root: &Path) -> Option<String> {
 
 fn read(path: &Path, root: &Path) -> Option<String> {
     let mut text = String::new();
-    open_inside(path, root)?.read_to_string(&mut text).ok()?;
+    open_inside(path, root)
+        .ok()?
+        .read_to_string(&mut text)
+        .ok()?;
     Some(text)
 }
 
@@ -293,7 +296,7 @@ fn redact_loose_files(session: &Path, root: &Path, needles: &[String]) {
             continue;
         };
         if name.ends_with(".jsonl") {
-            if let Some(file) = open_inside(&path, root) {
+            if let Ok(file) = open_inside(&path, root) {
                 let _ = redact_range(&file, 0, needles, Format::JsonLines);
             }
         } else if name.ends_with(".json")
