@@ -167,6 +167,9 @@ class HookPayload:
     timestamp: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
     # Lines a Tool.READ is about to expose; None means the whole file.
     read_range: Optional[ReadRange] = None
+    # The event's working directory, the project secret.ignored_paths is relative
+    # to; "" when unknown.
+    cwd: str = ""
 
     @cached_property
     def scannable(self) -> Scannable:

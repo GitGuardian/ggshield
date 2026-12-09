@@ -1,6 +1,7 @@
+import os
 from enum import Enum, auto
 from pathlib import Path, PurePath, PurePosixPath
-from typing import List, Pattern, Set, Tuple, Union
+from typing import List, Optional, Pattern, Set, Tuple, Union
 from urllib.parse import quote
 
 from ggshield.utils._binary_extensions import BINARY_EXTENSIONS
@@ -73,16 +74,48 @@ class ListFilesMode(Enum):
     ALL = auto()
 
 
+def project_relative_path(path: Union[str, Path], root: Union[str, Path]) -> Path:
+    """
+    `path` relative to the project root `root`, with symlinks resolved.
+
+    A path outside `root` has no project-relative form: it is returned resolved.
+    If resolution fails, `path` is returned unchanged.
+    """
+    try:
+        resolved = Path(os.path.realpath(path))
+        real_root = Path(os.path.realpath(root))
+    except (OSError, ValueError):
+        return Path(path)
+    try:
+        return resolved.relative_to(real_root)
+    except ValueError:
+        return resolved
+
+
 def is_path_excluded(
-    path: Union[str, Path], exclusion_regexes: Set[Pattern[str]]
+    path: Union[str, Path],
+    exclusion_regexes: Set[Pattern[str]],
+    root: Optional[Union[str, Path]] = None,
 ) -> bool:
+    """
+    Whether one of `exclusion_regexes` matches `path`.
+
+    Exclusion patterns are relative to the project. When `root`, the project root,
+    is given, `path` is tested relative to it: tested as an absolute path, a
+    pattern would also match a directory above the project, so `tmp/**` would
+    exclude every file of a project stored under `/tmp`.
+    """
     path = Path(path)
+    tested = path if root is None else project_relative_path(path, root)
+    if root is not None and tested == Path("."):
+        # The project root itself: a project-relative pattern cannot name it
+        return False
     if path.is_dir():
         # The directory exclusion regexes have to end with a slash
         # To check if path is excluded, we need to add a trailing slash
-        path_string = f"{PurePosixPath(path)}/"
+        path_string = f"{PurePosixPath(tested)}/"
     else:
-        path_string = str(PurePosixPath(path))
+        path_string = str(PurePosixPath(tested))
     return any(r.search(path_string) for r in exclusion_regexes)
 
 

@@ -478,6 +478,66 @@ class TestBatchedPayloadScan:
 
         mock_scanner.scan.assert_called_once()
 
+    def test_an_ignored_path_does_not_match_a_directory_above_the_project(
+        self, tmp_path: Path
+    ):
+        """GIVEN a project stored under a directory named `tmp`
+        AND secret.ignored_paths with `tmp/**`
+        WHEN the hook scans a READ of a file of the project
+        THEN the file is scanned: the pattern is tested relative to the event cwd,
+        so the directory above the project does not match it."""
+        project = tmp_path / "tmp" / "proj"
+        project.mkdir(parents=True)
+        file = project / "config.env"
+        file.write_text("token = 'xxx'")
+        payloads = parse_hook_input(
+            json.dumps(
+                {
+                    "hook_event_name": "PreToolUse",
+                    "tool_name": "Read",
+                    "tool_input": {"file_path": str(file)},
+                    "cwd": str(project),
+                    "session_id": "s",
+                    "transcript_path": "/tmp/t.jsonl",
+                }
+            )
+        )
+        assert [p.cwd for p in payloads] == [str(project)]
+        mock_scanner = _scanner_per_document()
+
+        AIHookScanner(mock_scanner, init_exclusion_regexes(["tmp/**"]))._scan_contents(
+            payloads
+        )
+
+        mock_scanner.scan.assert_called_once()
+
+    def test_an_ignored_path_inside_the_project_is_still_excluded(self, tmp_path: Path):
+        """GIVEN a project stored under a directory named `tmp`
+        AND secret.ignored_paths with `tmp/**`
+        WHEN the hook scans a READ of a file in the project's own `tmp` directory
+        THEN the file is never scanned."""
+        project = tmp_path / "tmp" / "proj"
+        file = project / "tmp" / "config.env"
+        file.parent.mkdir(parents=True)
+        file.write_text("token = 'xxx'")
+        payload = HookPayload(
+            event_type=EventType.PRE_TOOL_USE,
+            tool=Tool.READ,
+            content="",
+            identifier=str(file),
+            agent=Cursor(),
+            raw={},
+            cwd=str(project),
+        )
+        mock_scanner = _scanner_per_document()
+
+        results = AIHookScanner(
+            mock_scanner, init_exclusion_regexes(["tmp/**"])
+        )._scan_contents([payload])
+
+        mock_scanner.scan.assert_not_called()
+        assert [result.block for result in results] == [False]
+
     def test_an_ignored_path_does_not_exclude_a_command_that_mentions_it(self):
         """GIVEN a BASH payload whose command text contains an excluded path
         WHEN the hook scans it
