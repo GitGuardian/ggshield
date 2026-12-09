@@ -96,6 +96,8 @@ A failure that a command continues after, such as a scan cache that cannot be wr
 
 `Error` holds a `Cause` and context lines. A cause describes what failed and does not name a command. Commands add context lines instead. Error messages do not have to be those of Python: a command uses the generic causes, and adds what is specific to it as context. Only a command with many failures that no other command has owns one `Cause` variant for them, such as `Cause::Login(LoginError)`.
 
+`Cause::Git` holds the `GitError` of a git command, such as a failed command or a timeout.
+
 `exit_code.rs` contains the exit codes and how errors map to them. Its public items are `ExitCode`, `ExitCodePolicy` and `Failure`. `ExitCodePolicy::apply` returns the exit code of a command's result, and for an error a `Failure` with the error and its code. The mapping from causes to exit codes is private to this module. A token that a scan request rejects leads to the usage failure code, as in the Python ggshield. A token that the check before the scan rejects leads to the authentication failure code.
 
 ### `scan_pipeline/`

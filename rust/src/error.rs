@@ -11,6 +11,7 @@ use gg_url::DashboardUrl;
 use gitguardian_api::models::api_token::scope::ApiTokenScope;
 
 use crate::config::ConfigError;
+use crate::git::GitError;
 use crate::subcommands::auth::login::LoginError;
 use crate::subcommands::secret::scan::ai_hook::config::CredentialStoreError;
 use crate::subcommands::secret::scan::ai_hook::{ApiError, HookInputError};
@@ -87,6 +88,11 @@ pub enum Cause {
     ServerUnavailable(#[from] ApiError),
     #[error("bad API response")]
     UnexpectedResponse(#[source] serde_json::Error),
+    #[error(transparent)]
+    Git(#[from] GitError),
+    /// `GG_GIT_TIMEOUT` is not a number of seconds that git commands can run.
+    #[error("GG_GIT_TIMEOUT must be a number of seconds from 1 to {max}, not '{text}'")]
+    InvalidGitTimeout { text: String, max: i64 },
     #[error("internal error")]
     Internal,
     #[error("machine access tokens are not available on this workspace")]
