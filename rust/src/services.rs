@@ -1,4 +1,5 @@
 use std::borrow::Cow;
+use std::panic::resume_unwind;
 use std::path::PathBuf;
 use std::thread;
 use std::time::Duration;
@@ -86,7 +87,8 @@ impl Services {
     /// Returns a client for the instance of `config`, with a token that has
     /// `required_scopes`. The client sends `telemetry` with every request and
     /// retries a failed request up to five times.
-    /// Fails if no token is available, the API rejects it or a scope is missing.
+    /// Fails if no token is available, the API rejects it, a scope is missing or the
+    /// metadata of the instance cannot be fetched.
     ///
     /// A successful check of the token is kept for five minutes, with the metadata of
     /// the instance. While it is valid, the API is not asked again. Otherwise the
@@ -134,9 +136,17 @@ impl Services {
             None => thread::scope(|scope| {
                 let metadata = scope.spawn(|| client.send(&RetrieveMetadata));
                 let token_response = client.send(&token_call);
-                (token_response, metadata.join().ok())
+                let metadata = metadata.join().unwrap_or_else(|panic| resume_unwind(panic));
+                (token_response, Some(metadata))
             }),
         };
+        let metadata = metadata.transpose().map_err(|error| {
+            let error = Error::from(error);
+            match error.is_unauthorized() {
+                true => error.context("Invalid GitGuardian API key."),
+                false => error,
+            }
+        })?;
         let (current_token, versions) = token_response?;
         let current_token = current_token.map_err(|error| {
             let error = Error::from(ClientError::Api(error));
@@ -154,27 +164,19 @@ impl Services {
             return Err(Cause::MissingScopes(missing_scopes).into());
         }
 
-        let instance_check = cached.or_else(|| {
-            metadata?
-                .inspect_err(|error| {
-                    warn!("the metadata of the instance could not be fetched: {error}")
-                })
-                .ok()
-                .map(|metadata| AuthCheck::from(&metadata))
-        });
+        let instance_check = cached.or_else(|| metadata.as_ref().map(AuthCheck::from));
         let mut scopes: Vec<String> = current_token
             .scopes
             .iter()
             .map(ToString::to_string)
             .collect();
         scopes.sort();
-        let has_metadata = instance_check.is_some();
         let check = AuthCheck {
             scopes: Some(scopes),
             secrets_engine_version: versions.secrets_engine_version,
             ..instance_check.unwrap_or_default()
         };
-        if has_metadata && let Some(cache) = &self.auth_check_cache {
+        if let Some(cache) = &self.auth_check_cache {
             cache.store(&cache_key, &credential.token, &check);
         }
 
