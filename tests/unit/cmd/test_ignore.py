@@ -105,7 +105,7 @@ def test_error_ignore_name_no_sha(cli_fs_runner):
         "Argument `SECRET_SHA` is required, unless `--last-found` is used."
         in result.output
     )
-    assert Config().user_config.secret.ignored_matches == []
+    assert not os.path.exists(".gitguardian.yaml")
 
 
 def test_cache_catches_last_found_secrets(client, isolated_fs):
