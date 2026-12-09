@@ -9,12 +9,42 @@ use gg_fs::read_to_string;
 use serde::de::DeserializeOwned;
 use serde_yaml_ng::{Mapping, Value, from_str, from_value};
 
-use gg_url::{ApiUrl, DashboardUrl, HttpUrl};
-
-use crate::config::{ConfigError, V1_PATH_WARNING, has_v1_path};
+use crate::config::{ConfigError, WrittenApiUrl};
 use crate::error::Error;
 
 const FILE_NAMES: [&str; 3] = [".gitguardian", ".gitguardian.yml", ".gitguardian.yaml"];
+
+/// The keys that a version 2 config file can hold at its root.
+const ROOT_KEYS: [&str; 12] = [
+    "version",
+    "instance",
+    "exit_zero",
+    "verbose",
+    "insecure",
+    "allow_self_signed",
+    "max_commits_for_hook",
+    "api_timeout",
+    "secret",
+    "debug",
+    "endpoint_registration",
+    "ignore_known_secrets",
+];
+
+/// The keys that a version 2 config file can hold in `secret`.
+const SECRET_KEYS: [&str; 12] = [
+    "show_secrets",
+    "ignored_detectors",
+    "ignored_matches",
+    "ignored_paths",
+    "ignore_known_secrets",
+    "with_incident_details",
+    "all_secrets",
+    "prereceive_remediation_message",
+    "source_uuid",
+    "fail_on_server_error",
+    "filename_only",
+    "ai_hook_failure_policy",
+];
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ConfigFile {
@@ -55,14 +85,17 @@ impl ConfigFile {
         }
     }
 
+    /// Reads the config file at `path` as a version 2 config. A version 1 file is
+    /// converted, and any other version is refused.
     pub fn read(path: PathBuf) -> Result<Self, Error> {
         let text = read_to_string(&path)?;
         match from_str(&text) {
-            Ok(content) => Ok(Self {
+            Ok(content) => Self {
                 path,
                 content,
                 warnings: Vec::new(),
-            }),
+            }
+            .check_version(),
             Err(source) => Err(ConfigError::Parse { path, source }.into()),
         }
     }
@@ -117,9 +150,9 @@ impl ConfigFile {
     /// `ignore_known_secrets` is read under `secret`, and `allow_self_signed` as
     /// `insecure`. A file without `version` is a version 1 file, converted to version
     /// 2. Keys with dashes are read under their names with underscores. The
-    /// deprecation warnings are kept in the file's warnings. Fails for any other
-    /// version.
-    pub(super) fn check_version(self) -> Result<Self, Error> {
+    /// deprecation warnings, and in a version 2 file those about keys that ggshield
+    /// does not know, are kept in the file's warnings. Fails for any other version.
+    fn check_version(self) -> Result<Self, Error> {
         if self.content.is_null() {
             return Ok(self);
         }
@@ -160,6 +193,16 @@ impl ConfigFile {
                         "{path}: The 'allow_self_signed' option is deprecated. Use 'insecure: \
                          true' instead."
                     ));
+                }
+                for key in keys(Some(&content)) {
+                    if !ROOT_KEYS.contains(&key.replace('-', "_").as_str()) {
+                        warnings.push(format!("{path}: Unrecognized key in config: {key}"));
+                    }
+                }
+                for key in keys(content.get("secret")) {
+                    if !SECRET_KEYS.contains(&key.replace('-', "_").as_str()) {
+                        warnings.push(format!("{path}: Unrecognized key in config: secret.{key}"));
+                    }
                 }
                 content
             }
@@ -235,7 +278,14 @@ fn convert_v1(content: Value, warnings: &mut Vec<String>, deprecations: &mut Vec
     if let Some(api_url) = remove(&mut v1, "api_url")
         && !contains(&v1, "instance")
     {
-        v1.insert("instance".into(), instance_from_api_url(api_url, warnings));
+        let instance = match api_url.as_str().map(str::parse::<WrittenApiUrl>) {
+            Some(Ok(url)) => {
+                warnings.extend(url.warning());
+                Value::String(url.into_dashboard_url().to_string())
+            }
+            _ => api_url,
+        };
+        v1.insert("instance".into(), instance);
     }
     if contains(&v1, "all_policies") {
         deprecations
@@ -280,21 +330,6 @@ fn convert_v1(content: Value, warnings: &mut Vec<String>, deprecations: &mut Vec
         }
     }
     Value::Mapping(v2)
-}
-
-/// The dashboard URL of a version 1 `api_url`, with a warning about a `/v1` path.
-/// A value that is not an API URL is kept, to fail where `instance` is read.
-fn instance_from_api_url(api_url: Value, warnings: &mut Vec<String>) -> Value {
-    let Some(text) = api_url.as_str() else {
-        return api_url;
-    };
-    if text.parse::<HttpUrl>().is_ok_and(|url| has_v1_path(&url)) {
-        warnings.push(V1_PATH_WARNING.to_owned());
-    }
-    match text.parse::<ApiUrl>() {
-        Ok(url) => Value::String(DashboardUrl::from(url).to_string()),
-        Err(_) => api_url,
-    }
 }
 
 /// A version 1 `matches_ignore` entry may be the hash alone. Version 2 needs a
@@ -343,6 +378,14 @@ fn fix_allow_self_signed(content: &mut Value) -> bool {
     false
 }
 
+/// Returns the keys of `value` that are text, if `value` is a mapping.
+fn keys(value: Option<&Value>) -> Vec<&str> {
+    let Some(mapping) = value.and_then(Value::as_mapping) else {
+        return Vec::new();
+    };
+    mapping.keys().filter_map(Value::as_str).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use std::fs::write;
@@ -360,7 +403,7 @@ mod tests {
         let directory = tempdir().expect("tempdir");
         let path = directory.path().join(".gitguardian.yaml");
         write(&path, yaml).expect("write");
-        ConfigFile::read(path).and_then(ConfigFile::check_version)
+        ConfigFile::read(path)
     }
 
     /// GIVEN a version 2 config file with `ignore_known_secrets` at the root, with or
@@ -408,9 +451,7 @@ mod tests {
                     secret:\n  show-secrets: true\n  ignored-matches:\n  - match-name: x\n";
         write(&path, yaml).expect("write");
 
-        let file = ConfigFile::read(path.clone())
-            .and_then(ConfigFile::check_version)
-            .expect("version 2");
+        let file = ConfigFile::read(path.clone()).expect("version 2");
 
         assert_eq!(file.flag("exit_zero"), Some(true));
         assert_eq!(file.text("max_commits_for_hook").as_deref(), Some("20"));
@@ -461,9 +502,7 @@ mod tests {
         let path = directory.path().join(".gitguardian.yaml");
         write(&path, format!("version: 2\n{line}\n")).expect("write");
 
-        let file = ConfigFile::read(path.clone())
-            .and_then(ConfigFile::check_version)
-            .expect("version 2");
+        let file = ConfigFile::read(path.clone()).expect("version 2");
 
         assert_eq!(file.flag("insecure"), insecure);
         let expected: Vec<String> = expected
@@ -477,9 +516,7 @@ mod tests {
         let directory = tempdir().expect("tempdir");
         let path = directory.path().join(".gitguardian.yaml");
         write(&path, yaml).expect("write");
-        let file = ConfigFile::read(path.clone())
-            .and_then(ConfigFile::check_version)
-            .expect("config");
+        let file = ConfigFile::read(path.clone()).expect("config");
         let warnings = file.warnings().to_vec();
         (file, warnings, path)
     }
@@ -568,7 +605,8 @@ mod tests {
         let (file, warnings, _) = read_with_warnings(&format!("version: 1\n{yaml}"));
 
         assert_eq!(file.text("instance").as_deref(), Some(expected));
-        assert_eq!(warnings.contains(&V1_PATH_WARNING.to_owned()), v1_warning);
+        let warning = "Unexpected /v1 path in your URL configuration".to_owned();
+        assert_eq!(warnings.contains(&warning), v1_warning);
     }
 
     /// GIVEN a config file with `version: 3`
@@ -582,5 +620,42 @@ mod tests {
             error.cause(),
             Cause::Config(ConfigError::UnsupportedVersion(3))
         ));
+    }
+
+    /// GIVEN a config file with `allow-self-signed: true` and `insecure: false`
+    /// WHEN it is read
+    /// THEN `insecure` is set.
+    #[test]
+    fn allow_self_signed_sets_insecure() {
+        let file = read("version: 2\ninsecure: false\nallow-self-signed: true\n").expect("file");
+
+        assert_eq!(file.flag("insecure"), Some(true));
+    }
+
+    /// GIVEN a version 2 config file with known keys only, or with unknown keys at the
+    /// root and in `secret`
+    /// WHEN it is read
+    /// THEN each unknown key gets a warning.
+    #[parameterized(
+        known_keys = {
+            "version: 2\ninsecure: true\nsecret:\n  show_secrets: true\n",
+            &[],
+        },
+        unknown_keys = {
+            "version: 2\nunknown: 1\nsecret:\n  other: 1\n",
+            &[
+                "Unrecognized key in config: unknown",
+                "Unrecognized key in config: secret.other",
+            ],
+        },
+    )]
+    fn warnings_name_the_keys(yaml: &str, expected: &[&str]) {
+        let file = read(yaml).expect("file");
+
+        let expected: Vec<String> = expected
+            .iter()
+            .map(|warning| format!("{}: {warning}", file.path.display()))
+            .collect();
+        assert_eq!(file.warnings(), expected);
     }
 }

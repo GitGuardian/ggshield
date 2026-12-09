@@ -1,4 +1,5 @@
 //! The exit codes of ggshield, and how the configuration of a command changes them.
+use crate::config::{Setting, Sources};
 use crate::error::{Cause, Error};
 
 /// The exit codes of the ggshield command
@@ -45,28 +46,58 @@ impl Default for ExitCodePolicy {
     }
 }
 
+/// The error of a failed command and the exit code that its policy gives it.
+#[derive(Debug)]
+pub struct Failure {
+    pub error: Error,
+    pub code: ExitCode,
+}
+
 impl ExitCodePolicy {
-    /// Returns the exit code of a command that finished with `result`.
-    pub fn apply_to(&self, result: &Result<ExitCode, Error>) -> ExitCode {
+    /// Returns the policy of a scan command, with `exit_zero` from `sources`.
+    pub fn new(sources: &Sources) -> Self {
+        let exit_zero = sources.flag(
+            Setting::new()
+                .option("exit_zero")
+                .variable("GITGUARDIAN_EXIT_ZERO")
+                .key("exit_zero")
+                .default_value(false),
+        );
+        Self {
+            exit_zero: *exit_zero.value(),
+            ..Self::default()
+        }
+    }
+
+    /// Returns the exit code of a command that finished with `result`. A failure
+    /// keeps its error, which `main` prints.
+    pub fn apply(&self, result: Result<ExitCode, Error>) -> Result<ExitCode, Failure> {
         match result {
-            Ok(ExitCode::ScanFoundProblems) if self.exit_zero => ExitCode::Success,
-            Ok(code) => *code,
-            Err(error) => match Self::exit_code_of(error) {
-                ExitCode::ServerUnavailable if !self.fail_on_server_error => ExitCode::Success,
-                code => code,
-            },
+            Ok(ExitCode::ScanFoundProblems) if self.exit_zero => Ok(ExitCode::Success),
+            Ok(code) => Ok(code),
+            Err(error) => {
+                let code = match Self::exit_code_of(&error) {
+                    ExitCode::ServerUnavailable if !self.fail_on_server_error => ExitCode::Success,
+                    code => code,
+                };
+                Err(Failure { error, code })
+            }
         }
     }
 
     /// Returns the exit code that the cause of `error` leads to.
     ///
     /// Several scan failures lead to the exit code of the first one that is not a server
-    /// outage, so that `fail_on_server_error` cannot hide another failure.
+    /// outage, so that `fail_on_server_error` cannot hide another failure. A token
+    /// that a scan request rejected is a usage failure, as in the Python ggshield.
     fn exit_code_of(error: &Error) -> ExitCode {
         match error.cause() {
             Cause::ScanFailures(failures) => failures
                 .iter()
-                .map(Self::exit_code_of)
+                .map(|failure| match failure.cause() {
+                    Cause::Unauthorized => ExitCode::UsageFailure,
+                    _ => Self::exit_code_of(failure),
+                })
                 .find(|code| *code != ExitCode::ServerUnavailable)
                 .unwrap_or(ExitCode::ServerUnavailable),
             Cause::HookInput(_) => ExitCode::HookInputFailure,
@@ -78,17 +109,20 @@ impl ExitCodePolicy {
             Cause::InvalidUrlScheme { .. } | Cause::Usage(_) | Cause::InvalidSetting(_) => {
                 ExitCode::UsageFailure
             }
-            Cause::ServerUnavailable(_) => ExitCode::ServerUnavailable,
+            Cause::ServerUnavailable(_) | Cause::NotScanned(_) => ExitCode::ServerUnavailable,
             Cause::UnrecognizedAgent
             | Cause::Config(_)
             | Cause::FileSystem(_)
             | Cause::Output(_)
+            | Cause::InvalidJson { .. }
             | Cause::Tls(_)
             | Cause::UnexpectedResponse(_)
             | Cause::Internal
             | Cause::Unsupported(_)
             | Cause::MissingScopes(_)
-            | Cause::ApiClient(_) => ExitCode::GenericFailure,
+            | Cause::ApiClient(_)
+            | Cause::SourceNotFound
+            | Cause::QuotaLimitReached => ExitCode::GenericFailure,
         }
     }
 }
@@ -132,7 +166,7 @@ mod tests {
             (Cause::Internal, ExitCode::GenericFailure),
             (
                 Cause::ScanFailures(vec![server_error().into(), Cause::Unauthorized.into()]),
-                ExitCode::AuthenticationFailure,
+                ExitCode::UsageFailure,
             ),
             (
                 Cause::ScanFailures(vec![server_error().into(), server_error().into()]),
@@ -155,16 +189,20 @@ mod tests {
             fail_on_server_error: false,
         };
 
+        let failure_code = |cause: Cause| {
+            policy
+                .apply(Err(Error::from(cause)))
+                .expect_err("failure")
+                .code
+        };
+
+        assert!(matches!(
+            policy.apply(Ok(ExitCode::ScanFoundProblems)),
+            Ok(ExitCode::Success)
+        ));
+        assert_eq!(failure_code(server_error()), ExitCode::Success);
         assert_eq!(
-            policy.apply_to(&Ok(ExitCode::ScanFoundProblems)),
-            ExitCode::Success
-        );
-        assert_eq!(
-            policy.apply_to(&Err(Error::from(server_error()))),
-            ExitCode::Success
-        );
-        assert_eq!(
-            policy.apply_to(&Err(Error::from(Cause::Unauthorized))),
+            failure_code(Cause::Unauthorized),
             ExitCode::AuthenticationFailure
         );
     }

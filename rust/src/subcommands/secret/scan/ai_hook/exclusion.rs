@@ -10,24 +10,8 @@ use std::path::PathBuf;
 
 use regex::{Regex, RegexSet};
 
+use crate::scan_pipeline::DEFAULT_IGNORED_PATHS as IGNORED_DEFAULT_WILDCARDS;
 use crate::subcommands::secret::scan::ai_hook::user_config::SecretConfig;
-
-/// `IGNORED_DEFAULT_WILDCARDS`, in `cmd/secret/scan/secret_scan_common_options.py`.
-const IGNORED_DEFAULT_WILDCARDS: [&str; 13] = [
-    "**/.git/*/**/*",
-    "**/.pytest_cache/**/*",
-    "**/.mypy_cache/**/*",
-    "**/.venv/**/*",
-    "**/.eggs/**/*",
-    "**/.eggs-info/**/*",
-    "**/vendor/**/*",
-    "**/vendors/**/*",
-    "**/node_modules/**/*",
-    "top-1000.txt*",
-    "**/*.storyboard*",
-    "**/*.xib",
-    "**/*.mdx*",
-];
 
 /// `REGEX_SPECIAL_CHARS`. `*` is escaped here and unescaped by the two
 /// substitutions below, as Python does it.

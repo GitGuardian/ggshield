@@ -12,7 +12,7 @@ pub struct Origin {
 }
 
 /// The scan of a report that a scannable belongs to.
-#[derive(Clone, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum ReportScan {
     /// The scan of the command, which the report lists at the top level under the
     /// command id.

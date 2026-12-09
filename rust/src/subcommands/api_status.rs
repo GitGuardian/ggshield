@@ -2,7 +2,7 @@
 //! instance and the API key come from.
 
 use anstyle::{AnsiColor, Style};
-use clap::Args;
+use clap::{ArgAction, ArgMatches, Args};
 use gg_credential_store::{ReadRequest, Source};
 use gg_url::DashboardUrl;
 use gitguardian_api::api::v1::api_token::RetrieveCurrentApiToken;
@@ -16,11 +16,14 @@ use gitguardian_api::{ApiCall, ApiConfig};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::config::{Config, ConfigParameterValue};
+use crate::cli::CommandInfo;
+use crate::config::{Config, ConfigParameterValue, Sources};
 use crate::error::Error;
-use crate::exit_code::ExitCode;
+use crate::exit_code::{ExitCode, ExitCodePolicy, Failure};
 use crate::output::{Format, FormatArgs, Output, styled};
 use crate::services::Services;
+use crate::subcommands::build_config_and_services;
+use crate::telemetry::Telemetry;
 
 /// The labels of the text output.
 const KEY: Style = AnsiColor::BrightWhite.on_default().bold();
@@ -33,6 +36,9 @@ const UNHEALTHY: Style = AnsiColor::Red.on_default();
 pub struct ApiStatusArgs {
     #[command(flatten)]
     format: FormatArgs,
+    /// Print help
+    #[arg(short, long, action = ArgAction::Help)]
+    help: Option<bool>,
 }
 
 /// Where the instance or the API key comes from.
@@ -98,13 +104,28 @@ impl From<Source> for ConfigSource {
     }
 }
 
-pub fn run(services: &Services, config: &Config, args: &ApiStatusArgs) -> Result<ExitCode, Error> {
+pub fn run(
+    args: ApiStatusArgs,
+    matches: ArgMatches,
+    command: CommandInfo,
+) -> Result<ExitCode, Failure> {
+    ExitCodePolicy::default().apply(run_command(&args, matches, &command))
+}
+
+/// Shows the status of the API, with the config and the services of the sources of
+/// `matches`.
+fn run_command(
+    args: &ApiStatusArgs,
+    matches: ArgMatches,
+    command: &CommandInfo,
+) -> Result<ExitCode, Error> {
+    let (config, services) = build_config_and_services(&Sources::load(matches)?)?;
     let (instance, instance_source) = match config.instance.values().first() {
         Some(value) => (value.get(), ConfigSource::from(value)),
         None => (config.instance.value(), ConfigSource::Default),
     };
-    let (api_key, api_key_source) = api_key(services, config)?;
-    let client = services.client(config, &api_key)?;
+    let (api_key, api_key_source) = api_key(&services, &config)?;
+    let client = services.client(&config, &api_key, &Telemetry::new(command, &config))?;
 
     let health = client.send(&CheckHealthAnyStatus)?;
     let token = if is_unavailable(health.status) {
@@ -406,7 +427,10 @@ mod tests {
         let arguments = ["ggshield", "api-status"].iter().chain(options);
         let Subcommand::ApiStatus(args) = GGShield::try_parse_from(arguments)
             .expect("arguments")
-            .command;
+            .command
+        else {
+            panic!("not api-status");
+        };
 
         assert_eq!(args.format.format() == Format::Json, expected);
     }

@@ -50,10 +50,12 @@ gg_url = "0.2.0"
 gg_fs = "0.4.0"
 dotenv = { package = "dotenv-ng", version = "1.0.0" }
 clap = { version = "4.6.10", features = ["derive"] }
-uuid = "1.24.0"
+uuid = { version = "1.24.0", features = ["v4"] }
 gg_credential_store = { git = "https://github.com/GitGuardian/rust-libraries", tag = "gg_credential_store-v0.2.0" }
-gitguardian-client = { version = "0.3.4", default-features = false, features = ["ureq"] }
-gitguardian-api = "0.3.4"
+gg_machine_info = { git = "https://github.com/GitGuardian/rust-libraries", tag = "gg_machine_info-v0.1.0" }
+gitguardian-client = { version = "0.4.0", default-features = false, features = ["ureq"] }
+gitguardian-api = "0.4.0"
+pariter = "0.6.0"
 anstream = "1.0.0"
 anstyle = "1.0.14"
 terminal_size = "0.4.4"

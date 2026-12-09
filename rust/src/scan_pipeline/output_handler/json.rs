@@ -7,7 +7,7 @@ use model::{
 };
 use uuid::Uuid;
 
-use crate::error::{Cause, Error};
+use crate::error::Error;
 use crate::output::Output;
 use crate::scan_pipeline::output_handler::group_by_ignore_sha;
 use crate::scan_pipeline::{
@@ -141,21 +141,42 @@ impl OutputHandler for JsonOutputHandler {
                 self.secrets_engine_version = info.secrets_engine_version.clone();
             }
             ScanEvent::Scanned(scanned) => self.on_scanned(scanned),
-            ScanEvent::Skipped(_) | ScanEvent::Error { .. } => {}
+            ScanEvent::Error { files, .. } => {
+                for origin in files {
+                    self.results.entry(origin.scan.clone()).or_default();
+                }
+            }
+            ScanEvent::Skipped(_) => {}
         }
         Ok(())
     }
 
-    /// Writes the report. If some content could not be scanned, the report names one
-    /// failure: the first that is not a server outage, else the last.
+    /// Writes the report. Each scan with content that could not be scanned names one
+    /// failure, as `Summary::reported_failures` chooses it.
     fn process_scan(self, summary: &Summary) -> Result<(), Error> {
+        let errors: IndexMap<&ReportScan, [JsonError; 1]> = summary
+            .reported_failures()
+            .into_iter()
+            .map(|(scan, description)| {
+                (
+                    scan,
+                    [JsonError {
+                        files: [],
+                        description,
+                    }],
+                )
+            })
+            .collect();
+        let errors_of = |scan: &ReportScan| errors.get(scan).map_or(&[][..], |errors| &errors[..]);
         let mut command_results: &[JsonResult] = &[];
         let mut scans = Vec::new();
         for (scan, results) in &self.results {
             match scan {
                 ReportScan::Command => command_results = results,
                 ReportScan::SubScan(id) => {
-                    scans.push(JsonScan::new(id.clone(), self.scan_type, results))
+                    let mut sub_scan = JsonScan::new(id.clone(), self.scan_type, results);
+                    sub_scan.errors = errors_of(scan);
+                    scans.push(sub_scan);
                 }
             }
         }
@@ -172,19 +193,7 @@ impl OutputHandler for JsonOutputHandler {
             .map(|inner| inner.total_occurrences)
             .sum::<usize>();
         scan.scans = scans;
-        let failure = summary
-            .errors
-            .iter()
-            .find(|error| !matches!(error.cause(), Cause::ServerUnavailable(_)))
-            .or(summary.errors.last());
-        let errors: Vec<JsonError> = failure
-            .map(|error| JsonError {
-                files: [],
-                description: format!("Some files were not scanned: {error}"),
-            })
-            .into_iter()
-            .collect();
-        scan.errors = &errors;
+        scan.errors = errors_of(&ReportScan::Command);
         let report = JsonReport {
             scan,
             secrets_engine_version: self.secrets_engine_version.as_deref(),
@@ -199,58 +208,53 @@ mod tests {
 
     use serde_json::{Value, json};
     use tempfile::tempdir;
-    use yare::parameterized;
 
     use super::*;
-    use crate::subcommands::secret::scan::ai_hook::ApiError;
+    use crate::error::Cause;
+    use crate::scan_pipeline::pipeline::ScanFailure;
     use crate::utils::test_utils::status_error;
 
-    fn server_outage() -> Error {
-        Cause::ServerUnavailable(ApiError::Status {
-            status: 503,
-            detail: None,
-        })
-        .into()
-    }
-
-    fn rejected_request() -> Error {
-        Cause::ApiClient(status_error(400, "rejected")).into()
-    }
-
-    /// GIVEN content that could not be scanned for one or two reasons
+    /// GIVEN a scan with a failure in a sub-scan and another in the command scan
     /// WHEN the JSON report is written
-    /// THEN it names one failure, the first that is not a server outage, with no
-    /// files.
-    #[parameterized(
-        outage_then_rejection = { vec![server_outage(), rejected_request()], 1 },
-        rejection_then_outage = { vec![rejected_request(), server_outage()], 0 },
-        outages_only = { vec![server_outage(), server_outage()], 1 },
-    )]
-    fn the_report_names_one_failure(errors: Vec<Error>, reported: usize) {
+    /// THEN each failure is in the errors of its own scan, with no files.
+    #[test]
+    fn each_failure_is_in_its_scan() {
         let directory = tempdir().expect("tempdir");
         let path = directory.path().join("report.json");
+        let sub_scan = ReportScan::SubScan("a.jsonl".to_string());
         let handler = JsonOutputHandler {
             output: Output::new(Some(path.clone())),
             show_secrets: false,
             command_id: Uuid::nil(),
-            scan_type: "path_scan",
-            results: IndexMap::new(),
+            scan_type: "docset",
+            results: IndexMap::from([(sub_scan.clone(), Vec::new())]),
             secrets_engine_version: None,
         };
-        let description = format!("Some files were not scanned: {}", errors[reported]);
+        let failure = |scan: &ReportScan, detail: &str| ScanFailure {
+            scans: vec![scan.clone()],
+            error: Cause::ApiClient(status_error(400, detail)).into(),
+        };
 
         handler
             .process_scan(&Summary {
-                errors,
+                errors: vec![
+                    failure(&sub_scan, "in the file"),
+                    failure(&ReportScan::Command, "in the command"),
+                ],
                 ..Summary::default()
             })
             .expect("report");
 
         let report: Value =
             serde_json::from_str(&read_to_string(path).expect("read")).expect("JSON");
+        let description = |error: Error| format!("Some files were not scanned: {error}");
+        assert_eq!(
+            report["scans"][0]["errors"],
+            json!([{ "files": [], "description": description(failure(&sub_scan, "in the file").error) }])
+        );
         assert_eq!(
             report["errors"],
-            json!([{ "files": [], "description": description }])
+            json!([{ "files": [], "description": description(failure(&ReportScan::Command, "in the command").error) }])
         );
     }
 }

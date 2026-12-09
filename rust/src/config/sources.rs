@@ -124,17 +124,6 @@ impl Sources {
             .collect()
     }
 
-    /// Returns the sources with their config files read as version 2 configs, a
-    /// version 1 file being converted. Fails for any other version. The native
-    /// commands call it after `load`. The AI hook reads its config files itself.
-    pub fn check_versions(self) -> Result<Self, Error> {
-        Ok(Self {
-            local: self.local.map(ConfigFile::check_version).transpose()?,
-            global: self.global.map(ConfigFile::check_version).transpose()?,
-            ..self
-        })
-    }
-
     pub fn setting<T, D: DefaultState>(
         &self,
         setting: Setting<T, D>,
@@ -147,7 +136,10 @@ impl Sources {
         if let Some(name) = setting.option
             && let Some(text) = argument(&self.args, name)
         {
-            parameter.push(CommandArg(parse(&text, format!("option {name}"))?));
+            parameter.push(CommandArg(parse(
+                &text,
+                format!("option --{}", name.replace('_', "-")),
+            )?));
         }
         if let Some(name) = setting.variable {
             // A variable in `.env` replaces the process one, which is then not
@@ -293,7 +285,7 @@ mod tests {
         }
         let command = Command::new("ggshield")
             .arg(Arg::new("value").long("value").global(true))
-            .subcommand(Command::new("scan"));
+            .subcommand(Command::new("scan").subcommand(Command::new("docset")));
         Sources {
             args: command.try_get_matches_from(arguments).expect("arguments"),
             process,
@@ -382,8 +374,6 @@ mod tests {
             global: Some(file("global.yaml")),
             warnings: Vec::new(),
         };
-
-        let sources = sources.check_versions().expect("version 2 files");
 
         let warning = |name: &str| {
             format!(

@@ -5,6 +5,7 @@
 //! use the `context` vector to add context-specific information to an error.
 use std::error::Error as StdError;
 use std::io;
+use std::path::PathBuf;
 
 use gg_url::DashboardUrl;
 use gitguardian_api::models::api_token::scope::ApiTokenScope;
@@ -46,6 +47,12 @@ pub enum Cause {
     MissingScopes(Vec<ApiTokenScope>),
     #[error(transparent)]
     ApiClient(gitguardian_client::Error),
+    #[error("GitGuardian did not scan the content: {0}")]
+    NotScanned(String),
+    #[error("the custom source was not found in GitGuardian")]
+    SourceNotFound,
+    #[error("the GitGuardian quota is used up: no more API calls available")]
+    QuotaLimitReached,
     #[error("ggshield could not load its configuration")]
     Config(#[from] ConfigError),
     #[error("Invalid scheme for {kind} URL '{url}', expected HTTPS")]
@@ -59,6 +66,12 @@ pub enum Cause {
         .0.iter().map(|error| format!("\n  {error}")).collect::<String>()
     )]
     ScanFailures(Vec<Error>),
+    #[error("cannot read the JSON in {}", .path.display())]
+    InvalidJson {
+        path: PathBuf,
+        #[source]
+        source: serde_json::Error,
+    },
     #[error(transparent)]
     Usage(#[from] clap::Error),
     #[error("invalid setting")]
@@ -82,6 +95,15 @@ pub enum Cause {
 impl Error {
     pub fn cause(&self) -> &Cause {
         &self.cause
+    }
+
+    /// Whether the API rejected the token, for the command or for a part of a scan.
+    pub fn is_unauthorized(&self) -> bool {
+        match &self.cause {
+            Cause::Unauthorized => true,
+            Cause::ScanFailures(errors) => errors.iter().any(Error::is_unauthorized),
+            _ => false,
+        }
     }
 
     pub fn context(mut self, context: impl Into<String>) -> Self {

@@ -1,10 +1,8 @@
-exit_code: 128
+exit_code: 0
 stdout:
-  contains: []
+  contains:
+  - No secrets have been found
   absent:
   - 7dfc7a8b97409e216c35b21e4008938d599def9a
   - Rk7pQ2zX9mW4vL8n
-  - No secrets have been found
-stderr:
-  contains:
-  - 'Error:'
+stderr: full

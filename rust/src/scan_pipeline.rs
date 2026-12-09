@@ -6,7 +6,7 @@
 //! handlers: the one that shows progress, the one that updates `.cache_ggshield` and
 //! the one that writes the report in the format of the config.
 
-#![allow(dead_code, unused_imports, reason = "no command runs a scan yet")]
+#![allow(dead_code, reason = "some items have no user until more commands scan")]
 
 mod config;
 mod output_handler;
@@ -17,13 +17,15 @@ mod scannable;
 mod scanner;
 mod secret;
 
-pub use config::{IgnoredMatch, OutputFormat, SecretScanConfig};
+pub use config::{
+    AiHookFailurePolicy, DEFAULT_IGNORED_PATHS, IgnoredMatch, OutputFormat, SecretScanConfig,
+};
 pub use output_handler::{OutputHandler, output_handlers};
 pub use pipeline::{Pipeline, Summary};
 pub use scan_cache::{CacheKey, ScanCache};
 pub use scan_input::{InputItem, ScanInput};
 pub use scannable::{Document, Origin, ReportScan, Scannable, SkipReason, Skipped};
-pub use scanner::{ScanEvent, ScanLimits, Scanned, Scanner, ScannerInfo};
+pub use scanner::{ApiScanner, ScanEvent, ScanLimits, Scanned, Scanner, ScannerInfo};
 pub use secret::{
     ExtendedMatch, IgnoreKind, IgnoreReason, MatchSpan, Secret, Vault, censor_string,
 };

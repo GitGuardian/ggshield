@@ -1,6 +1,7 @@
 exit_code: 0
 stdout:
   contains:
+  - Scan docset JSONL files.
   - FILES
   - --json
   - --format

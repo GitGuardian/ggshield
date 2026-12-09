@@ -140,23 +140,41 @@ impl FromStr for ApiTimeout {
     }
 }
 
-/// The warning about an API URL that ends with `/v1`, which parsing drops.
-const V1_PATH_WARNING: &str = "Unexpected /v1 path in your URL configuration";
-
-/// Whether `url` ends with `/v1`, after one trailing `/`.
-fn has_v1_path(url: &HttpUrl) -> bool {
-    let path = url.path();
-    path.strip_suffix('/').unwrap_or(path).ends_with("/v1")
+/// An API URL as it is written. Its dashboard URL drops a trailing `/v1` path, which
+/// gets a warning, as in the Python ggshield.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct WrittenApiUrl {
+    url: ApiUrl,
+    v1_path: bool,
 }
 
-/// The instance that `--instance` names: only its scheme, host and port are kept,
-/// and a SaaS API URL becomes its dashboard URL.
-fn instance_from_option(DashboardUrl(url): DashboardUrl) -> DashboardUrl {
-    let origin = url.origin().ascii_serialization();
-    origin
-        .parse::<ApiUrl>()
-        .map(DashboardUrl::from)
-        .unwrap_or(DashboardUrl(url))
+impl FromStr for WrittenApiUrl {
+    type Err = gg_url::Error;
+
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        let written: HttpUrl = text.parse()?;
+        let path = written.path();
+        Ok(Self {
+            url: text.parse()?,
+            v1_path: path.strip_suffix('/').unwrap_or(path).ends_with("/v1"),
+        })
+    }
+}
+
+impl WrittenApiUrl {
+    /// The dashboard URL of the instance that the API URL belongs to.
+    pub(crate) fn into_dashboard_url(self) -> DashboardUrl {
+        DashboardUrl::from(self.url)
+    }
+
+    /// The warning about a `/v1` path, if the API URL ends with one.
+    pub(crate) fn warning(&self) -> Option<String> {
+        if self.v1_path {
+            Some("Unexpected /v1 path in your URL configuration".to_owned())
+        } else {
+            None
+        }
+    }
 }
 
 impl fmt::Debug for ApiKey {
@@ -181,24 +199,26 @@ impl Config {
         let instance_option =
             sources.setting::<DashboardUrl, _>(Setting::new().option("instance"))?;
         for value in instance_option.values() {
-            instance.push(value.clone().map(instance_from_option));
+            instance.push(value.clone().map(|DashboardUrl(url)| {
+                url.origin()
+                    .ascii_serialization()
+                    .parse::<ApiUrl>()
+                    .map(DashboardUrl::from)
+                    .unwrap_or(DashboardUrl(url))
+            }));
         }
         let api_url =
-            sources.setting::<ApiUrl, _>(Setting::new().variable("GITGUARDIAN_API_URL"))?;
+            sources.setting::<WrittenApiUrl, _>(Setting::new().variable("GITGUARDIAN_API_URL"))?;
         let instance_in_environment = instance
             .values()
             .iter()
             .any(|value| matches!(value, ProcessEnv(_) | DotEnv(_)));
         if !instance_in_environment {
-            for value in api_url.values() {
-                instance.push(value.clone().map(DashboardUrl::from));
+            if instance_option.value().is_none() {
+                warnings.extend(api_url.value().and_then(WrittenApiUrl::warning));
             }
-            // Parsing drops a trailing `/v1` from the API URL. A warning tells about it
-            // when the API URL gives the instance.
-            let raw_api_url =
-                sources.setting::<HttpUrl, _>(Setting::new().variable("GITGUARDIAN_API_URL"))?;
-            if instance_option.value().is_none() && raw_api_url.value().is_some_and(has_v1_path) {
-                warnings.push(V1_PATH_WARNING.to_owned());
+            for value in api_url.values() {
+                instance.push(value.clone().map(WrittenApiUrl::into_dashboard_url));
             }
         }
 
@@ -352,9 +372,7 @@ mod tests {
                     .chain(arguments),
             )
             .expect("arguments");
-        let config = Sources::load(matches)
-            .and_then(Sources::check_versions)
-            .and_then(|sources| Config::load(&sources));
+        let config = Sources::load(matches).and_then(|sources| Config::load(&sources));
         unsafe {
             for (name, value) in saved {
                 match value {
