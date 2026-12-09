@@ -1,5 +1,9 @@
 //! `ggshield machine enroll` exchanges an enrollment token for the machine access
 //! token of this machine and saves it for all users of the machine.
+use std::hash::{BuildHasher, RandomState};
+use std::thread;
+use std::time::Duration;
+
 use clap::{ArgAction, Args};
 use gg_credential_store::{
     Credential, OsStoreErrorReason, ReadRequest, Source, StoreOutcome, TokenInfo, TokenType,
@@ -11,8 +15,10 @@ use gitguardian_api::api::v1::machine_token::EnrollMachine;
 use gitguardian_api::error::ApiError;
 use gitguardian_api::http::StatusCode;
 use gitguardian_api::models::api_token::scope::ApiTokenScope;
+use gitguardian_api::models::machine_token::MachineEnrollment;
 use gitguardian_api::models::machine_token::error_code::MachineAccessTokenErrorCode;
 use gitguardian_client::Error as ClientError;
+use gitguardian_client::ureq::Client;
 use tracing::warn;
 
 use crate::cli::CommandInfo;
@@ -25,6 +31,9 @@ use crate::telemetry::Telemetry;
 const ENROLLMENT_TOKEN: &str = "GITGUARDIAN_ENROLLMENT_TOKEN";
 const UNKNOWN_HOSTNAME: &str = "unknown";
 const UNKNOWN_WORKSPACE_ID: u64 = 0;
+const ENROLLMENT_ATTEMPTS: u32 = 3;
+const RETRY_MIN_WAIT: Duration = Duration::from_secs(2);
+const RETRY_JITTER_MILLIS: u64 = 4000;
 const TOKEN_NOT_SAVED: &str = "The machine is enrolled, but its machine access token could not be saved. \
      Ask a workspace admin to revoke the token of this machine, then enroll it again.";
 const TOKEN_NOT_HELD: &str = "GitGuardian already issued a machine access token to this machine, \
@@ -79,7 +88,7 @@ pub fn run(
         OperatingSystem::current().id,
         env!("GGSHIELD_VERSION"),
     );
-    let enrollment = services
+    let client = services
         .api_client(config, &telemetry)
         .token(enrollment_token.expose())
         .scopes(&[ApiTokenScope::EndpointsEnroll])
@@ -95,9 +104,8 @@ pub fn run(
                 error
             }
         })?
-        .client
-        .send(&call)
-        .map_err(enrollment_error)?;
+        .client;
+    let enrollment = enroll(&client, &call)?;
 
     let info = TokenInfo {
         token_type: TokenType::MachineAccessToken,
@@ -204,8 +212,29 @@ fn is_enrolled(
     }
 }
 
+/// Sends `call` up to three times while another machine of the workspace is being
+/// enrolled, after a random wait of two to six seconds. The API refuses such a call
+/// before it creates a token, so a retry cannot enroll the machine twice.
+fn enroll(client: &Client, call: &EnrollMachine) -> Result<MachineEnrollment, Error> {
+    let mut attempt = 1;
+    loop {
+        match client.send(call).map_err(enrollment_error) {
+            Err(error)
+                if attempt < ENROLLMENT_ATTEMPTS
+                    && matches!(error.cause(), Cause::EnrollmentInProgress) =>
+            {
+                let jitter = RandomState::new().hash_one(attempt) % RETRY_JITTER_MILLIS;
+                thread::sleep(RETRY_MIN_WAIT + Duration::from_millis(jitter));
+                attempt += 1;
+            }
+            result => return result,
+        }
+    }
+}
+
 /// Returns the error for a failed enrollment call. A 404 means the workspace has no
-/// machine access tokens, and a 403 or 409 with a code is a refusal of this machine.
+/// machine access tokens, and a 403 or 409 with a code is a refusal of this machine,
+/// unless another machine of the workspace is being enrolled.
 /// A machine that is already enrolled does not hold its token, since the command
 /// only enrolls a machine without a usable token.
 fn enrollment_error(error: ClientError) -> Error {
@@ -219,6 +248,11 @@ fn enrollment_error(error: ClientError) -> Error {
             if code.parse() == Ok(MachineAccessTokenErrorCode::MachineAlreadyEnrolled) =>
         {
             Error::from(Cause::EnrollmentRefused(detail)).context(TOKEN_NOT_HELD)
+        }
+        (StatusCode::CONFLICT, Some(code))
+            if code.parse() == Ok(MachineAccessTokenErrorCode::MachineEnrollmentInProgress) =>
+        {
+            Error::from(Cause::EnrollmentInProgress).context("Run the command again later.")
         }
         (StatusCode::FORBIDDEN | StatusCode::CONFLICT, Some(_)) => {
             Cause::EnrollmentRefused(detail).into()
@@ -248,10 +282,99 @@ fn keychain_failure(reason: &OsStoreErrorReason) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::io::{BufRead, BufReader, Read, Write};
+    use std::net::TcpListener;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use gg_url::ApiUrl;
+    use gitguardian_api::ApiConfig;
     use yare::parameterized;
 
     use super::*;
     use crate::exit_code::ExitCodePolicy;
+    use crate::tls;
+
+    const IN_PROGRESS: (u16, &str) = (
+        409,
+        r#"{"detail": "Another machine is being enrolled.", "code": "machine_enrollment_in_progress"}"#,
+    );
+    const ALREADY_ENROLLED: (u16, &str) = (
+        409,
+        r#"{"detail": "Already enrolled.", "code": "machine_already_enrolled"}"#,
+    );
+
+    /// Returns a client of a local API that answers the requests with `answers`, in
+    /// order, and the count of requests it received.
+    fn enrollment_api(answers: Vec<(u16, &'static str)>) -> (Client, Arc<AtomicUsize>) {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+        let api_url: ApiUrl = format!("http://{}", listener.local_addr().expect("address"))
+            .parse()
+            .expect("API URL");
+        let requests = Arc::new(AtomicUsize::new(0));
+        let counted = Arc::clone(&requests);
+        thread::spawn(move || {
+            for ((status, body), mut stream) in
+                answers.into_iter().zip(listener.incoming().flatten())
+            {
+                let mut reader = BufReader::new(stream.try_clone().expect("clone"));
+                let mut line = String::new();
+                let mut length = 0;
+                while reader.read_line(&mut line).is_ok_and(|read| read > 0) && line != "\r\n" {
+                    if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                        length = value.trim().parse().unwrap_or(0);
+                    }
+                    line.clear();
+                }
+                let _ = reader.read_exact(&mut vec![0; length]);
+                counted.fetch_add(1, Ordering::SeqCst);
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 {status} Answer\r\nContent-Type: application/json\r\n\
+                     Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+            }
+        });
+        let config = ApiConfig::with_api_url("token", &api_url).expect("config");
+        let agent = tls::agent(false, None, Duration::from_secs(5)).expect("agent");
+        (Client::with_agent(config, agent), requests)
+    }
+
+    fn call() -> EnrollMachine {
+        EnrollMachine::new("machine", "host", "linux", "1.0.0")
+    }
+
+    /// GIVEN an API that answers that another machine is being enrolled
+    /// WHEN the machine is enrolled
+    /// THEN the request is sent three times, and the command exits as for an
+    /// unavailable server.
+    #[test]
+    fn an_enrollment_in_progress_is_retried_then_fails_as_unavailable() {
+        let (client, requests) = enrollment_api(vec![IN_PROGRESS; 4]);
+
+        let error = enroll(&client, &call()).expect_err("enrollment in progress");
+
+        assert_eq!(requests.load(Ordering::SeqCst), 3);
+        let failure = ExitCodePolicy::default()
+            .apply(Err(error))
+            .expect_err("failure");
+        assert_eq!(failure.code, ExitCode::ServerUnavailable);
+    }
+
+    /// GIVEN an API that answers that another machine is being enrolled, then that
+    /// this machine is already enrolled
+    /// WHEN the machine is enrolled
+    /// THEN the second answer ends the enrollment as a refusal.
+    #[test]
+    fn a_refusal_after_an_enrollment_in_progress_is_not_retried() {
+        let (client, requests) = enrollment_api(vec![IN_PROGRESS, ALREADY_ENROLLED, IN_PROGRESS]);
+
+        let error = enroll(&client, &call()).expect_err("already enrolled");
+
+        assert_eq!(requests.load(Ordering::SeqCst), 2);
+        assert!(matches!(error.cause(), Cause::EnrollmentRefused(_)));
+    }
 
     /// GIVEN an answer of the API to an enrollment
     /// WHEN it is converted to an error
@@ -268,6 +391,11 @@ mod tests {
             409,
             r#"{"detail": "Already enrolled.", "code": "machine_already_enrolled"}"#,
             ExitCode::EnrollmentRefused
+        },
+        in_progress = {
+            409,
+            r#"{"detail": "Another machine is being enrolled.", "code": "machine_enrollment_in_progress"}"#,
+            ExitCode::ServerUnavailable
         },
         unknown_refusal = { 403, r#"{"code": "new_reason"}"#, ExitCode::EnrollmentRefused },
         missing_scope = { 403, r#"{"detail": "Forbidden."}"#, ExitCode::AuthenticationFailure },

@@ -114,7 +114,9 @@ impl ExitCodePolicy {
             Cause::InvalidUrlScheme { .. } | Cause::Usage(_) | Cause::InvalidSetting(_) => {
                 ExitCode::UsageFailure
             }
-            Cause::ServerUnavailable(_) | Cause::NotScanned(_) => ExitCode::ServerUnavailable,
+            Cause::ServerUnavailable(_) | Cause::NotScanned(_) | Cause::EnrollmentInProgress => {
+                ExitCode::ServerUnavailable
+            }
             Cause::Aborted => ExitCode::Aborted,
             Cause::MachineTokensUnavailable => ExitCode::MachineTokensUnavailable,
             Cause::EnrollmentRefused(_) => ExitCode::EnrollmentRefused,

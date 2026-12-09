@@ -92,6 +92,8 @@ pub enum Cause {
     MachineTokensUnavailable,
     #[error("GitGuardian refused to enroll this machine: {0}")]
     EnrollmentRefused(String),
+    #[error("another machine of the workspace is being enrolled")]
+    EnrollmentInProgress,
     #[error("root or administrator rights are required")]
     PrivilegesRequired,
     #[error("ggshield could not identify this machine")]

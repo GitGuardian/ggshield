@@ -45,6 +45,7 @@ fn reason(error: &Error) -> String {
         | Cause::InvalidSetting(_)
         | Cause::MachineTokensUnavailable
         | Cause::EnrollmentRefused(_)
+        | Cause::EnrollmentInProgress
         | Cause::PrivilegesRequired
         | Cause::MachineId(_)
         | Cause::Unsupported(_)
@@ -79,6 +80,7 @@ fn remediation(cause: &Cause) -> Option<String> {
         | Cause::InvalidSetting(_)
         | Cause::MachineTokensUnavailable
         | Cause::EnrollmentRefused(_)
+        | Cause::EnrollmentInProgress
         | Cause::PrivilegesRequired
         | Cause::MachineId(_)
         | Cause::Unsupported(_)
