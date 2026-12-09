@@ -258,8 +258,13 @@ class AuthConfig(FromDictMixin, ToDictMixin):
         for instance in self.instances:
             if instance.name == instance_name or instance.url == instance_name:
                 return instance
-        else:
-            raise UnknownInstanceError(instance=instance_name)
+        # The instance of the user config is used as is, so it can differ from the
+        # URL saved by `auth login` by a trailing slash.
+        url = instance_name.rstrip("/")
+        for instance in self.instances:
+            if instance.url.rstrip("/") == url:
+                return instance
+        raise UnknownInstanceError(instance=instance_name)
 
     def get_or_create_instance(self, instance_name: str) -> InstanceConfig:
         try:
