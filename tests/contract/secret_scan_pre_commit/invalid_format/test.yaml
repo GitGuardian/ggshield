@@ -1,0 +1,5 @@
+# --format with an unknown format: usage error naming the value.
+setup:
+  - [git, init]
+  - [git, add, config.env]
+command: [secret, scan, pre-commit, --format, xmlbogus]

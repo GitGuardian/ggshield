@@ -55,6 +55,9 @@ def build_env(
             "PYTHONWARNINGS": "ignore::getpass.GetPassWarning",
             # Git: same commit hashes on every machine and run
             "GIT_CONFIG_NOSYSTEM": "1",
+            # Git stops looking for a repository at the sandbox, so a test
+            # without one never finds a repository above it
+            "GIT_CEILING_DIRECTORIES": str(sandbox.root),
             "GIT_AUTHOR_NAME": "Contract Test",
             "GIT_AUTHOR_EMAIL": "contract-test@example.com",
             "GIT_AUTHOR_DATE": "2026-01-01T00:00:00Z",

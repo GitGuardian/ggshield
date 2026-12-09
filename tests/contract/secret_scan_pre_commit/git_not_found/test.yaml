@@ -1,0 +1,5 @@
+# git is not in PATH: the command fails and says it requires git.
+# stdout is blank: Python prints a blank line before the error, Rust nothing.
+env:
+  PATH: '{{tmp}}'
+command: [secret, scan, pre-commit]

@@ -1,0 +1,5 @@
+# -v: the secret is reported with the verbose details.
+setup:
+  - [git, init]
+  - [git, add, config.env]
+command: [secret, scan, pre-commit, -v]

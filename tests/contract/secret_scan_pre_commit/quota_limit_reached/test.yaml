@@ -1,0 +1,9 @@
+# The scan request gets a 403 quota error, with --no-fail-on-server-error: the
+# command still fails, since the server answered.
+# stdout is blank: Python prints a blank line before the error, Rust nothing.
+setup:
+  - [git, init]
+  - [git, add, config.env]
+command: [secret, scan, pre-commit, --no-fail-on-server-error]
+# api_calls.yaml is hand-written: the real API never gives this answer to a valid key.
+record_api: false

@@ -15,9 +15,20 @@ def test_valid_spec_has_no_error() -> None:
         "env": {"GITGUARDIAN_TIMEOUT": "5", "GITGUARDIAN_INSTANCE": None},
         "stdin": "{}",
         "record_api": False,
+        "cwd": "src/app",
     }
 
     assert spec.validate(data) == []
+
+
+@pytest.mark.parametrize("cwd", [None, "", "."])
+def test_cwd_naming_work_itself_is_valid(cwd) -> None:
+    """
+    GIVEN a cwd that names {{work}} itself (null, empty or ".")
+    WHEN the spec is validated
+    THEN there is no error
+    """
+    assert spec.validate({"command": ["quota"], "cwd": cwd}) == []
 
 
 @pytest.mark.parametrize(
@@ -54,6 +65,24 @@ def test_valid_spec_has_no_error() -> None:
         (
             {"command": ["quota"], "setup": [["git", "commit", "-m", 1]]},
             "setup step 0 argument 3 must be a string, got int 1",
+        ),
+        ({"command": ["quota"], "cwd": 5}, "cwd must be a string, got int 5"),
+        (
+            {"command": ["quota"], "cwd": "/src"},
+            "`cwd` must be a relative path inside {{work}}, got '/src'",
+        ),
+        (
+            {"command": ["quota"], "cwd": "C:\\src"},
+            "`cwd` must be a relative path inside {{work}}, got 'C:\\\\src'",
+        ),
+        (
+            {"command": ["quota"], "cwd": "src/../.."},
+            "`cwd` must be a relative path inside {{work}}, got 'src/../..'",
+        ),
+        (
+            {"command": ["quota"], "cwd": "{{work}}/src"},
+            "`cwd` is relative to {{work}} and takes no placeholder,"
+            " got '{{work}}/src'",
         ),
     ],
 )

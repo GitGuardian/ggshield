@@ -1,0 +1,15 @@
+# During a merge, a file whose name starts with a space is added.
+# Python drops the space from the name, git does not find the file and the
+# command exits with 128: probably a bug.
+# stdout is blank: Python prints two blank lines before the error, Rust nothing.
+setup:
+  - [git, init]
+  - [git, add, notes.txt]
+  - [git, commit, -m, base]
+  - [git, checkout, -q, -b, feature]
+  - [git, commit, --allow-empty, -m, feature]
+  - [git, checkout, -q, main]
+  - [git, commit, --allow-empty, -m, main]
+  - [git, merge, --no-commit, --no-ff, feature]
+  - [git, apply, --index, add_files.patch]
+command: [secret, scan, pre-commit]

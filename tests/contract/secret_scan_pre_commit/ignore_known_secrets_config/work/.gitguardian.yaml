@@ -1,0 +1,3 @@
+version: 2
+secret:
+  ignore_known_secrets: true

@@ -1,0 +1,8 @@
+# A committed file gets a staged change that adds a secret: the secret is
+# reported with the lines around it.
+setup:
+  - [git, init]
+  - [git, add, settings.env]
+  - [git, commit, -m, base]
+  - [git, apply, --cached, add_secret.patch]
+command: [secret, scan, pre-commit]

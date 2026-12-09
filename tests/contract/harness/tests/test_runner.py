@@ -80,6 +80,30 @@ def test_setup_builds_the_same_commit_on_every_run(tmp_path: Path) -> None:
     assert first.written.files == {}
 
 
+def test_setup_runs_without_the_test_env(tmp_path: Path) -> None:
+    """
+    GIVEN a test whose env sets GIT_DIR to a folder that does not exist
+    WHEN it is run with a `git init` setup step
+    THEN the setup step creates the repository in {{work}}, without GIT_DIR,
+    and the command still sees GIT_DIR
+    """
+    outputs = run(
+        Spec(
+            command=[],
+            setup=[["git", "init"]],
+            env={"GIT_DIR": "{{tmp}}/missing"},
+        ),
+        tmp_path / "test",
+        [sys.executable, "-c", "import os; print(os.environ['GIT_DIR'])"],
+        ReplayMockServer([]),
+        tmp_path / "sandbox",
+    )
+
+    assert outputs.exit_code == 0, outputs.stderr
+    assert outputs.stdout.replace("\\", "/") == "{{tmp}}/missing\n"
+    assert (tmp_path / "sandbox" / "work" / ".git").is_dir()
+
+
 def test_failing_setup_step_is_reported(tmp_path: Path) -> None:
     """
     GIVEN a setup step that fails
@@ -91,6 +115,43 @@ def test_failing_setup_step_is_reported(tmp_path: Path) -> None:
 
     assert "['git', 'commit', '-m', 'no repository']" in str(error.value)
     assert "not a git repository" in str(error.value)
+
+
+def test_command_runs_in_cwd(tmp_path: Path) -> None:
+    """
+    GIVEN a test with `cwd: src/app` and that folder in work/
+    WHEN it is run
+    THEN the command runs in that folder
+    """
+    (tmp_path / "test" / "work" / "src" / "app").mkdir(parents=True)
+    (tmp_path / "test" / "work" / "src" / "app" / ".keep").write_text("")
+
+    outputs = run(
+        Spec(command=[], cwd="src/app"),
+        tmp_path / "test",
+        [sys.executable, "-c", "import os; print(os.getcwd())"],
+        ReplayMockServer([]),
+        tmp_path / "sandbox",
+    )
+
+    assert outputs.exit_code == 0, outputs.stderr
+    assert outputs.stdout.replace("\\", "/") == "{{work}}/src/app\n"
+
+
+def test_missing_cwd_is_reported(tmp_path: Path) -> None:
+    """
+    GIVEN a test whose `cwd` folder does not exist after setup
+    WHEN it is run
+    THEN SetupError names the folder
+    """
+    with pytest.raises(SetupError, match="`cwd` is not a folder after setup: src"):
+        run(
+            Spec(command=[], cwd="src"),
+            tmp_path / "test",
+            [sys.executable, "-c", ""],
+            ReplayMockServer([]),
+            tmp_path / "sandbox",
+        )
 
 
 POST_CWD_SCRIPT = """

@@ -1,0 +1,7 @@
+# Same as exit_zero, set with GITGUARDIAN_EXIT_ZERO.
+setup:
+  - [git, init]
+  - [git, add, config.env]
+env:
+  GITGUARDIAN_EXIT_ZERO: 'true'
+command: [secret, scan, pre-commit]

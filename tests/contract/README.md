@@ -50,7 +50,8 @@ command runs with umask 022, so modes are the same on every machine. Modes are n
 command: [api-status, --json]
 setup: # optional; commands run in {{work}} before it (git only for now)
   - [git, init]
-env: # optional; a null value unsets the variable
+cwd: src # optional; folder of {{work}} the command runs in (relative, no placeholder); setup runs in {{work}}
+env: # optional; for the command only, not for setup; a null value unsets the variable
   GITGUARDIAN_INSTANCE: null
 stdin: '...' # optional
 record_api: false # optional: api_calls.yaml is hand-written, see below

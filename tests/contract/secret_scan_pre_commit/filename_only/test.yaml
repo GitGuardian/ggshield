@@ -1,0 +1,5 @@
+# --filename-only: the scan request names src/app/config.env as config.env.
+setup:
+  - [git, init]
+  - [git, add, src/app/config.env]
+command: [secret, scan, pre-commit, --filename-only]

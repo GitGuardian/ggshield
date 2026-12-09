@@ -1,0 +1,5 @@
+# --source-uuid with a value that is not a UUID: usage error.
+setup:
+  - [git, init]
+  - [git, add, config.env]
+command: [secret, scan, pre-commit, --source-uuid, not-a-uuid-value]

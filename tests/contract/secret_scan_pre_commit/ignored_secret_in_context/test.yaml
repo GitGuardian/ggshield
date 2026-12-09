@@ -1,0 +1,8 @@
+# A committed secret sits next to a newly staged one: only the new one is
+# reported, and the committed one, shown as context, stays censored.
+setup:
+  - [git, init]
+  - [git, add, settings.env]
+  - [git, commit, -m, base]
+  - [git, apply, --cached, add_secret.patch]
+command: [secret, scan, pre-commit]

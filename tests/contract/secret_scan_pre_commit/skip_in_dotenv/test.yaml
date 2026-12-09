@@ -1,0 +1,7 @@
+# SKIP=ggshield comes from a .env file in the repository: the hook is skipped.
+setup:
+  - [git, init]
+  - [git, add, config.env]
+env:
+  GITGUARDIAN_DONT_LOAD_ENV: null
+command: [secret, scan, pre-commit]

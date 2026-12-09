@@ -3,7 +3,8 @@
     command: [api-status, --json]
     setup:                    # optional; commands run in {{work}} before it, git only
       - [git, init]
-    env:                      # optional; a null value unsets the variable
+    cwd: src                  # optional; folder of {{work}} the command runs in
+    env:                      # optional; for the command only; null unsets a variable
       GITGUARDIAN_INSTANCE: null
     stdin: '...'              # optional
     record_api: false         # optional; api_calls.yaml is hand-written, see Spec
@@ -20,7 +21,7 @@ converting them back (`True`) is a trap.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import Any, Dict, List, Optional, Union
 
 import yaml
@@ -36,6 +37,7 @@ _ALLOWED_KEYS = {
     "record_api",
     "browser",
     "skip_on_windows",
+    "cwd",
 }
 
 # Programs a setup step may run
@@ -61,6 +63,9 @@ class Spec:
     # Why the test cannot run on Windows (hidden prompts read the console
     # there, not stdin); None: it runs there too
     skip_on_windows: Optional[str] = None
+    # Folder of {{work}} the command runs in, relative to it. Setup steps run in
+    # {{work}}.
+    cwd: Optional[str] = None
 
     def callbacks(self) -> List[Callback]:
         if self.browser is None:
@@ -85,6 +90,7 @@ def load(path: Path) -> Spec:
         record_api=data.get("record_api", True),
         browser=data.get("browser"),
         skip_on_windows=data.get("skip_on_windows"),
+        cwd=data.get("cwd"),
     )
 
 
@@ -143,6 +149,10 @@ def validate(spec: Any) -> List[str]:
     skip = spec.get("skip_on_windows")
     if skip is not None and (not isinstance(skip, str) or not skip):
         errors.append("`skip_on_windows` must be the reason, a non-empty string")
+
+    cwd = spec.get("cwd")
+    if cwd is not None:
+        errors.extend(_validate_cwd(cwd))
     return errors
 
 
@@ -160,6 +170,20 @@ def _validate_callback(index: int, callback: Any) -> List[str]:
                 )
             )
     return errors
+
+
+def _validate_cwd(cwd: Any) -> List[str]:
+    if not isinstance(cwd, str):
+        return [_not_a_string("cwd", cwd)]
+    if "{{" in cwd:
+        return [
+            f"`cwd` is relative to {{{{work}}}} and takes no placeholder, got {cwd!r}"
+        ]
+    # PureWindowsPath splits on both separators and finds drives and roots
+    path = PureWindowsPath(cwd)
+    if path.anchor or ".." in path.parts:
+        return [f"`cwd` must be a relative path inside {{{{work}}}}, got {cwd!r}"]
+    return []
 
 
 def _validate_setup_step(index: int, step: Any) -> List[str]:

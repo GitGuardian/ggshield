@@ -1,0 +1,8 @@
+# The API rejects the key (401): the command fails before scanning.
+# stdout is blank: Python prints a blank line before the error, Rust nothing.
+setup:
+  - [git, init]
+  - [git, add, config.env]
+command: [secret, scan, pre-commit]
+# api_calls.yaml is hand-written: the real API never gives this answer to a valid key.
+record_api: false

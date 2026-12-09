@@ -1,0 +1,5 @@
+# The staged file holds no secret: success message, exit code 0.
+setup:
+  - [git, init]
+  - [git, add, notes.txt]
+command: [secret, scan, pre-commit]

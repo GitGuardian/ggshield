@@ -1,0 +1,1 @@
+Contract test remediation: remove the secret.

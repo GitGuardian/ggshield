@@ -1,0 +1,8 @@
+# The repository sets diff.noprefix.
+# Python cannot parse the patch and exits with 128: probably a bug.
+# stdout is blank: Python prints two blank lines before the error, Rust nothing.
+setup:
+  - [git, init]
+  - [git, config, diff.noprefix, 'true']
+  - [git, add, config.env]
+command: [secret, scan, pre-commit]

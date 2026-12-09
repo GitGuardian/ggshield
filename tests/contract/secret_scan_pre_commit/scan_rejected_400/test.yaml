@@ -1,0 +1,9 @@
+# The scan request gets a 400 with one error per file: the error is shown and the
+# file is listed, then "No secrets have been found" and exit code 0. This looks
+# like a bug: the only staged file was not scanned, and the commit goes through.
+setup:
+  - [git, init]
+  - [git, add, config.env]
+command: [secret, scan, pre-commit]
+# api_calls.yaml is hand-written: the real API never gives this answer to a valid key.
+record_api: false
