@@ -68,7 +68,7 @@ def build_env(
     )
     if browser is not None:
         # A web login opens a browser: run a script that writes the URL down
-        # instead (browser.py). Not on Windows: see the README.
+        # instead (browser.py)
         env["BROWSER"] = browser
     for key, value in (extra or {}).items():
         if value is None:

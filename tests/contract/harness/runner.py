@@ -8,7 +8,6 @@ key are turned back into placeholders.
 
 from __future__ import annotations
 
-import os
 import re
 import subprocess
 import threading
@@ -52,7 +51,7 @@ def run(
         # api_calls.yaml stores them
         mock.normalize = placeholders.collapse
         sandbox.seed(test_folder, placeholders.expand)
-        recorder = install_recorder(sandbox.root) if os.name != "nt" else None
+        recorder = install_recorder(sandbox.root, web_login=spec.browser is not None)
         env = build_env(
             sandbox, mock.url, placeholders.expand_value(spec.env), browser=recorder
         )

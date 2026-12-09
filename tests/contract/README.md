@@ -141,7 +141,9 @@ so both login methods can be tested end to end.
   server answers each call (a redirect to the dashboard's success or error page)
   is saved as `browser` in `expected.yaml`.
 
-`BROWSER` is a script that writes down the URLs it is given: the command must
+`BROWSER` is a Python script that writes down the URLs it is given (run as
+`<python> <script> %s`, so in a test with `browser:` the paths of Python and of
+the sandbox must have no space): the command must
 open the URL it printed, once, with `$BROWSER` (Python's `webbrowser` honours
 it; a Rust port must too). A command that opens a browser in a test without
 `browser:` fails. When the redirect_uri is not `http://localhost:<port>`, the
@@ -162,9 +164,9 @@ JSON: field order and URL encoding don't matter.
 
 The command runs with no controlling terminal, so hidden prompts (the token
 of `--method token`, the code of `--method oob`) read stdin instead of waiting
-for the developer. On Windows, they read the console instead, and `BROWSER` is
-not set: tests with `browser:` are skipped there, and so are tests marked with
-`skip_on_windows: <reason>` in `test.yaml` (those that reach a hidden prompt).
+for the developer. On Windows, they read the console instead: tests marked with
+`skip_on_windows: <reason>` in `test.yaml` (those that reach a hidden prompt)
+are skipped there.
 
 ## Comparing
 

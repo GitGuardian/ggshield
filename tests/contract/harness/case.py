@@ -73,11 +73,8 @@ class ContractCase(pytest.Item):
             test_spec = spec.load(self.path)
         except spec.SpecError as error:
             pytest.fail(str(error), pytrace=False)
-        if os.name == "nt":
-            if test_spec.skip_on_windows:
-                pytest.skip(test_spec.skip_on_windows)
-            if test_spec.browser is not None:
-                pytest.skip("web logins need $BROWSER, not set on Windows")
+        if os.name == "nt" and test_spec.skip_on_windows:
+            pytest.skip(test_spec.skip_on_windows)
         return test_spec, ggshield_command(impl, rust_bin)
 
     def _record_api_calls(self, test_spec: spec.Spec, ggshield: List[str]) -> None:
