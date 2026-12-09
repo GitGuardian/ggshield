@@ -1,0 +1,3 @@
+Successfully logged out for instance {{mock_url}}
+
+Your personal access token has been revoked and removed from your configuration.

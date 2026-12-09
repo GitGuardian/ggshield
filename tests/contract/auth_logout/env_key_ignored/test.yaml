@@ -1,0 +1,7 @@
+# GITGUARDIAN_API_KEY is set (the harness' fake key): logout still revokes the
+# saved token, never the environment key.
+command: [auth, logout]
+env: {}
+# api_calls.yaml is hand-written: revoking a token on the real API cannot be
+# recorded.
+record_api: false

@@ -1,0 +1,7 @@
+# The saved token has expired: logout does not check the expiry date, the token
+# is still revoked on the server and removed from the configuration.
+command: [auth, logout]
+env: { GITGUARDIAN_API_KEY: null }
+# api_calls.yaml is hand-written: revoking a token on the real API cannot be
+# recorded.
+record_api: false

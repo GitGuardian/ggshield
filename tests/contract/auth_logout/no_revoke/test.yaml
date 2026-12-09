@@ -1,0 +1,6 @@
+# --no-revoke removes the token from the configuration without revoking it on
+# the server: no API call is made (api_calls.yaml is absent). The auth check
+# cache is deleted, the HasMySecretLeaked token is kept (GG_CACHE_DIR points to
+# a tracked folder so this is checked).
+command: [auth, logout, --no-revoke]
+env: { GITGUARDIAN_API_KEY: null, GG_CACHE_DIR: '{{data}}/cache' }
