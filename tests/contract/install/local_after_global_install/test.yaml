@@ -1,0 +1,5 @@
+# After `install -m global`: the local hook goes to .git/hooks/, and the global hook runs it, so each commit is scanned twice (bug).
+setup:
+  - [git, init]
+  - [git, config, --global, core.hooksPath, '{{data}}/git-hooks']
+command: [install, -m, local]

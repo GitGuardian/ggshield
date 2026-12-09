@@ -1,0 +1,4 @@
+# In a repository with its own pre-commit hook: the global hook is installed and the repository hook is unchanged. The global hook runs it.
+setup:
+  - [git, init, --template=template]
+command: [install, -m, global]
