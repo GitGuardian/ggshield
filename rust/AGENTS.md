@@ -112,7 +112,7 @@ The scan commands share the pipeline. The pipeline does not deal with exit codes
 
 ### `subcommands/`
 
-`subcommands/secret/scan/` contains the scan commands and `SecretScanArgs`. The options of `SecretScanArgs` are defined on `secret scan` and are `global = true`, so they are also accepted after the scan command, as in Python.
+`subcommands/secret/scan/` contains the scan commands and `SecretScanArgs`. The options of `SecretScanArgs` are defined on `secret scan` and are `global = true`, so they are also accepted after the scan command, as in Python. The group prints the error of the Python ggshield when `GITGUARDIAN_MAX_COMMITS_FOR_HOOK` is not an integer, and the command goes on.
 
 `subcommands/auth.rs` holds the `ggshield auth` group, of which only `login` is native. The other subcommands and the help of the group fail the parse and go to Python. `subcommands/auth/login.rs` holds `ggshield auth login`: the token method and the helpers that the methods share. `subcommands/auth/login/` holds the OAuth methods in `oauth.rs`, the local server of the web method in `callback.rs`, the API calls in `api.rs` and the errors that only a login has in `error.rs`.
 

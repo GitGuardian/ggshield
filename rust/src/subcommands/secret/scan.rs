@@ -5,12 +5,13 @@ pub mod docset;
 use clap::{ArgMatches, Args, Subcommand};
 
 use crate::cli::CommandInfo;
-use crate::config::Sources;
+use crate::config::{Setting, Sources};
 use crate::error::Error;
 use crate::exit_code::{ExitCode, ExitCodePolicy, Failure};
 use crate::subcommands::build_config_and_services;
 use crate::subcommands::secret::scan::config::SecretScanArgs;
 use crate::subcommands::secret::scan::docset::SecretScanDocsetArgs;
+use crate::ui::Ui;
 
 /// The arguments of `ggshield secret scan`. Its options are also accepted after the
 /// scan command, as Python accepts them on both.
@@ -61,6 +62,7 @@ fn run_command(
     command_info: CommandInfo,
 ) -> Result<ExitCode, Error> {
     let (config, services) = build_config_and_services(sources)?;
+    check_max_commits_for_hook(sources, &services.ui)?;
     let SecretScanCommand {
         args: scan_args,
         command,
@@ -89,4 +91,20 @@ fn run_command(
     } else {
         Ok(ExitCode::Success)
     }
+}
+
+/// Prints an error if `GITGUARDIAN_MAX_COMMITS_FOR_HOOK` is not an integer. The
+/// command goes on. The value is read for this check only.
+fn check_max_commits_for_hook(sources: &Sources, ui: &Ui) -> Result<(), Error> {
+    let max_commits = sources
+        .setting::<String, _>(Setting::new().variable("GITGUARDIAN_MAX_COMMITS_FOR_HOOK"))?;
+    if let Some(text) = max_commits.value()
+        && text.parse::<i64>().is_err()
+    {
+        ui.error(format_args!(
+            "Unable to parse GITGUARDIAN_MAX_COMMITS_FOR_HOOK: invalid literal for int() with \
+             base 10: '{text}'"
+        ));
+    }
+    Ok(())
 }
