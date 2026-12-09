@@ -2,6 +2,7 @@ pub mod ai_hook;
 pub mod config;
 pub mod docset;
 pub mod pre_commit;
+pub mod repository_url;
 
 use clap::{ArgMatches, Args, Subcommand};
 

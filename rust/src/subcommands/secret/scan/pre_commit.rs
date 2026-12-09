@@ -1,6 +1,5 @@
 //! `ggshield secret scan pre-commit`: scans the changes staged in a git repository,
 //! as a pre-commit hook.
-use std::env::current_dir;
 use std::mem::take;
 
 use clap::Args;
@@ -8,16 +7,18 @@ use serde::Serialize;
 
 use crate::cli::CommandInfo;
 use crate::config::{Config, Setting, Sources};
-use crate::error::{Cause, Error};
+use crate::error::Error;
 use crate::git::{
-    FilePatch, Git, GitError, MAX_FILES_PER_GIT_COMMAND, PatchEntry, Repository, Tree, parse_patch,
+    FilePatch, GitError, MAX_FILES_PER_GIT_COMMAND, PatchEntry, Repository, Tree, parse_patch,
 };
 use crate::scan_pipeline::{
     ApiScanner, Exclusions, InputItem, Origin, OutputFormat, Pipeline, ReportScan, ScanInput,
     Scannable, Scanner, SkipReason, Skipped, Summary, has_binary_extension, output_handlers,
 };
 use crate::services::Services;
+use crate::subcommands;
 use crate::subcommands::secret::scan::config::{FailOnServerErrorArgs, SecretScanArgs};
+use crate::subcommands::secret::scan::repository_url::repository_url;
 use crate::telemetry::{ScanOptions, Telemetry, machine_hostname};
 
 /// The hooks of the pre-commit framework that the `SKIP` variable can name to skip
@@ -69,7 +70,7 @@ pub fn run(
     fail_on_server_error: bool,
 ) -> Result<Summary, Error> {
     // Read before `SKIP`, so that an invalid timeout fails a skipped hook too.
-    let git = Git::from_sources(sources)?;
+    let git = subcommands::git(sources)?;
     let mut secret_scan_config = secret_scan_args.into_config(sources, config)?;
     secret_scan_config.output_format = OutputFormat::Text;
     secret_scan_config.output = None;
@@ -83,14 +84,14 @@ pub fn run(
         return Ok(Summary::default());
     }
 
-    let directory = current_dir().map_err(|error| Cause::Git(GitError::CurrentDirectory(error)))?;
-    let repository = git.repository(&directory)?;
+    let repository = git.current_repository()?;
     let merge_branch = merge_branch(&args, &repository, sources)?;
     let changes = StagedChanges::new(
         &repository,
         merge_branch.as_deref(),
         &exclusions,
         machine_hostname(sources)?,
+        sources,
     )?;
 
     let telemetry = Telemetry::new(&command, &secret_scan_config.global)
@@ -180,12 +181,13 @@ impl<'command> StagedChanges<'command> {
     /// Returns the staged changes of `repository`, without the files that match
     /// `exclusions`. During the merge of `merge_branch`, only the files whose
     /// staged content differs from both merged commits are read. The scan
-    /// requests send `machine_hostname`.
+    /// requests send `machine_hostname`, and the repository URL of `sources`.
     fn new(
         repository: &'command Repository<'command>,
         merge_branch: Option<&str>,
         exclusions: &'command Exclusions,
         machine_hostname: Option<String>,
+        sources: &Sources,
     ) -> Result<Self, Error> {
         let merge_paths = match merge_branch {
             None => None,
@@ -195,7 +197,7 @@ impl<'command> StagedChanges<'command> {
             repository,
             exclusions,
             merge_paths,
-            repository_url: repository.repository_url()?,
+            repository_url: repository_url(repository, sources)?,
             machine_hostname,
         })
     }
@@ -204,8 +206,13 @@ impl<'command> StagedChanges<'command> {
     /// without paths.
     fn items(&self, paths: &[String]) -> Result<Vec<InputItem>, Error> {
         let output = self.repository.staged_patch(paths)?;
-        let entries = parse_patch(&output, |path| self.exclusions.is_excluded(path))
-            .map_err(GitError::InvalidStagedPatch)?;
+        let entries =
+            parse_patch(&output, |path| self.exclusions.is_excluded(path)).map_err(|source| {
+                GitError::InvalidPatch {
+                    revision: STAGED.to_string(),
+                    source,
+                }
+            })?;
         Ok(entries.into_iter().map(input_item).collect())
     }
 }

@@ -16,40 +16,13 @@ use tracing::debug;
 use wait_timeout::ChildExt;
 use which::{which, which_in};
 
-use crate::config::{Setting, Sources};
-use crate::error::{Cause, Error};
 use crate::git::PatchParseError;
 
 /// The largest number of paths that one git command receives.
 pub const MAX_FILES_PER_GIT_COMMAND: usize = 100;
 
-/// The seconds a git command may run when `GG_GIT_TIMEOUT` does not set them.
-const DEFAULT_TIMEOUT_SECONDS: u64 = 45;
-
-/// The largest timeout, in seconds, whose nanoseconds fit in an `i64`.
-const MAX_TIMEOUT_SECONDS: i64 = i64::MAX / 1_000_000_000;
-
 /// The git of the Xcode Command Line Tools, on macOS.
 const MACOS_COMMAND_LINE_TOOLS_GIT: &str = "/Library/Developer/CommandLineTools/usr/bin/git";
-
-/// The parts of a remote URL that the repository URL leaves out, and what replaces
-/// them, in the order they apply.
-static REMOTE_URL_SIMPLIFICATIONS: LazyLock<[(Regex, &str); 6]> = LazyLock::new(|| {
-    [
-        (r"https?://", ""),
-        (r".+@", ""),
-        (r":\d*/", "/"),
-        (r"\.git$", ""),
-        (r"/_git/", "/"),
-        (":", "/"),
-    ]
-    .map(|(pattern, replacement)| {
-        (
-            Regex::new(pattern).expect("valid remote URL pattern"),
-            replacement,
-        )
-    })
-});
 
 /// A line of `git remote -v` that gives the fetch URL of a remote.
 static REMOTE_FETCH_LINE: LazyLock<Regex> =
@@ -59,14 +32,20 @@ static REMOTE_FETCH_LINE: LazyLock<Regex> =
 ///
 /// Every command runs with `core.quotePath=false` and `safe.directory=*`, with
 /// messages in English, and without the global and system git config. The
-/// global config is replaced with the file of `GG_GIT_CONFIG`, if it is set.
+/// global config is replaced with the file of `GitOptions::global_config`, if it
+/// is set.
 #[derive(Debug)]
 pub struct Git {
-    timeout: Duration,
-    global_config: OsString,
-    /// The repository URL of `GITGUARDIAN_GIT_REMOTE_FALLBACK_URL`, for a
-    /// repository without a remote.
-    remote_fallback_url: Option<String>,
+    options: GitOptions,
+}
+
+/// The settings of every git command.
+#[derive(Debug)]
+pub struct GitOptions {
+    /// How long a git command may run before it is killed.
+    pub timeout: Duration,
+    /// The file that replaces the global git config. Empty for none.
+    pub global_config: OsString,
 }
 
 /// Why a git command could not run, or failed.
@@ -88,9 +67,13 @@ pub enum GitError {
     TimedOut(String),
     #[error("Unexpected output of command '{0}'")]
     UnexpectedOutput(String),
-    /// The patch of the staged changes could not be parsed.
-    #[error("Could not parse patch (sha: staged): {0}")]
-    InvalidStagedPatch(#[source] PatchParseError),
+    /// The patch of `revision` could not be parsed.
+    #[error("Could not parse patch (sha: {revision}): {source}")]
+    InvalidPatch {
+        revision: String,
+        #[source]
+        source: PatchParseError,
+    },
     #[error("cannot run git")]
     Io(#[source] io::Error),
     #[error("cannot read the current directory")]
@@ -114,38 +97,15 @@ pub struct Repository<'git> {
 }
 
 impl Git {
-    /// Reads `GG_GIT_TIMEOUT` (seconds, default 45), `GG_GIT_CONFIG` and
-    /// `GITGUARDIAN_GIT_REMOTE_FALLBACK_URL`.
-    ///
-    /// Fails with `Cause::InvalidGitTimeout` if the timeout is not an integer from
-    /// 1 to `MAX_TIMEOUT_SECONDS`.
-    pub fn from_sources(sources: &Sources) -> Result<Self, Error> {
-        let timeout = sources.setting::<String, _>(Setting::new().variable("GG_GIT_TIMEOUT"))?;
-        let timeout = match timeout.value() {
-            None => DEFAULT_TIMEOUT_SECONDS,
-            Some(text) => match text.parse::<i64>() {
-                Ok(seconds @ 1..=MAX_TIMEOUT_SECONDS) => seconds.unsigned_abs(),
-                _ => {
-                    return Err(Cause::InvalidGitTimeout {
-                        text: text.clone(),
-                        max: MAX_TIMEOUT_SECONDS,
-                    }
-                    .into());
-                }
-            },
-        };
-        let global_config =
-            sources.setting::<String, _>(Setting::new().variable("GG_GIT_CONFIG"))?;
-        let remote_fallback_url = sources
-            .setting::<String, _>(Setting::new().variable("GITGUARDIAN_GIT_REMOTE_FALLBACK_URL"))?;
-        Ok(Self {
-            timeout: Duration::from_secs(timeout),
-            global_config: global_config.value().cloned().unwrap_or_default().into(),
-            remote_fallback_url: remote_fallback_url
-                .value()
-                .filter(|url| !url.is_empty())
-                .map(|url| simplify_git_url(url)),
-        })
+    /// Returns the git whose commands run with `options`.
+    pub fn new(options: GitOptions) -> Self {
+        Self { options }
+    }
+
+    /// The repository of the current directory. See [`Git::repository`].
+    pub fn current_repository(&self) -> Result<Repository<'_>, GitError> {
+        let directory = current_dir().map_err(GitError::CurrentDirectory)?;
+        self.repository(&directory)
     }
 
     /// The repository whose working tree or git directory contains `directory`.
@@ -234,20 +194,10 @@ impl Repository<'_> {
         self.run(&arguments)
     }
 
-    /// The fetch URL of the `origin` remote, or else of the last remote, without
-    /// its scheme, credentials, port and `.git` suffix. Without a remote, or if
-    /// git fails, the URL of `GITGUARDIAN_GIT_REMOTE_FALLBACK_URL`, if it is set.
-    ///
-    /// `None` is a repository without a URL. The error is a git failure other
-    /// than a failed command, such as a timeout.
-    pub fn repository_url(&self) -> Result<Option<String>, GitError> {
-        let output = match self.run(["remote", "-v"]) {
-            Ok(output) => output,
-            Err(GitError::Failed { .. } | GitError::Io(_)) => {
-                return Ok(self.git.remote_fallback_url.clone());
-            }
-            Err(error) => return Err(error),
-        };
+    /// The fetch URL of the `origin` remote, or else of the last remote. `None`
+    /// without a remote.
+    pub fn remote_url(&self) -> Result<Option<String>, GitError> {
+        let output = self.run(["remote", "-v"])?;
         let mut url = None;
         for line in output.lines() {
             if let Some(captures) = REMOTE_FETCH_LINE.captures(line) {
@@ -257,10 +207,7 @@ impl Repository<'_> {
                 }
             }
         }
-        Ok(url
-            .filter(|url| !url.is_empty())
-            .map(|url| simplify_git_url(&url))
-            .or_else(|| self.git.remote_fallback_url.clone()))
+        Ok(url.filter(|url| !url.is_empty()))
     }
 
     /// Runs git with `arguments` in the directory of the repository and returns
@@ -280,7 +227,7 @@ impl Repository<'_> {
             .map(|argument| argument.to_string_lossy())
             .collect::<Vec<_>>()
             .join(" ");
-        debug!(command = %command_line, timeout = ?self.git.timeout, "running git");
+        debug!(command = %command_line, timeout = ?self.git.options.timeout, "running git");
 
         let mut command = Command::new(&self.executable);
         command.args(["-c", "core.quotePath=false", "-c", "safe.directory=*"]);
@@ -291,7 +238,7 @@ impl Repository<'_> {
             .args(&arguments)
             .current_dir(&self.directory)
             .env("LANG", "C")
-            .env("GIT_CONFIG_GLOBAL", &self.git.global_config)
+            .env("GIT_CONFIG_GLOBAL", &self.git.options.global_config)
             .env("GIT_CONFIG_SYSTEM", "")
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
@@ -301,7 +248,7 @@ impl Repository<'_> {
         let stderr = read_in_background(child.stderr.take());
         // Checked before the output is joined: a program that git started can
         // keep the pipes open after git is killed.
-        let status = wait(child, self.git.timeout).map_err(|error| match error.kind() {
+        let status = wait(child, self.git.options.timeout).map_err(|error| match error.kind() {
             ErrorKind::TimedOut => GitError::TimedOut(command_line.clone()),
             _ => GitError::Io(error),
         })?;
@@ -376,16 +323,6 @@ fn split_fields(line: &str, splits: usize) -> Vec<&str> {
         rest = rest[end..].trim_start();
     }
     fields
-}
-
-/// Returns `url` without its scheme, credentials, port and `.git` suffix, with
-/// `/` in place of `:`.
-fn simplify_git_url(url: &str) -> String {
-    REMOTE_URL_SIMPLIFICATIONS
-        .iter()
-        .fold(url.to_string(), |url, (pattern, replacement)| {
-            pattern.replace_all(&url, *replacement).into_owned()
-        })
 }
 
 /// Returns the git executable of the PATH.
@@ -490,17 +427,5 @@ mod tests {
     )]
     fn a_line_is_split_into_fields(line: &str, expected: &[&str]) {
         assert_eq!(split_fields(line, 3), expected);
-    }
-
-    /// GIVEN a remote URL
-    /// WHEN it is simplified
-    /// THEN its scheme, credentials, port and `.git` suffix are left out.
-    #[parameterized(
-        https = { "https://user:pass@gitlab.example.com:84/group/repo.git", "gitlab.example.com/group/repo" },
-        ssh = { "git@github.com:example-org/example-repo.git", "github.com/example-org/example-repo" },
-        azure = { "https://dev.azure.com/org/project/_git/repo", "dev.azure.com/org/project/repo" },
-    )]
-    fn simplify_git_url_keeps_host_and_path(url: &str, expected: &str) {
-        assert_eq!(simplify_git_url(url), expected);
     }
 }
