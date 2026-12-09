@@ -6,7 +6,7 @@
 //! markdown hard breaks (see [`HARD_BREAK`]) that an editor must not strip.
 
 use crate::subcommands::secret::scan::ai_hook::api::{Secret, Validity};
-use crate::subcommands::secret::scan::ai_hook::payload::{EventType, Payload, Tool};
+use crate::subcommands::secret::scan::ai_hook::payload::{Agent, EventType, Payload, Tool};
 
 const MAXIMUM_CENSOR_LENGTH: usize = 60;
 
@@ -25,6 +25,7 @@ const POST_OTHER_REDACTED_TEMPLATE: &str = include_str!("templates/post_other_re
 const POST_FILE_CHANGE_REDACTED_TEMPLATE: &str =
     include_str!("templates/post_file_change_redacted.in");
 const SESSION_FILE_TEMPLATE: &str = include_str!("templates/session_file.in");
+const SESSION_FILE_VIBE_TEMPLATE: &str = include_str!("templates/session_file_vibe.in");
 const SECRET_LINE_TEMPLATE: &str = include_str!("templates/secret_line.in");
 const INCIDENT_URL_LINE_TEMPLATE: &str = include_str!("templates/incident_url_line.in");
 const REMEDIATION_STEPS_TEMPLATE: &str = include_str!("templates/remediation_steps.in");
@@ -211,7 +212,13 @@ pub fn from_secrets(secrets: &[Secret], payload: &Payload, session_cleaned: bool
             payload.event_type,
             EventType::PreToolUse | EventType::PostToolUse
         ) {
-        format!("{HARD_BREAK}{}", render(SESSION_FILE_TEMPLATE, &fields))
+        // Vibe's journal is redacted only once Vibe closes it, at the end of the turn.
+        let template = if payload.agent == Agent::Vibe {
+            SESSION_FILE_VIBE_TEMPLATE
+        } else {
+            SESSION_FILE_TEMPLATE
+        };
+        format!("{HARD_BREAK}{}", render(template, &fields))
     } else {
         String::new()
     };
@@ -803,6 +810,17 @@ mod tests {
             true,
         );
         assert!(leaked.contains("Consider it compromised."), "{leaked}");
+        let vibe = from_secrets(
+            &secrets,
+            &payload_for(Agent::Vibe, EventType::PostToolUse, Some(Tool::Bash), "id"),
+            true,
+        );
+        assert!(
+            vibe.contains(
+                "ggshield also removes it from the agent's session log on disk once the turn ends."
+            ),
+            "{vibe}"
+        );
     }
 
     /// GIVEN every (event, tool) pair the dispatch table has an arm for

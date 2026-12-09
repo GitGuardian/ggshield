@@ -829,7 +829,7 @@ mod tests {
     fn vibe(extra: Value) -> Value {
         let mut base = json!({
             "session_id": "session-123",
-            "transcript_path": "/home/user/.vibe/logs/session-123.jsonl",
+            "transcript_path": "/home/user/.vibe/logs/session/unified/session-123",
             "cwd": "/home/user/project",
         });
         for (k, v) in extra.as_object().expect("object") {
@@ -847,7 +847,7 @@ mod tests {
     fn vibe_wins_over_claude_when_the_path_contains_claude() {
         let data = json!({
             "session_id": "session-123",
-            "transcript_path": "/home/claude/.vibe/logs/session-123.jsonl",
+            "transcript_path": "/home/claude/.vibe/logs/session/unified/session-123",
             "cwd": "/home/user/project",
             "hook_event_name": "pre_tool",
             "tool_name": "bash",

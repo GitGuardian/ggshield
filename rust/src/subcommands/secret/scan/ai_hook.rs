@@ -32,6 +32,7 @@ pub mod user_config;
 mod verdict_cache;
 mod verify;
 mod vibe;
+mod vibe_session;
 
 use crate::config::ConfigError;
 use crate::dispatch::delegate_hook;
