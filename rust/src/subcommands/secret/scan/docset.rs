@@ -10,9 +10,8 @@ use serde::{Deserialize, Serialize};
 use crate::cli::{CommandInfo, GGShield};
 use crate::config::{Config, Sources};
 use crate::error::{Cause, Error};
-use crate::exit_code::ExitCode;
 use crate::scan_pipeline::{
-    ApiScanner, InputItem, Origin, Pipeline, ReportScan, ScanInput, Scannable, Scanner,
+    ApiScanner, InputItem, Origin, Pipeline, ReportScan, ScanInput, Scannable, Scanner, Summary,
     output_handlers,
 };
 use crate::services::Services;
@@ -35,8 +34,8 @@ pub struct SecretScanDocsetArgs {
 /// `secret_scan_args` and reports the secrets found, as the run `command`.
 /// Results are not cached.
 ///
-/// Returns [`ExitCode::ScanFoundProblems`] if a secret was found. Fails with all
-/// scan failures if some content could not be scanned and no secret was found.
+/// Returns the summary of the scan. Fails with all scan failures if some content
+/// could not be scanned and no secret was found.
 pub fn run(
     args: SecretScanDocsetArgs,
     secret_scan_args: SecretScanArgs,
@@ -44,7 +43,7 @@ pub fn run(
     config: Config,
     services: &Services,
     command: CommandInfo,
-) -> Result<ExitCode, Error> {
+) -> Result<Summary, Error> {
     let secret_scan_config = secret_scan_args.into_config(sources, config)?;
     let docset = Docset::open(&args.files)?;
     let telemetry = Telemetry::new(&command, &secret_scan_config.global)
@@ -56,12 +55,7 @@ pub fn run(
     )?;
     let scanner = Scanner::Api(ApiScanner::new(api_client, &secret_scan_config));
     let output_handlers = output_handlers(&secret_scan_config, command.id, &docset, &services.ui);
-    let summary = Pipeline::new(None).run(&scanner, docset, output_handlers)?;
-    if summary.total_secrets_count > 0 {
-        Ok(ExitCode::ScanFoundProblems)
-    } else {
-        Ok(ExitCode::Success)
-    }
+    Pipeline::new(None).run(&scanner, docset, output_handlers)
 }
 
 /// The documents of docset files.

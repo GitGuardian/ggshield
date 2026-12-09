@@ -42,8 +42,10 @@ pub fn run(
     ExitCodePolicy::new(&sources).apply(run_command(command, &sources, command_info))
 }
 
-/// Runs a secret scan command with the config and the services of `sources`. A
-/// token that the API rejected is not reused by the next run.
+/// Runs a secret scan command with the config and the services of `sources`. Returns
+/// [`ExitCode::ScanFoundProblems`] if a secret was found. A token that the API
+/// rejected, during the check of the token or during the scan, is not reused by the
+/// next run.
 fn run_command(
     command: SecretScanCommand,
     sources: &Sources,
@@ -59,10 +61,16 @@ fn run_command(
             docset::run(args, scan_args, sources, config, &services, command_info)
         }
     };
-    if let Err(error) = &result
-        && error.is_unauthorized()
-    {
+    let rejected = match &result {
+        Ok(summary) => summary.errors.iter().any(Error::is_unauthorized),
+        Err(error) => error.is_unauthorized(),
+    };
+    if rejected {
         services.invalidate_auth_check();
     }
-    result
+    if result?.total_secrets_count > 0 {
+        Ok(ExitCode::ScanFoundProblems)
+    } else {
+        Ok(ExitCode::Success)
+    }
 }
