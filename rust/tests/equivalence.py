@@ -14,7 +14,7 @@ sides must produce but whose value is allowed to differ (see `same_request`).
   python3 tests/equivalence.py            # equivalence only
   python3 tests/equivalence.py --bench N  # also time both, N iterations/side
 
-Thirteen matrices:
+Fourteen matrices:
   agents   6 assistants x their own payload shapes x {clean, secret}
   config   .gitguardian.yaml cases: discovery, precedence, and every key that
            changes the verdict or the request
@@ -30,6 +30,8 @@ Thirteen matrices:
            implementations resolve from it
   exclude  the default ignored-path wildcards: which files a vendored *name*
            may and may not swallow
+  context  the agent marker and event context headers, and the setup warm-up
+           that sends no scan at all
   extra    fail-open, and the unrecognized-agent case
   on_error `secret.ai_hook_failure_policy` x {allow, block}: a missing token
            and an unreachable API for every agent, an unrecognized agent, and
@@ -1452,7 +1454,7 @@ def compare_one(
     payload points at, and runs again for each side so neither inherits the
     other's state.
     """
-    results, bodies = {}, {}
+    results, bodies, contexts = {}, {}, {}
     for side, cmd in (("python", PY_CMD), ("rust", RS_CMD)):
         workdir = make_workdir(
             tmp,
@@ -1465,12 +1467,18 @@ def compare_one(
         before = len(read_requests(log))
         proc, _ = run(cmd, payload, port, workdir, env_extra=env_extra)
         results[side] = proc
-        bodies[side] = [r["body"] for r in read_requests(log)[before:]]
+        entries = read_requests(log)[before:]
+        bodies[side] = [r["body"] for r in entries]
+        contexts[side] = [r["context"] for r in entries]
     py, rs = results["python"], results["rust"]
     verdict_ok = same_stdout(py.stdout, rs.stdout) and py.returncode == rs.returncode
     # The scanned document itself must match, not just the verdict: a verdict
-    # can agree by luck while the wrong bytes were sent.
-    request_ok = same_requests(bodies["python"], bodies["rust"])
+    # can agree by luck while the wrong bytes were sent. So must the agent
+    # marker and event context the server counts activity from.
+    request_ok = (
+        same_requests(bodies["python"], bodies["rust"])
+        and contexts["python"] == contexts["rust"]
+    )
     return verdict_ok, request_ok, py, rs, bodies
 
 
@@ -1762,6 +1770,154 @@ def exclusion_cases():
     return cases
 
 
+def compare_hook_context(tmp):
+    """Both sides mark agent scans and send the same event context.
+
+    The server counts an agent as active from marked scans only, so the setup
+    warm-up must send no scan at all, and a model must never be guessed.
+    """
+    failures = []
+    print("\nHook context: GGShield-Hook-Origin and the event context")
+    log = tmp / "requests-context.jsonl"
+    mock, port = start_mock("clean", log)
+    payloads = agent_payloads()
+    mcp_call = {
+        **payloads["claude"]["post_bash"],
+        "tool_name": "mcp__github__create_issue",
+        "tool_input": {"title": "t"},
+    }
+    # name -> (payload, the context the server must receive)
+    cases = {
+        "claude_prompt": (
+            payloads["claude"]["user_prompt"],
+            {
+                "ggshield-hook-origin": "agent",
+                "ggshield-hook-event": "UserPromptSubmit",
+                "ggshield-session-id": agent_bases()["claude"]["session_id"],
+            },
+        ),
+        "claude_mcp": (
+            mcp_call,
+            {
+                "ggshield-hook-origin": "agent",
+                "ggshield-hook-event": "PostToolUse",
+                "ggshield-tool-name": "mcp__github__create_issue",
+                "ggshield-tool-class": "mcp",
+                "ggshield-mcp-server": "github",
+                "ggshield-session-id": agent_bases()["claude"]["session_id"],
+            },
+        ),
+        # Both sides must split an odd run of underscores the same way.
+        "claude_mcp_odd_underscores": (
+            {**mcp_call, "tool_name": "mcp__foo___tool"},
+            {
+                "ggshield-hook-origin": "agent",
+                "ggshield-hook-event": "PostToolUse",
+                "ggshield-tool-name": "mcp__foo___tool",
+                "ggshield-tool-class": "mcp",
+                "ggshield-mcp-server": "foo",
+                "ggshield-session-id": agent_bases()["claude"]["session_id"],
+            },
+        ),
+        "codex_bash": (
+            payloads["codex"]["pre_bash"],
+            {
+                "ggshield-hook-origin": "agent",
+                "ggshield-hook-event": "PreToolUse",
+                "ggshield-tool-name": "Bash",
+                "ggshield-tool-class": "shell",
+                "ggshield-session-id": agent_bases()["codex"]["session_id"],
+                "ggshield-model": "gpt-5.4",
+            },
+        ),
+        "copilot_bash": (
+            payloads["copilot"]["pre_bash"],
+            {
+                "ggshield-hook-origin": "agent",
+                "ggshield-hook-event": "PreToolUse",
+                "ggshield-tool-name": "bash",
+                "ggshield-tool-class": "shell",
+                "ggshield-session-id": agent_bases()["copilot"]["session_id"],
+            },
+        ),
+        # Copilot's MCP tool names carry no prefix: the class is the only MCP signal.
+        "copilot_mcp": (
+            {
+                **payloads["copilot"]["pre_bash"],
+                "tool_name": "github-create_issue",
+                "tool_input": {"title": "t"},
+            },
+            {
+                "ggshield-hook-origin": "agent",
+                "ggshield-hook-event": "PreToolUse",
+                "ggshield-tool-name": "github-create_issue",
+                "ggshield-tool-class": "mcp",
+                "ggshield-session-id": agent_bases()["copilot"]["session_id"],
+            },
+        ),
+        "codex_write": (
+            payloads["codex"]["post_edit"],
+            {
+                "ggshield-hook-origin": "agent",
+                "ggshield-hook-event": "PostToolUse",
+                "ggshield-tool-name": "apply_patch",
+                "ggshield-tool-class": "write",
+                "ggshield-session-id": agent_bases()["codex"]["session_id"],
+                "ggshield-model": "gpt-5.4",
+            },
+        ),
+        "cursor_prompt": (
+            payloads["cursor"]["user_prompt"],
+            {
+                "ggshield-hook-origin": "agent",
+                "ggshield-hook-event": "beforeSubmitPrompt",
+                "ggshield-session-id": agent_bases()["cursor"]["conversation_id"],
+                "ggshield-model": "default",
+            },
+        ),
+    }
+    try:
+        for name, (payload, expected) in cases.items():
+            sent = {}
+            for side, cmd in (("python", PY_CMD), ("rust", RS_CMD)):
+                before = len(read_requests(log))
+                run(cmd, payload, port, make_workdir(tmp, f"context-{name}-{side}"))
+                sent[side] = [
+                    entry["context"]
+                    for entry in read_requests(log)[before:]
+                    if "multiscan" in entry["path"]
+                ]
+            ok = sent["python"] == sent["rust"] == [expected]
+            print(f"  {'OK ' if ok else 'BAD'} context/{name}")
+            if not ok:
+                failures.append(f"context/{name}")
+                print(
+                    f"        python: {sent['python']}\n        rust:   {sent['rust']}"
+                )
+
+        # `machine setup` pipes `_WARM_UP_EVENT` (ggshield/verticals/ai/installation.py)
+        # into the hook only to have it read its token: neither side scans it.
+        warm_up = {
+            "hook_event_name": "UserPromptSubmit",
+            "session_id": "ggshield-machine-setup",
+            "transcript_path": "ggshield-machine-setup/claude-code.jsonl",
+            "prompt": "ggshield setup: checking the AI hook can read its token.",
+        }
+        for side, cmd in (("python", PY_CMD), ("rust", RS_CMD)):
+            before = len(read_requests(log))
+            proc, _ = run(cmd, warm_up, port, make_workdir(tmp, f"warm-up-{side}"))
+            entries = read_requests(log)[before:]
+            ok = proc.returncode == 0 and proc.stdout == b"" and entries == []
+            print(f"  {'OK ' if ok else 'BAD'} context/setup_warm_up ({side})")
+            if not ok:
+                failures.append(f"context/setup_warm_up/{side}")
+                print(f"        exit={proc.returncode} stdout={proc.stdout[:200]!r}")
+                print(f"        requests: {entries}")
+    finally:
+        mock.kill()
+    return failures
+
+
 def compare_exclusions(tmp):
     """The default ignored-path wildcards: a vendored name vs. a vendored file."""
     failures = []
@@ -1991,23 +2147,6 @@ def compare_machine_identity(tmp):
                     f"        python: {sent['python']}\n        rust:   {sent['rust']}"
                 )
 
-        # `machine setup` runs `_WARM_UP_EVENT` (ggshield/verticals/ai/installation.py)
-        # through the native hook only, so Python is out of scope. Identity there
-        # would mark Claude Code's hooks as installed although no agent ran them.
-        warm_up = {
-            "hook_event_name": "UserPromptSubmit",
-            "session_id": "ggshield-machine-setup",
-            "transcript_path": "ggshield-machine-setup/claude-code.jsonl",
-            "prompt": "ggshield setup: checking the AI hook can read its token.",
-        }
-        before = len(read_requests(log))
-        run(RS_CMD, warm_up, port, make_workdir(tmp, "machine-warm-up-rust"))
-        entries = read_requests(log)[before:]
-        ok = len(entries) == 1 and entries[0]["machine"] == {}
-        print(f"  {'OK ' if ok else 'BAD'} machine/setup_warm_up (rust only)")
-        if not ok:
-            failures.append("machine/setup_warm_up")
-            print(f"        rust: {[entry['machine'] for entry in entries]}")
     finally:
         mock.kill()
     return failures
@@ -2741,6 +2880,7 @@ def main():
         failures += compare_verdict_cache(tmp)
         failures += compare_dotenv(tmp)
         failures += compare_machine_identity(tmp)
+        failures += compare_hook_context(tmp)
         failures += compare_exclusions(tmp)
         failures += extra_cases(tmp)
         failures += compare_on_error(tmp)
