@@ -1,5 +1,5 @@
 from pathlib import Path
-from typing import List, Pattern, Set, Tuple, Union
+from typing import List, Optional, Pattern, Set, Tuple, Union
 
 from ggshield.core.errors import UnexpectedError
 from ggshield.utils.files import ListFilesMode, is_path_binary, list_files, url_for_path
@@ -54,15 +54,19 @@ def create_files_from_paths(
     paths: List[Path],
     exclusion_regexes: Set[Pattern[str]],
     list_files_mode: ListFilesMode = ListFilesMode.GIT_COMMITTED_OR_STAGED,
+    exclusion_root: Optional[Path] = None,
 ) -> Tuple[List[Scannable], List[Path]]:
     """
     Create File instances for `paths` and return them, as well as a list of the ignored
     paths found in `paths`.
+
+    See `list_files()` for `exclusion_root`.
     """
     filepaths = list_files(
         paths,
         exclusion_regexes,
         list_files_mode=list_files_mode,
+        root=exclusion_root,
     )
 
     files: List[Scannable] = []

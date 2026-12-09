@@ -183,3 +183,27 @@ def test_get_gitignored_files(tmp_path):
     )
 
     assert file_paths == set()
+
+
+def test_list_files_tests_patterns_relative_to_root(tmp_path: Path) -> None:
+    """
+    GIVEN a project stored under a directory named `tmp`, as an extracted archive
+    is on Linux
+    AND a `tmp/**` exclusion pattern
+    WHEN listing the files of the project with the project as root
+    THEN only the files of the project's own `tmp` directory are excluded
+    """
+    project = tmp_path / "tmp" / "proj"
+    src_file = project / "src" / "a.py"
+    tmp_file = project / "tmp" / "b.py"
+    for path in (src_file, tmp_file):
+        path.parent.mkdir(parents=True)
+        path.write_text("")
+    regexes = init_exclusion_regexes(["tmp/**"])
+
+    assert list_files(
+        paths=[project],
+        exclusion_regexes=regexes,
+        list_files_mode=ListFilesMode.ALL,
+        root=project,
+    ) == {src_file}

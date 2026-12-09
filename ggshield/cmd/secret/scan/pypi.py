@@ -110,6 +110,7 @@ def get_files_from_package(
     return create_files_from_paths(
         paths=[archive_dir],
         exclusion_regexes=exclusion_regexes,
+        exclusion_root=archive_dir,
         list_files_mode=ListFilesMode.ALL,
     )
 

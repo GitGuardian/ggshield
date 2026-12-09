@@ -123,9 +123,13 @@ def list_files(
     paths: List[Path],
     exclusion_regexes: Set[Pattern[str]],
     list_files_mode: ListFilesMode,
+    root: Optional[Path] = None,
 ) -> Set[Path]:
     """
     Retrieve a set of the files inside `paths`.
+
+    When `root` is given, files are tested against `exclusion_regexes` relative to
+    it, as in `is_path_excluded()`.
 
     Note: only plain files are returned, not directories.
     """
@@ -155,7 +159,7 @@ def list_files(
 
             for file_path in _targets:
                 if not file_path.is_dir() and not is_path_excluded(
-                    file_path, exclusion_regexes
+                    file_path, exclusion_regexes, root=root
                 ):
                     targets.add(file_path)
     return targets
