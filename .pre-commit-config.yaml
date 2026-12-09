@@ -31,6 +31,8 @@ repos:
       - id: check-yaml
         exclude: tests/contract/.*/(work|home|config|data)/.*
       - id: check-toml
+        # Contract test inputs may be malformed on purpose
+        exclude: tests/contract/.*/(work|home|config|data)/.*
       - id: end-of-file-fixer
         exclude: .importlinter|rust/src/subcommands/secret/scan/ai_hook/templates/.*|tests/contract/.*/(expected|work|home|config|data)/.*
 

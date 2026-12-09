@@ -1,0 +1,13 @@
+# A stray scalar in an event's list is kept and ignored.
+command:
+  [
+    machine,
+    setup,
+    --agent,
+    claude-code,
+    --no-git-hooks,
+    --no-plugins,
+    --no-honeytokens,
+  ]
+env:
+  GGSHIELD_NO_ENDPOINT_REGISTRATION: '1'

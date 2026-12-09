@@ -1,0 +1,3 @@
+AI hooks
+Configuring ggshield AI hooks for 1 assistant: Kiro
+Endpoints: skipped (disabled by GGSHIELD_NO_ENDPOINT_REGISTRATION)

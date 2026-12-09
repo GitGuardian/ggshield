@@ -1,0 +1,6 @@
+exit_code: 1
+stdout: full
+stderr:
+  matches:
+  - '(IsADirectoryError|PermissionError): '
+  - \{\{home\}\}/+\.claude/+settings\.json

@@ -1,0 +1,39 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "lint",
+      "trigger": "Stop",
+      "action": {
+        "type": "command",
+        "command": "./lint.sh"
+      }
+    },
+    {
+      "name": "ggshield-prompt",
+      "trigger": "UserPromptSubmit",
+      "action": {
+        "type": "command",
+        "command": "{{ggshield}} secret scan ai-hook"
+      }
+    },
+    {
+      "name": "ggshield-pre-tool",
+      "trigger": "PreToolUse",
+      "matcher": ".*",
+      "action": {
+        "type": "command",
+        "command": "{{ggshield}} secret scan ai-hook"
+      }
+    },
+    {
+      "name": "ggshield-post-tool",
+      "trigger": "PostToolUse",
+      "matcher": ".*",
+      "action": {
+        "type": "command",
+        "command": "{{ggshield}} secret scan ai-hook"
+      }
+    }
+  ]
+}

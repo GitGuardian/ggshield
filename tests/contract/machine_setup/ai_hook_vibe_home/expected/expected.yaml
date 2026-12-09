@@ -1,0 +1,7 @@
+exit_code: 0
+stdout: full
+stderr: full
+files:
+  home/vibe-home/hooks.toml: full
+file_modes:
+  home/vibe-home/hooks.toml: '0644'

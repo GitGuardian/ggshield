@@ -1,0 +1,14 @@
+# Kiro's ggshield.json already holds a hook of the user: it is kept, and the ggshield
+# hooks are added.
+command:
+  [
+    machine,
+    setup,
+    --agent,
+    kiro,
+    --no-git-hooks,
+    --no-plugins,
+    --no-honeytokens,
+  ]
+env:
+  GGSHIELD_NO_ENDPOINT_REGISTRATION: '1'

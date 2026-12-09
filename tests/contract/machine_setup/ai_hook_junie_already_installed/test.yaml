@@ -1,0 +1,13 @@
+# Junie's config already runs ggshield on every event: nothing is added.
+command:
+  [
+    machine,
+    setup,
+    --agent,
+    junie,
+    --no-git-hooks,
+    --no-plugins,
+    --no-honeytokens,
+  ]
+env:
+  GGSHIELD_NO_ENDPOINT_REGISTRATION: '1'

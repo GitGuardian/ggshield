@@ -1,0 +1,2 @@
+Warning: Another command holds the Kiro hook slot for PreToolUse in {{home}}/.kiro/hooks/ggshield.json: ggshield left it in place. Remove it, then run this command again.
+Warning: Kiro loads hooks when a session starts: restart Kiro, or open a new chat, for these to take effect. The Kiro CLI reads this file in v3 mode only (kiro-cli --v3); older sessions take their hooks from the agent configuration instead.
