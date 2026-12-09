@@ -171,6 +171,17 @@ impl<'a> ApiClientBuilder<'a> {
         self
     }
 
+    /// Also retries a POST after a timeout during the wait for the response, for a call
+    /// that the API accepts again. No retry starts once `max_elapsed` has passed since
+    /// the first attempt.
+    pub fn repeatable_posts_for(mut self, max_elapsed: Duration) -> Self {
+        self.retry_policy = self
+            .retry_policy
+            .with_repeatable_posts()
+            .with_max_elapsed(max_elapsed);
+        self
+    }
+
     /// Returns the client without checking the token.
     pub fn build(self) -> Result<Client, Error> {
         let (client, _) = self.client()?;

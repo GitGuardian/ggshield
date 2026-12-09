@@ -144,6 +144,7 @@ mod tests {
         login_short = { &["ggshield", "auth", "login", "-h"] },
         login_with_options = { &["ggshield", "auth", "login", "--method", "token", "--help"] },
         machine_enroll = { &["ggshield", "machine", "enroll", "--help"] },
+        machine_renew = { &["ggshield", "machine", "renew", "--help"] },
     )]
     fn the_help_of_a_native_command_is_shown(arguments: &[&str]) {
         let error = GGShield::try_parse_from(arguments).expect_err("help");

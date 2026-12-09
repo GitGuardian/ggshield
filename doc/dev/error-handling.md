@@ -13,8 +13,9 @@ It is important for users (and for our tests) to be able to make the distinction
 - 2: Error on the command-line, like a missing parameter
 - 3: An authentication subcommand failed
 - 4: The GitGuardian server did not scan the content (unreachable, rate limited, 5xx, or refused by a proxy, gateway or firewall). `--no-fail-on-server-error` turns it into a 0 for git hook and CI commands. For `machine enroll`, it also means that another machine of the workspace was being enrolled, and the command can run again later
-- 5: Machine access tokens are not available on the workspace (`machine enroll`)
-- 6: GitGuardian refused to enroll the machine, for example because it is blocked or the workspace reached its token limit (`machine enroll`)
+- 5: Machine access tokens are not available on the workspace (`machine enroll`, `machine renew`)
+- 6: GitGuardian refused to enroll the machine or to renew its token, for example because it is blocked or the workspace reached its token limit (`machine enroll`, `machine renew`)
+- 7: The machine holds no usable machine access token and must be enrolled again (`machine renew`)
 - 128: Something else
 
 Refer to the `ExitCode` enum in [core.errors][errors] for an up-to-date list.

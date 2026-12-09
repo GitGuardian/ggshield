@@ -14,6 +14,7 @@ pub enum ExitCode {
     ServerUnavailable,
     MachineTokensUnavailable,
     MachineRefused,
+    NoUsableMachineToken,
     GenericFailure,
     Aborted,
 }
@@ -28,6 +29,7 @@ impl From<ExitCode> for i32 {
             ExitCode::ServerUnavailable => 4,
             ExitCode::MachineTokensUnavailable => 5,
             ExitCode::MachineRefused => 6,
+            ExitCode::NoUsableMachineToken => 7,
             ExitCode::GenericFailure => 128,
         }
     }
@@ -118,6 +120,7 @@ impl ExitCodePolicy {
             Cause::Aborted => ExitCode::Aborted,
             Cause::MachineTokensUnavailable => ExitCode::MachineTokensUnavailable,
             Cause::MachineRefused(_) => ExitCode::MachineRefused,
+            Cause::NoUsableMachineToken => ExitCode::NoUsableMachineToken,
             Cause::UnrecognizedAgent
             | Cause::Config(_)
             | Cause::FileSystem(_)

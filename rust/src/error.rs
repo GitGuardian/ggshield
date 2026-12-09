@@ -91,6 +91,8 @@ pub enum Cause {
     MachineTokensUnavailable,
     #[error("GitGuardian refused this machine: {0}")]
     MachineRefused(String),
+    #[error("this machine has no usable machine access token")]
+    NoUsableMachineToken,
     #[error("root or administrator rights are required")]
     PrivilegesRequired,
     #[error("the native hook does not support {0}")]

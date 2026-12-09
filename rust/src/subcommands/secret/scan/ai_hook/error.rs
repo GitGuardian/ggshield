@@ -46,6 +46,7 @@ pub fn reason(error: &Error) -> String {
         | Cause::InvalidSetting(_)
         | Cause::MachineTokensUnavailable
         | Cause::MachineRefused(_)
+        | Cause::NoUsableMachineToken
         | Cause::PrivilegesRequired
         | Cause::Unsupported(_)
         | Cause::SourceNotFound
@@ -79,6 +80,7 @@ fn remediation(cause: &Cause) -> Option<String> {
         | Cause::InvalidSetting(_)
         | Cause::MachineTokensUnavailable
         | Cause::MachineRefused(_)
+        | Cause::NoUsableMachineToken
         | Cause::PrivilegesRequired
         | Cause::Unsupported(_)
         | Cause::SourceNotFound
