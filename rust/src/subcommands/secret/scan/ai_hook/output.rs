@@ -134,7 +134,8 @@ pub fn can_redact_tool_output(payload: &Payload) -> bool {
             // `decision: "deny"` replaces `tool_output_text`, the field the
             // model reads, so like Codex the reason we send is all it gets and
             // the tool matters no more than it does there. Vibe also keeps the
-            // raw output in its own session log, out of a hook's reach.
+            // raw output in its session journal, which the session redaction
+            // helper cleans once the turn ends.
             // Copilot CLI sends "Tool result blocked: <reason>" to the model in
             // place of the output, whatever the tool (checked on the request
             // bodies of 1.0.83 and 1.0.104). Its session log on disk still
