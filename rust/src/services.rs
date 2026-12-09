@@ -85,41 +85,51 @@ impl Services {
     }
 
     /// Returns a client for the instance of `config`, with a token that has
-    /// `required_scopes`. The client sends `telemetry` with every request and
-    /// retries a failed request up to five times.
+    /// `required_scopes`. The token is `token_override` if given, or else the token of
+    /// the user, from the credential store or `GITGUARDIAN_API_KEY`. The client sends
+    /// `telemetry` with every request and retries a failed request up to five times.
     /// Fails if no token is available, the API rejects it, a scope is missing or the
     /// metadata of the instance cannot be fetched.
     ///
-    /// A successful check of the token is kept for five minutes, with the metadata of
-    /// the instance. While it is valid, the API is not asked again. Otherwise the
-    /// token and the metadata are requested at the same time.
+    /// A successful check of the user's token is kept for five minutes, with the
+    /// metadata of the instance. While it is valid, the API is not asked again.
+    /// Otherwise the token and the metadata are requested at the same time. A
+    /// `token_override` token is checked on every call, and its check is not kept.
     pub fn api_client(
         &self,
         config: &Config,
+        token_override: Option<&str>,
         required_scopes: &[ApiTokenScope],
         telemetry: &Telemetry,
     ) -> Result<ApiClient, Error> {
         let instance = config.instance.value();
-        let mut read_request = ReadRequest::default()
-            .with_required_scopes(required_scopes.iter().map(ToString::to_string));
-        if let Some(explicit_token) = config.api_key.value() {
-            read_request = read_request.with_explicit_token(explicit_token.expose());
-        }
-        let credential = self.read_token(config, &read_request)?;
-        let telemetry = match &credential.source {
-            Source::MachineOsStore { machine_id } | Source::MachineFile { machine_id } => {
-                telemetry.clone().with_machine_id(machine_id)
+        let (token, telemetry) = match token_override {
+            Some(token) => (token.to_owned(), telemetry.clone()),
+            None => {
+                let mut read_request = ReadRequest::default()
+                    .with_required_scopes(required_scopes.iter().map(ToString::to_string));
+                if let Some(explicit_token) = config.api_key.value() {
+                    read_request = read_request.with_explicit_token(explicit_token.expose());
+                }
+                let credential = self.read_token(config, &read_request)?;
+                let telemetry = match &credential.source {
+                    Source::MachineOsStore { machine_id } | Source::MachineFile { machine_id } => {
+                        telemetry.clone().with_machine_id(machine_id)
+                    }
+                    _ => telemetry.clone(),
+                };
+                (credential.token, telemetry)
             }
-            _ => telemetry.clone(),
         };
         let api_url = ApiUrl::from(instance.clone());
-        let client = self.client(config, &credential.token, &telemetry)?;
+        let client = self.client(config, &token, &telemetry)?;
 
         let cache_key = api_url.to_string();
-        let cached = self
+        let auth_check_cache = self
             .auth_check_cache
             .as_ref()
-            .and_then(|cache| cache.load(&cache_key, &credential.token));
+            .filter(|_| token_override.is_none());
+        let cached = auth_check_cache.and_then(|cache| cache.load(&cache_key, &token));
         let required: Vec<String> = required_scopes.iter().map(ToString::to_string).collect();
         if let Some(check) = &cached
             && (required.is_empty()
@@ -131,7 +141,7 @@ impl Services {
             return Ok(ApiClient {
                 client,
                 api_url,
-                token: credential.token,
+                token,
                 check: check.clone(),
             });
         }
@@ -182,14 +192,14 @@ impl Services {
             secrets_engine_version: versions.secrets_engine_version,
             ..instance_check.unwrap_or_default()
         };
-        if let Some(cache) = &self.auth_check_cache {
-            cache.store(&cache_key, &credential.token, &check);
+        if let Some(cache) = auth_check_cache {
+            cache.store(&cache_key, &token, &check);
         }
 
         Ok(ApiClient {
             client,
             api_url,
-            token: credential.token,
+            token,
             check,
         })
     }

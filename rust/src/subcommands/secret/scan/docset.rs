@@ -53,6 +53,7 @@ pub fn run(
         .with_scan_options(ScanOptions::from(&secret_scan_config));
     let api_client = services.api_client(
         &secret_scan_config.global,
+        None,
         &secret_scan_config.required_token_scopes(),
         &telemetry,
     )?;
