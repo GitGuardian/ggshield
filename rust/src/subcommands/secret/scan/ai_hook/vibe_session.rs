@@ -40,7 +40,7 @@ pub(super) const WAIT: Wait = Wait {
 };
 
 /// What `CURRENT` and its manifest say.
-enum Store {
+pub(super) enum Store {
     /// The file name of the journal segment Vibe appends to.
     Segment(String),
     /// A format the helper does not know.
@@ -86,7 +86,7 @@ pub(super) fn redact(session: &Path, root: &Path, needles: &[String], wait: &Wai
 }
 
 /// `session`, canonical, if it is a folder, not a symlink, strictly under `root`.
-fn session_folder(session: &Path, root: &Path) -> Option<PathBuf> {
+pub(super) fn session_folder(session: &Path, root: &Path) -> Option<PathBuf> {
     if !fs::symlink_metadata(session).ok()?.is_dir() {
         return None;
     }
@@ -95,7 +95,7 @@ fn session_folder(session: &Path, root: &Path) -> Option<PathBuf> {
     (session != root && session.starts_with(&root)).then_some(session)
 }
 
-fn current_segment(session: &Path) -> Store {
+pub(super) fn current_segment(session: &Path) -> Store {
     let Some(current) = fs::read(session.join("CURRENT"))
         .ok()
         .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
@@ -132,7 +132,7 @@ fn segment_of(session: &Path, current: &Value) -> Option<String> {
 }
 
 /// Vibe's 16-digit sequence numbers, which sort as text in numeric order.
-fn is_sequence(name: &str) -> bool {
+pub(super) fn is_sequence(name: &str) -> bool {
     name.len() == 16 && name.bytes().all(|b| b.is_ascii_digit())
 }
 
@@ -142,7 +142,7 @@ fn is_segment_name(name: &str) -> bool {
 
 /// Redacts every segment older than `current` and every saved output. Vibe
 /// never appends to an older segment again.
-fn redact_closed(session: &Path, current: &str, root: &Path, needles: &[String]) {
+pub(super) fn redact_closed(session: &Path, current: &str, root: &Path, needles: &[String]) {
     for path in files_in(&session.join("journal")) {
         let closed = path
             .file_name()
@@ -160,7 +160,7 @@ fn redact_closed(session: &Path, current: &str, root: &Path, needles: &[String])
     }
 }
 
-fn files_in(folder: &Path) -> Vec<PathBuf> {
+pub(super) fn files_in(folder: &Path) -> Vec<PathBuf> {
     fs::read_dir(folder)
         .map(|entries| entries.flatten().map(|entry| entry.path()).collect())
         .unwrap_or_default()

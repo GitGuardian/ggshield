@@ -26,6 +26,8 @@ const POST_FILE_CHANGE_REDACTED_TEMPLATE: &str =
     include_str!("templates/post_file_change_redacted.in");
 const SESSION_FILE_TEMPLATE: &str = include_str!("templates/session_file.in");
 const SESSION_FILE_VIBE_TEMPLATE: &str = include_str!("templates/session_file_vibe.in");
+const SESSION_FILE_VIBE_CLOSED_TEMPLATE: &str =
+    include_str!("templates/session_file_vibe_closed.in");
 const SECRET_LINE_TEMPLATE: &str = include_str!("templates/secret_line.in");
 const INCIDENT_URL_LINE_TEMPLATE: &str = include_str!("templates/incident_url_line.in");
 const REMEDIATION_STEPS_TEMPLATE: &str = include_str!("templates/remediation_steps.in");
@@ -212,11 +214,12 @@ pub fn from_secrets(secrets: &[Secret], payload: &Payload, session_cleaned: bool
             payload.event_type,
             EventType::PreToolUse | EventType::PostToolUse
         ) {
-        // Vibe's journal is redacted only once Vibe closes it, at the end of the turn.
-        let template = if payload.agent == Agent::Vibe {
-            SESSION_FILE_VIBE_TEMPLATE
-        } else {
-            SESSION_FILE_TEMPLATE
+        // Vibe's journal is redacted only once Vibe closes it, at the end of the
+        // turn, and a blocked call's arguments once the session is closed.
+        let template = match (payload.agent, payload.event_type) {
+            (Agent::Vibe, EventType::PreToolUse) => SESSION_FILE_VIBE_CLOSED_TEMPLATE,
+            (Agent::Vibe, _) => SESSION_FILE_VIBE_TEMPLATE,
+            _ => SESSION_FILE_TEMPLATE,
         };
         format!("{HARD_BREAK}{}", render(template, &fields))
     } else {
@@ -820,6 +823,17 @@ mod tests {
                 "ggshield also removes it from the agent's session log on disk once the turn ends."
             ),
             "{vibe}"
+        );
+        let blocked = from_secrets(
+            &secrets,
+            &payload_for(Agent::Vibe, EventType::PreToolUse, Some(Tool::Bash), "id"),
+            true,
+        );
+        assert!(
+            blocked.contains(
+                "ggshield also removes it from the agent's session files on disk once the session is closed."
+            ),
+            "{blocked}"
         );
     }
 

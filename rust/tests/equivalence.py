@@ -1513,7 +1513,8 @@ def as_json(raw):
 # has to match. Remove with the Python ai-hook, which is being retired.
 SESSION_CLEANUP = re.compile(
     r"  \nggshield also removes (it|them) from the agent's session"
-    r" (file on disk|log on disk once the turn ends)\."
+    r" (file on disk|log on disk once the turn ends"
+    r"|files on disk once the session is closed)\."
 )
 
 
