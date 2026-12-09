@@ -387,6 +387,14 @@ class OAuthClient:
             timeout=api_timeout_from_config(self.config),
         )
 
+    def create_access_token_client(self) -> GGClient:
+        """
+        Create a client using the token created by oauth_process(), rather than
+        config.api_key, which prefers $GITGUARDIAN_API_KEY.
+        """
+        assert self._access_token is not None
+        return self._create_client(self._access_token)
+
     def _validate_access_token(self) -> Dict[str, Any]:
         """
         Validate the token using GitGuardian public api.

@@ -660,6 +660,71 @@ class TestAuthLoginWeb:
         assert "already authenticated" not in output
         assert "Success! You are now authenticated" in output
 
+    def test_auth_login_keeps_valid_stored_token_with_invalid_env_api_key(
+        self, cli_fs_runner, monkeypatch
+    ):
+        """
+        GIVEN a valid token stored in the config
+        AND an invalid API key in $GITGUARDIAN_API_KEY
+        WHEN `ggshield auth login` is called
+        THEN the stored token is checked, not the API key from the environment
+        AND it says ggshield is already authenticated, keeping the stored account
+        """
+        monkeypatch.setenv("GITGUARDIAN_API_KEY", "invalid-env-api-key")
+
+        self._request_mock.add_GET(METADATA_ENDPOINT, VALID_METADATA_RESPONSE)
+        # Mock the web flow, so that a regression starts it instead of waiting
+        self.prepare_mocks(monkeypatch)
+
+        sent_authorizations = []
+
+        def request(session, method, url, headers=None, **kwargs):
+            authorization = (headers or {}).get("Authorization")
+            sent_authorizations.append(authorization)
+            if authorization == "Token invalid-env-api-key":
+                return INVALID_TOKEN_RESPONSE
+            return self._request_mock(method, url, headers=headers, **kwargs)
+
+        monkeypatch.setattr("ggshield.core.client.Session.request", request)
+
+        add_instance_config()
+
+        exit_code, output = self.run_cmd(cli_fs_runner)
+        assert exit_code == ExitCode.SUCCESS, output
+
+        assert sent_authorizations == ["Token some token"]
+        self._webbrowser_open_mock.assert_not_called()
+        assert "ggshield is already authenticated" in output
+        self._assert_config("some token")
+
+    def test_auth_login_warns_about_scopes_of_new_token_not_env_api_key(
+        self, cli_fs_runner, monkeypatch
+    ):
+        """
+        GIVEN an API key in $GITGUARDIAN_API_KEY
+        WHEN `ggshield auth login` creates a token missing some scopes
+        THEN the scopes of the new token are checked, not those of the API key
+            from the environment
+        """
+        monkeypatch.setenv("GITGUARDIAN_API_KEY", "env-api-key")
+        self.prepare_mocks(monkeypatch, missing_scopes=["honeytokens:check"])
+
+        api_tokens_authorizations = []
+
+        def request(session, method, url, headers=None, **kwargs):
+            if url.endswith(API_TOKENS_ENDPOINT):
+                api_tokens_authorizations.append((headers or {}).get("Authorization"))
+            return self._request_mock(method, url, headers=headers, **kwargs)
+
+        monkeypatch.setattr("ggshield.core.client.Session.request", request)
+
+        exit_code, output = self.run_cmd(cli_fs_runner)
+        assert exit_code == ExitCode.SUCCESS, output
+
+        self._request_mock.assert_all_requests_happened()
+        assert api_tokens_authorizations == ["Token mysupertoken"]
+        assert "Warning: the following scopes were not granted:" in output
+
     def test_no_port_available_exits_error(self, cli_fs_runner, monkeypatch):
         """
         GIVEN -
