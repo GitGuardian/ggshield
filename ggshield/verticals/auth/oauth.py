@@ -13,12 +13,12 @@ from typing import Any, Dict, List, Optional
 
 import click
 from oauthlib.oauth2 import OAuth2Error, WebApplicationClient
+from pygitguardian import GGClient
 
 from ggshield.core.client import (
     api_timeout_from_config,
     check_client_api_key,
     create_client,
-    create_client_from_config,
     create_session,
     safe_response_json,
 )
@@ -376,18 +376,32 @@ class OAuthClient:
 
         self._expire_at_downsized = dct.get("expire_at_downsized", False)
 
+    def _create_client(self, token: str) -> GGClient:
+        """
+        Create a client for the instance, using `token` as API key.
+        """
+        return create_client(
+            token,
+            self.api_url,
+            allow_self_signed=self.config.user_config.insecure,
+            timeout=api_timeout_from_config(self.config),
+        )
+
+    def create_access_token_client(self) -> GGClient:
+        """
+        Create a client using the token created by oauth_process(), rather than
+        config.api_key, which prefers $GITGUARDIAN_API_KEY.
+        """
+        assert self._access_token is not None
+        return self._create_client(self._access_token)
+
     def _validate_access_token(self) -> Dict[str, Any]:
         """
         Validate the token using GitGuardian public api.
         If the token is not valid, exit the authentication process with an error message.
         """
         assert self._access_token is not None
-        response = create_client(
-            self._access_token,
-            self.api_url,
-            allow_self_signed=self.config.user_config.insecure,
-            timeout=api_timeout_from_config(self.config),
-        ).get(endpoint="token")
+        response = self._create_client(self._access_token).get(endpoint="token")
         if not response.ok:
             raise OAuthError("The created token is invalid.")
         return safe_response_json(response)
@@ -447,13 +461,14 @@ class OAuthClient:
         if account is None or self.instance_config.expired:
             return False
         try:
-            if not self.instance_config.token:
-                return False
+            token = self.instance_config.token
         except KeystoreError:
             return False
+        if not token:
+            return False
 
-        # Check our API key is valid, if not forget it
-        client = create_client_from_config(self.config)
+        # Check the stored token: config.api_key prefers $GITGUARDIAN_API_KEY.
+        client = self._create_client(token)
         try:
             check_client_api_key(client, set())
         except APIKeyCheckError:

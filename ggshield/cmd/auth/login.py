@@ -12,7 +12,6 @@ from ggshield.cmd.utils.context_obj import ContextObj
 from ggshield.core.client import (
     api_timeout_from_config,
     create_client,
-    create_client_from_config,
     safe_api_tokens,
     safe_response_json,
 )
@@ -299,5 +298,5 @@ def web_login(
         extra_scopes=extra_scopes,
         no_browser=no_browser,
     )
-    _warn_missing_scopes(create_client_from_config(config))
+    _warn_missing_scopes(client.create_access_token_client())
     print_default_instance_message(config)
