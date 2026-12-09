@@ -1,5 +1,6 @@
 use std::num::NonZeroUsize;
 use std::path::PathBuf;
+use std::str::FromStr;
 use std::thread::available_parallelism;
 
 use clap::Args;
@@ -72,7 +73,7 @@ impl SecretScanArgs {
 
         let prereceive_remediation_message = sources
             .setting::<String, _>(Setting::new().key("secret.prereceive_remediation_message"))?;
-        let source_uuid = sources.setting::<Uuid, _>(
+        let source_uuid = sources.setting::<SourceUuid, _>(
             Setting::new()
                 .option("source_uuid")
                 .key("secret.source_uuid"),
@@ -122,7 +123,7 @@ impl SecretScanArgs {
                 .value()
                 .cloned()
                 .unwrap_or_default(),
-            source_uuid: source_uuid.value().copied(),
+            source_uuid: source_uuid.value().map(|uuid| uuid.0),
             filename_only: flag("filename_only", "secret.filename_only"),
             fail_on_server_error: *fail_on_server_error.value(),
             ai_hook_failure_policy: *ai_hook_failure_policy.value(),
@@ -132,6 +133,25 @@ impl SecretScanArgs {
         })
     }
 }
+
+/// The UUID of a custom source.
+#[derive(Debug, Clone, Copy)]
+struct SourceUuid(Uuid);
+
+impl FromStr for SourceUuid {
+    type Err = InvalidSourceUuid;
+
+    fn from_str(text: &str) -> Result<Self, InvalidSourceUuid> {
+        Uuid::parse_str(text)
+            .map(Self)
+            .map_err(|_| InvalidSourceUuid)
+    }
+}
+
+/// A source UUID that is not a UUID.
+#[derive(Debug, thiserror::Error)]
+#[error("source-uuid must be a valid UUID")]
+struct InvalidSourceUuid;
 
 #[cfg(test)]
 mod tests {
