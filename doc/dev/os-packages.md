@@ -98,6 +98,20 @@ The `rcodesign` invocation lives in its own script, `scripts/build-os-packages/m
 
 [rcodesign]: https://gregoryszorc.com/docs/apple-codesign/
 
+### Checking Keychain access
+
+`scripts/keychain-matrix/matrix.sh` checks that two signed bundles use the token in the login keychain without a Keychain dialog. It logs in with the first bundle against the local mock API of `rust/tests/mock_api.py`. It then reads the token with `api-status`, which runs in Rust, with `quota`, which runs in `ggshield-py`, and with the native AI hook. It runs these commands from the first bundle, from a moved copy of it and from the second bundle. An ad-hoc signed copy of the second bundle must not show a dialog either. The script fails a case when a `SecurityAgent` process appears, and ends with a logout.
+
+The bundles must be signed with GitGuardian's Developer ID, and the second must differ from the first. Running the script needs no signing identity:
+
+1. Download two signed macOS archives of the same architecture: two releases from GitHub, or a release and the bundle artifact of the "Keychain matrix" workflow.
+2. Unpack them and run `scripts/keychain-matrix/matrix.sh FIRST_BUNDLE_DIR SECOND_BUNDLE_DIR` in a desktop session, so that a dialog would appear.
+3. Each case prints one line with the expected and the actual result, and `pass`, `fail` or `dialog`. The output of a failing case follows its line. The last line says whether the matrix passed.
+
+The script adds an item for a local instance to your login keychain and removes it at the end.
+
+The "Keychain matrix" workflow is started by hand from the Actions tab, on a release candidate tag. It builds the bundle of that tag, signed in the `release` environment, and runs the matrix on `macos-26` with the bundle of the latest release as the first bundle. The result is the `keychain-matrix-result` artifact. The signing secrets stay in the `release` environment, which accepts only `v*` tags and needs the approval of another `ggshield-admins` member. The CI of `gg_credential_store` covers the other cases with a self-signed certificate.
+
 ## Windows specific information
 
 ### Requirements
