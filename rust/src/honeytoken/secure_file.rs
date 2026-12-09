@@ -17,5 +17,7 @@ const MAX_FILE_SIZE: u64 = 8 * 1024 * 1024;
 #[derive(Debug, Clone, Copy)]
 pub struct Ownership {
     /// The user id. `None` stands for the owner of the placement directory.
+    // Ownership does not apply on Windows, so nothing reads it there.
+    #[cfg_attr(windows, allow(dead_code))]
     pub uid: Option<u32>,
 }

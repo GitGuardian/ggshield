@@ -225,7 +225,10 @@ impl PlacementDir {
         })?;
         // SAFETY: `fstatat` succeeded, so it filled `stat`.
         let mode = unsafe { stat.assume_init() }.st_mode;
-        Ok(Permissions::from_mode(mode.into()).mode() & 0o7777)
+        // `st_mode` is a `u16` on macOS but already a `u32` on Linux.
+        #[allow(clippy::useless_conversion)]
+        let mode: u32 = mode.into();
+        Ok(Permissions::from_mode(mode).mode() & 0o7777)
     }
 
     /// Opens the file `name` of the directory.
