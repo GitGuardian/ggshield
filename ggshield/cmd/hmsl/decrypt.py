@@ -60,14 +60,27 @@ def load_mapping(mapping_file: TextIO) -> Dict[str, str]:
     Load the mapping from the file.
     """
     mapping: Dict[str, str] = {}
-    for line in mapping_file:
+    for line_number, line in enumerate(mapping_file, start=1):
         line = line.strip()
         if line == "":
             # Skip empty lines
             continue
-        hash, name = line.split(":", maxsplit=1)
+        hash, separator, name = line.partition(":")
+        if not separator or not _is_hex(hash):
+            raise ParseError(
+                f"Invalid line {line_number} in mapping file {mapping_file.name}:"
+                " expected `<hash>:<name>`."
+            )
         mapping[hash] = name
     return mapping
+
+
+def _is_hex(text: str) -> bool:
+    try:
+        bytes.fromhex(text)
+    except ValueError:
+        return False
+    return True
 
 
 def decrypt(input: TextIO, mapping: Dict[str, str]) -> Iterator[Secret]:
@@ -82,6 +95,8 @@ def decrypt(input: TextIO, mapping: Dict[str, str]) -> Iterator[Secret]:
             # Skip empty lines
             continue
         data = json.loads(line)
+        if not isinstance(data, dict):
+            raise ParseError("Invalid format in input file.")
         if data.keys() == {"hint", "payload"}:
             match = Match(**json.loads(line))
             if match.hint in hints:

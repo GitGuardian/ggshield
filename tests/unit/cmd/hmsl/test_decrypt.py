@@ -4,6 +4,7 @@ import pytest
 from click.testing import CliRunner
 
 from ggshield.__main__ import cli
+from ggshield.core.errors import ExitCode
 from ggshield.verticals.hmsl.crypto import hash_string
 from tests.unit.conftest import assert_invoke_exited_with, assert_invoke_ok
 
@@ -149,3 +150,53 @@ def test_hmsl_decrypt_no_location_returned(
     assert result.output.count("> Secret ") == 1
     assert 'Secret name: "apikey_with_no_location"' in result.output
     assert "URL: " not in result.output
+
+
+@pytest.mark.parametrize(
+    "mapping_content",
+    [
+        pytest.param("foo\n", id="no-separator"),
+        pytest.param("not-a-hash:foo\n", id="invalid-hash"),
+    ],
+)
+def test_hmsl_decrypt_invalid_mapping(
+    cli_fs_runner: CliRunner, tmp_path: Path, mapping_content: str
+) -> None:
+    """
+    GIVEN a mapping file with a line which is not `<hash>:<name>`
+    WHEN running the decrypt command
+    THEN it fails with an error naming the invalid line, instead of crashing
+    """
+    mapping_path = tmp_path / "mapping.txt"
+    mapping_path.write_text(f"{hash_string('foo')}:foo\n{mapping_content}")
+    results_path = tmp_path / "results.txt"
+    results_path.write_text(RESULTS_CONTENT)
+
+    result = cli_fs_runner.invoke(
+        cli, ["hmsl", "decrypt", "-m", str(mapping_path), str(results_path)]
+    )
+
+    assert_invoke_exited_with(result, ExitCode.UNEXPECTED_ERROR)
+    assert result.exception is None or isinstance(result.exception, SystemExit)
+    assert "line 2" in result.output
+
+
+@pytest.mark.parametrize("line", ["[1]", '"foo"', "42"])
+def test_hmsl_decrypt_input_line_not_an_object(
+    cli_fs_runner: CliRunner, mapping_path: Path, line: str
+) -> None:
+    """
+    GIVEN an input file with a line which is valid JSON but not an object
+    WHEN running the decrypt command
+    THEN it reports an invalid format, instead of crashing
+    """
+    results_path = mapping_path.parent / "results.txt"
+    results_path.write_text(f"{line}\n")
+
+    result = cli_fs_runner.invoke(
+        cli, ["hmsl", "decrypt", "-m", str(mapping_path), str(results_path)]
+    )
+
+    assert_invoke_exited_with(result, ExitCode.UNEXPECTED_ERROR)
+    assert result.exception is None or isinstance(result.exception, SystemExit)
+    assert "Invalid format in input file." in result.output
