@@ -1,3 +1,2 @@
 # Every ggshield hook is already in Kiro's ggshield.json: nothing is added.
 command: [install, -t, kiro, -m, global]
-skip_on_windows: the path of ggshield has backslashes there, which are escapes in a JSON string

@@ -1,5 +1,6 @@
 """Tests of one command run (no ggshield involved: a Python script stands in)."""
 
+import os
 import sys
 from pathlib import Path
 
@@ -60,11 +61,12 @@ def test_cwd_runs_the_command_in_a_subdirectory_of_work(tmp_path: Path) -> None:
         tmp_path / "sandbox",
     )
 
-    assert outputs.stdout == "{{work}}/sub/dir\n"
+    assert outputs.stdout == "{{work}}" + os.sep + os.path.join("sub", "dir") + "\n"
     assert outputs.written.files == {"work/sub/dir/out.txt": "written"}
 
 
 ARGV0_SCRIPT = """
+import os
 import sys
 print(sys.argv[1])
 """

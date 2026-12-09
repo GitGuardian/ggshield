@@ -228,6 +228,11 @@ recordings come from Linux or macOS. In JSON output and files compared as
 `data`, this applies to the parsed strings, so JSON escapes are left alone. A `\`
 printed instead of a `/` is only caught on Linux and macOS.
 
+Also on Windows, a seeded file the command rewrites with CRLF line endings in
+place of LF ones, and nothing else, is not reported as written. Placeholders in
+seeded `.json` files are expanded escaped as in a JSON string, so a Windows path
+(`C:\\Users\\...`) keeps the file valid.
+
 API requests must start with `/exposed`: ggshield treats the mock, on localhost,
 as a self-hosted instance. The mock removes the prefix, and `api_calls.yaml`
 stores paths without it. They must match `api_calls.yaml` (method, path, query,

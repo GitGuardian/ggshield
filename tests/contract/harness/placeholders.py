@@ -95,12 +95,16 @@ class Placeholders:
         copy._forms = copy._build_forms()
         return copy
 
-    def expand(self, text: str, posix: bool = False) -> str:
+    def expand(self, text: str, posix: bool = False, json_string: bool = False) -> str:
         """`posix`: paths with forward slashes, for a git config file, where
-        git reads a backslash as an escape (`C:\\Users` is a bad config line)."""
+        git reads a backslash as an escape (`C:\\Users` is a bad config line).
+        `json_string`: values escaped as inside a JSON string, for a JSON file,
+        where a Windows path would otherwise break the escapes (`C:\\Users`)."""
         for name, value in self._values.items():
             if posix and Path(value).is_absolute():
                 value = Path(value).as_posix()
+            if json_string:
+                value = json.dumps(value, ensure_ascii=False)[1:-1]
             text = text.replace("{{" + name + "}}", value)
         return text
 

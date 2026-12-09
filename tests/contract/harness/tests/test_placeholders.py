@@ -1,5 +1,6 @@
 """Tests of the contract test placeholders (no ggshield involved)."""
 
+import json
 from pathlib import Path
 
 from tests.contract.harness.placeholders import Placeholders
@@ -29,3 +30,16 @@ def test_nested_folders_get_their_own_placeholder(tmp_path: Path) -> None:
     assert placeholders.collapse(output) == (
         "{{work}}/a.py\n{{cache}}/auth_check.yaml\n{{tmp}}/tmpfile\n"
     )
+
+
+def test_json_string_expansion_escapes_backslashes() -> None:
+    """
+    GIVEN a placeholder whose value is a Windows path
+    WHEN it is expanded inside a JSON string
+    THEN its backslashes are escaped, so the JSON parses back to the path
+    """
+    placeholders = Placeholders({"ggshield": "C:\\Users\\me\\ggshield.exe"})
+
+    text = placeholders.expand('{"command": "{{ggshield}} scan"}', json_string=True)
+
+    assert json.loads(text) == {"command": "C:\\Users\\me\\ggshield.exe scan"}

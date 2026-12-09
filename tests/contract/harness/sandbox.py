@@ -91,7 +91,8 @@ class Sandbox:
     def seed(self, test_folder: Path, expand: Callable[..., str]) -> None:
         """Copy the test's input folders into the tracked folders of the same
         name, expanding placeholders in UTF-8 text files only (with forward
-        slashes in git config files, see is_git_config()).
+        slashes in git config files, see is_git_config(), and escaped as in a
+        JSON string in JSON files).
 
         Copied files get the modes git stores (0644, or 0755 when executable),
         not the ones of the checkout, which depend on the umask of whoever
@@ -113,9 +114,11 @@ class Sandbox:
                 text = decode_text(data)
                 if text is None:
                     continue  # binary file: copied as is
-                path.write_bytes(
-                    expand(text, posix=is_git_config(path.name)).encode("utf-8")
-                )
+                if path.suffix == ".json":
+                    text = expand(text, json_string=True)
+                else:
+                    text = expand(text, posix=is_git_config(path.name))
+                path.write_bytes(text.encode("utf-8"))
 
     def snapshot(self) -> Dict[str, FileState]:
         """Every file in the tracked folders, keyed `<folder>/<posix path>`.
@@ -181,11 +184,26 @@ def _is_tracked(relative: str) -> bool:
     return bool(inside) and inside[0] in _GIT_TRACKED
 
 
+def _same_state(before: FileState, after: FileState) -> bool:
+    """On Windows, a file rewritten with CRLF line endings in place of LF ones
+    (Python's text mode) counts as unchanged: the recordings come from Linux or
+    macOS, where the same rewrite leaves the bytes as they were."""
+    if before == after:
+        return True
+    if os.name != "nt" or before[1] != after[1]:
+        return False
+    return before[0].replace(b"\r\n", b"\n") == after[0].replace(b"\r\n", b"\n")
+
+
 def changes(
     before: Dict[str, FileState], after: Dict[str, FileState]
 ) -> Tuple[Dict[str, FileState], List[str]]:
     """Files created or changed (content or permissions), and files deleted,
     between two snapshots."""
-    written = {key: state for key, state in after.items() if before.get(key) != state}
+    written = {
+        key: state
+        for key, state in after.items()
+        if key not in before or not _same_state(before[key], state)
+    }
     deleted = sorted(key for key in before if key not in after)
     return written, deleted

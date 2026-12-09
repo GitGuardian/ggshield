@@ -125,3 +125,21 @@ def test_only_config_and_hooks_are_tracked_in_git_folder(tmp_path: Path) -> None
 
     assert sorted(written) == ["work/.git/config", "work/.git/hooks/pre-push"]
     assert deleted == []
+
+
+@pytest.mark.skipif(os.name != "nt", reason="CRLF rewrites are ignored on Windows only")
+def test_crlf_only_rewrite_is_not_reported_on_windows(tmp_path: Path) -> None:
+    """
+    GIVEN a text file with LF line endings
+    WHEN it is rewritten with the same lines ending with CRLF
+    THEN it is not reported as written
+    """
+    sandbox = Sandbox.create(tmp_path / "sandbox")
+    settings = sandbox.home / "settings.json"
+    settings.write_bytes(b"{\n}\n")
+    before = sandbox.snapshot()
+
+    settings.write_bytes(b"{\r\n}\r\n")
+    written, _ = changes(before, sandbox.snapshot())
+
+    assert written == {}
