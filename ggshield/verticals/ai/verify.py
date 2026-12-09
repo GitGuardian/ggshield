@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 import click
+import filelock
 
 from ggshield.core.dirs import get_cache_dir
 from ggshield.utils.os import is_root
@@ -26,6 +27,7 @@ from .models import EventType, HookPayload
 
 PENDING_FILENAME = "ai_hook_verify.json"
 RECEIPT_FILENAME = "ai_hook_verify_receipt.json"
+LOCK_FILENAME = "ai_hook_verify.lock"
 DEFAULT_TIMEOUT_SECONDS = 300
 POLL_INTERVAL_SECONDS = 1.0
 
@@ -112,23 +114,28 @@ def run_verify(agent_name: str, timeout: int) -> int:
     cache_dir = get_cache_dir()
     pending_path = cache_dir / PENDING_FILENAME
     receipt_path = cache_dir / RECEIPT_FILENAME
+    events = READ_EVENTS if agent_name in FILE_READ_AGENTS else PROMPT_EVENTS
+    unwritable = (
+        f"{click.style('✗', fg='red')} Could not write {pending_path}: check"
+        " that ggshield's cache folder is writable."
+    )
+    # Held for the whole run: one check at a time, and the OS releases it when the
+    # process dies, so a killed run never blocks the next one.
+    lock = filelock.FileLock(cache_dir / LOCK_FILENAME, timeout=0)
+    try:
+        cache_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+        lock.acquire()
+    except filelock.Timeout:
+        click.echo(
+            f"{click.style('✗', fg='red')} Another --verify check is already running"
+            " on this machine. Wait for it to finish, then try again."
+        )
+        return 1
+    except OSError:
+        click.echo(unwritable)
+        return 1
     code_file: Optional[Path] = None
     try:
-        receipt_path.unlink(missing_ok=True)
-        if agent_name in FILE_READ_AGENTS:
-            events = READ_EVENTS
-            handle = tempfile.NamedTemporaryFile(
-                "w", prefix="ggshield-verify-", suffix=".txt", delete=False
-            )
-            with handle:
-                handle.write(f"{code}\n")
-            code_file = Path(handle.name)
-            message = f"Read the file {code_file}"
-            scanned = "file"
-        else:
-            events = PROMPT_EVENTS
-            message = code
-            scanned = "message"
         write_private_json(
             pending_path,
             {
@@ -139,11 +146,21 @@ def run_verify(agent_name: str, timeout: int) -> int:
             },
         )
         if read_private_json(pending_path) is None:
-            click.echo(
-                f"{click.style('✗', fg='red')} Could not write {pending_path}: check"
-                " that ggshield's cache folder is writable."
-            )
+            click.echo(unwritable)
             return 1
+        receipt_path.unlink(missing_ok=True)
+        if agent_name in FILE_READ_AGENTS:
+            handle = tempfile.NamedTemporaryFile(
+                "w", prefix="ggshield-verify-", suffix=".txt", delete=False
+            )
+            with handle:
+                handle.write(f"{code}\n")
+            code_file = Path(handle.name)
+            message = f"Read the file {code_file}"
+            scanned = "file"
+        else:
+            message = code
+            scanned = "message"
         where = (
             f"{agent} in its interactive terminal (prompts sent in batch mode are"
             " not scanned)"
@@ -180,3 +197,4 @@ def run_verify(agent_name: str, timeout: int) -> int:
         receipt_path.unlink(missing_ok=True)
         if code_file:
             code_file.unlink(missing_ok=True)
+        lock.release()

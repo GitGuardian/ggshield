@@ -8,6 +8,7 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import click
+import filelock
 import pytest
 from click.testing import CliRunner
 from pygitguardian.models import APITokensResponse, HealthCheckResponse
@@ -26,10 +27,15 @@ from ggshield.cmd.machine.doctor import (
 from ggshield.core.dirs import get_cache_dir
 from ggshield.core.errors import GIT_INSTALL_HINT
 from ggshield.verticals.ai.agents import Cursor, Vibe
+from ggshield.verticals.ai.cache import write_private_json
 from ggshield.verticals.ai.hooks import AIHookScanner
 from ggshield.verticals.ai.installation import install_hooks
 from ggshield.verticals.ai.models import EventType, HookPayload, Tool
-from ggshield.verticals.ai.verify import load_pending
+from ggshield.verticals.ai.verify import (
+    LOCK_FILENAME,
+    PENDING_FILENAME,
+    load_pending,
+)
 from ggshield.verticals.honeytoken.targets import Target
 from tests.unit.cmd.machine.test_setup import _current_hook, _legacy_hook, fake_root
 from tests.unit.conftest import assert_invoke_ok
@@ -186,7 +192,7 @@ class TestDoctorVerify:
         assert "Cursor ran the ggshield hook at" in result.output
         assert "(user_prompt event)" in result.output
         assert "GitGuardian scanned the message" in result.output
-        assert list(get_cache_dir().glob("ai_hook_verify*")) == []
+        assert list(get_cache_dir().glob("ai_hook_verify*.json")) == []
 
     def test_vibe_reads_a_file_holding_the_code(self, cli_fs_runner: CliRunner):
         def read(code: str) -> HookPayload:
@@ -224,7 +230,7 @@ class TestDoctorVerify:
         assert result.exit_code == 1, result.output
         assert "No matching hook scan within 1 s." in result.output
         assert "Codex has not approved or trusted the ggshield hook" in result.output
-        assert list(get_cache_dir().glob("ai_hook_verify*")) == []
+        assert list(get_cache_dir().glob("ai_hook_verify*.json")) == []
 
     def test_root_is_refused(self, cli_fs_runner: CliRunner):
         """The hook runs as the user and trusts only that user's files, so a check
@@ -237,6 +243,47 @@ class TestDoctorVerify:
         assert result.exit_code == 1, result.output
         assert "not as root" in result.output
         assert "ggshield-check-" not in result.output
+
+    def test_a_second_check_is_refused_while_one_runs(self, cli_fs_runner: CliRunner):
+        """GIVEN a --verify check still running, which holds the verify lock
+        WHEN another one starts
+        THEN it is refused at once, and leaves the running check's files alone."""
+        cache_dir = get_cache_dir()
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        (cache_dir / PENDING_FILENAME).write_text("running check")
+
+        with filelock.FileLock(cache_dir / LOCK_FILENAME):
+            result = cli_fs_runner.invoke(
+                cli, ["machine", "doctor", "--verify", "codex", "--timeout", "1"]
+            )
+
+        assert result.exit_code == 1, result.output
+        assert "Another --verify check is already running" in result.output
+        assert "Waiting for" not in result.output
+        assert (cache_dir / PENDING_FILENAME).read_text() == "running check"
+
+    def test_a_code_left_by_a_killed_run_does_not_block(self, cli_fs_runner: CliRunner):
+        """GIVEN an unexpired code left behind by a run that died without cleaning up
+        WHEN a new check starts
+        THEN it runs, as the dead run no longer holds the lock."""
+        write_private_json(
+            get_cache_dir() / PENDING_FILENAME,
+            {
+                "code": "ggshield-check-0011aabb",
+                "agent": "cursor",
+                "events": ["user_prompt"],
+                "expires_at": time.time() + 600,
+            },
+        )
+
+        with patch("ggshield.verticals.ai.verify.POLL_INTERVAL_SECONDS", 0.05):
+            result = cli_fs_runner.invoke(
+                cli, ["machine", "doctor", "--verify", "codex", "--timeout", "1"]
+            )
+
+        assert result.exit_code == 1, result.output
+        assert "Waiting for Codex" in result.output
+        assert "No matching hook scan within 1 s." in result.output
 
     def test_an_unwritable_cache_folder_fails_at_once(self, cli_fs_runner: CliRunner):
         """GIVEN a cache folder that cannot hold the pending code
