@@ -17,11 +17,13 @@ use serde_yaml_ng::Error as YamlError;
 use tracing::level_filters::LevelFilter;
 
 use crate::cli::GGShield;
+pub use crate::config::boolish::Boolish;
 use crate::config::config_parameter::ConfigParameterValue::{CommandArg, DotEnv, ProcessEnv};
 pub use crate::config::config_parameter::{ConfigParameter, ConfigParameterValue, HasDefault};
 pub use crate::config::sources::{Setting, Sources};
 use crate::error::Error;
 
+mod boolish;
 mod config_parameter;
 mod env;
 mod file;

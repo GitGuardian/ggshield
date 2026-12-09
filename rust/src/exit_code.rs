@@ -1,5 +1,5 @@
 //! The exit codes of ggshield, and how the configuration of a command changes them.
-use crate::config::{Setting, Sources};
+use crate::config::{Boolish, Setting, Sources};
 use crate::error::{Cause, Error};
 
 /// The exit codes of the ggshield command
@@ -62,18 +62,24 @@ pub struct Failure {
 
 impl ExitCodePolicy {
     /// Returns the policy of a scan command, with `exit_zero` from `sources`.
-    pub fn new(sources: &Sources) -> Self {
-        let exit_zero = sources.flag(
-            Setting::new()
-                .option("exit_zero")
-                .variable("GITGUARDIAN_EXIT_ZERO")
-                .key("exit_zero")
-                .default_value(false),
-        );
-        Self {
-            exit_zero: *exit_zero.value(),
+    ///
+    /// Fails if `GITGUARDIAN_EXIT_ZERO` is not a `Boolish`. An empty variable counts
+    /// as unset.
+    pub fn new(sources: &Sources) -> Result<Self, Error> {
+        let exit_zero = sources
+            .setting(
+                Setting::new()
+                    .option("exit_zero")
+                    .variable("GITGUARDIAN_EXIT_ZERO")
+                    .ignore_empty_variable()
+                    .key("exit_zero")
+                    .default_value(Boolish(false)),
+            )
+            .map_err(|error| error.context("option --exit-zero"))?;
+        Ok(Self {
+            exit_zero: exit_zero.value().0,
             ..Self::default()
-        }
+        })
     }
 
     /// Returns the exit code of a command that finished with `result`. A failure

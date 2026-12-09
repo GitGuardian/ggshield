@@ -31,6 +31,8 @@ pub struct Setting<T, D: DefaultState = NoDefault> {
     variable: Option<&'static str>,
     key: Option<&'static str>,
     allow_dot_env: bool,
+    /// Whether an empty variable counts as unset.
+    ignore_empty_variable: bool,
     default: D::Default<T>,
 }
 
@@ -41,6 +43,7 @@ impl<T> Setting<T, NoDefault> {
             variable: None,
             key: None,
             allow_dot_env: true,
+            ignore_empty_variable: false,
             default: (),
         }
     }
@@ -51,6 +54,7 @@ impl<T> Setting<T, NoDefault> {
             variable: self.variable,
             key: self.key,
             allow_dot_env: self.allow_dot_env,
+            ignore_empty_variable: self.ignore_empty_variable,
             default: value,
         }
     }
@@ -74,6 +78,13 @@ impl<T, D: DefaultState> Setting<T, D> {
 
     pub fn without_dot_env(mut self) -> Self {
         self.allow_dot_env = false;
+        self
+    }
+
+    /// Reads an empty variable as unset. An empty variable in `.env` still hides the
+    /// process one.
+    pub fn ignore_empty_variable(mut self) -> Self {
+        self.ignore_empty_variable = true;
         self
     }
 }
@@ -165,9 +176,14 @@ impl Sources {
                 .as_ref()
                 .filter(|_| setting.allow_dot_env)
                 .and_then(|dot_env| Some((dot_env.get(name)?, dot_env.location(name))));
+            let is_unset = |text: &str| setting.ignore_empty_variable && text.is_empty();
             if let Some((text, location)) = dot_env {
-                parameter.push(DotEnv(parse(text, location)?));
-            } else if let Some(text) = self.process.get(name) {
+                if !is_unset(text) {
+                    parameter.push(DotEnv(parse(text, location)?));
+                }
+            } else if let Some(text) = self.process.get(name)
+                && !is_unset(text)
+            {
                 parameter.push(ProcessEnv(parse(text, self.process.location(name))?));
             }
         }
@@ -339,6 +355,39 @@ mod tests {
 
         let parameter = sources
             .setting(setting.option("value").variable(VARIABLE).key("value"))
+            .expect("setting");
+
+        let expected: Vec<ConfigParameterValue<String>> = expected
+            .iter()
+            .cloned()
+            .map(|value| value.map(String::from))
+            .collect();
+        assert_eq!(parameter.values(), expected);
+    }
+
+    /// GIVEN a value in the process environment and an empty one in `.env`
+    /// WHEN a setting that ignores empty variables, or one that does not, is read
+    /// THEN the empty value is unset and still hides the process value, or it is
+    /// read.
+    #[parameterized(
+        ignoring_empty = { Setting::new().ignore_empty_variable(), &[
+            ConfigParameterValue::LocalConfig("local"),
+            ConfigParameterValue::GlobalConfig("global"),
+        ] },
+        reading_empty = { Setting::new(), &[
+            ConfigParameterValue::DotEnv(""),
+            ConfigParameterValue::LocalConfig("local"),
+            ConfigParameterValue::GlobalConfig("global"),
+        ] },
+    )]
+    fn an_empty_variable_can_count_as_unset(
+        setting: Setting<String>,
+        expected: &[ConfigParameterValue<&str>],
+    ) {
+        let sources = sources_with(&["ggshield"], "process", "");
+
+        let parameter = sources
+            .setting(setting.variable(VARIABLE).key("value"))
             .expect("setting");
 
         let expected: Vec<ConfigParameterValue<String>> = expected

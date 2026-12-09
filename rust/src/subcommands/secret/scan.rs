@@ -44,7 +44,11 @@ pub fn run(
         Ok(sources) => sources,
         Err(error) => return ExitCodePolicy::default().apply(Err(error)),
     };
-    ExitCodePolicy::new(&sources).apply(run_command(command, &sources, command_info))
+    let policy = match ExitCodePolicy::new(&sources) {
+        Ok(policy) => policy,
+        Err(error) => return ExitCodePolicy::default().apply(Err(error)),
+    };
+    policy.apply(run_command(command, &sources, command_info))
 }
 
 /// Runs a secret scan command with the config and the services of `sources`. Returns

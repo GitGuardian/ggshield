@@ -34,7 +34,7 @@ A group whose subcommands are partly native, such as `auth`, requires a subcomma
 
 ### `config/`
 
-`Sources` reads the command line, `.env`, the process environment, the local config file and the global config file, in this order of precedence. As in Python, a variable in `.env` hides the same variable in the process environment, which is then not read. A `Setting` lists where a value can come from. `Sources` returns a `ConfigParameter` with each value and its source, in order of precedence. An invalid value is an error that names its source.
+`Sources` reads the command line, `.env`, the process environment, the local config file and the global config file, in this order of precedence. As in Python, a variable in `.env` hides the same variable in the process environment, which is then not read. A `Setting` lists where a value can come from. `Sources` returns a `ConfigParameter` with each value and its source, in order of precedence. An invalid value is an error that names its source. `Boolish` reads a boolean from words such as `yes`, `off` or `1`, as Click does in the Python ggshield. `GITGUARDIAN_EXIT_ZERO` and `GITGUARDIAN_FAIL_ON_SERVER_ERROR` use it. `Setting::ignore_empty_variable` reads an empty variable as unset, as Click does for an option with a variable. An empty variable in `.env` still hides the process one.
 
 Native commands read version 1 and version 2 config files. A file without `version` is a version 1 file, converted to version 2 with deprecation warnings. `ConfigFile::read` checks the version of a file and converts a version 1 file, so every reader of `Sources` gets version 2 content and its warnings.
 
