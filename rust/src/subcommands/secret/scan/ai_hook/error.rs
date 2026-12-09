@@ -23,7 +23,8 @@ pub fn warning(error: &Error) -> String {
     warning
 }
 
-fn reason(error: &Error) -> String {
+/// Why an event went unscanned, without the remediation.
+pub fn reason(error: &Error) -> String {
     let summary = error.summary();
     let summary = first_line(&summary);
     match error.cause() {

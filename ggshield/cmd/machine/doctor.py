@@ -1,3 +1,4 @@
+import time
 from dataclasses import dataclass, field
 from importlib import import_module
 from typing import Any, List, Optional, Tuple
@@ -23,6 +24,7 @@ from ggshield.utils.os import is_root, run_as_user
 from ggshield.verticals.ai.agents import AGENTS
 from ggshield.verticals.ai.installation import ai_hook_posture, format_hook_status
 from ggshield.verticals.ai.probe import run_probe
+from ggshield.verticals.ai.status import describe, read_status
 from ggshield.verticals.ai.verify import DEFAULT_TIMEOUT_SECONDS, run_verify
 from ggshield.verticals.honeytoken.targets import resolve_targets
 
@@ -145,6 +147,7 @@ def doctor_cmd(
 
     checks: List[Check] = [auth_check]
     checks.append(_check_ai_hooks())
+    checks.append(_check_ai_hook_activity())
     checks.append(_check_git_hooks())
     checks.append(_check_git_hooks_precedence())
     checks.extend(_check_scopes(scopes, plugin_installed))
@@ -240,6 +243,51 @@ def _check_ai_hooks_for_each_user() -> Check:
         _AI_HOOKS_DETAIL,
         fix="" if ok else "run `ggshield machine setup` as root",
         lines=lines,
+    )
+
+
+def _hook_activity() -> List[Tuple[bool, str]]:
+    now = int(time.time())
+    return [
+        (ok, f"{agent.display_name}: {text}")
+        for agent in AGENTS.values()
+        if agent.is_present()
+        for ok, text in [describe(read_status(agent.name), now)]
+    ]
+
+
+def _check_ai_hook_activity() -> Check:
+    """What each detected assistant's hook last did, as this machine recorded it.
+
+    Offline machines and failed scans never reach GitGuardian, so only this file
+    can tell a hook that runs but does not scan. As root, each user's is read as
+    that user, as in `_check_ai_hooks_for_each_user`.
+    """
+    name = "AI hook activity"
+    if not is_root():
+        activity = _hook_activity()
+    else:
+        try:
+            targets = resolve_targets(None, None)
+        except Exception as exc:  # e.g. an unreadable passwd database
+            return Check(name, False, f"could not list the users: {exc}")
+        activity = []
+        for target in targets:
+            try:
+                rows = run_as_user(target.uid, target.home, _hook_activity)
+            except Exception as exc:  # one user must not hide the others
+                activity.append((False, f"{target.username}: could not check ({exc})"))
+                continue
+            activity.extend((ok, f"{target.username}: {line}") for ok, line in rows)
+    if not activity:
+        return Check(name, True, "no AI coding assistants detected")
+    return Check(
+        name,
+        all(ok for ok, _ in activity),
+        "what each hook last did on this machine",
+        fix="run `ggshield machine doctor --probe <agent>` to see where it stops;"
+        " the row updates on the agent's next run",
+        lines=[line for _, line in activity],
     )
 
 

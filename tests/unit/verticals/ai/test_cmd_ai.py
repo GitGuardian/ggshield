@@ -27,6 +27,7 @@ from ggshield.verticals.ai.agent_activity.orchestrator import AgentActivityRepor
 from ggshield.verticals.ai.history import BackfillReport
 from ggshield.verticals.ai.installation import HookFileStatus
 from ggshield.verticals.ai.models import Scope, Transport
+from ggshield.verticals.ai.status import read_status
 
 
 CLAUDE_PRE_TOOL_USE_PAYLOAD = json.dumps(
@@ -290,6 +291,81 @@ class TestAiHookCmd:
         ]
         assert [step["step"] for step in steps] == ["started", "failed"]
         assert "ggshield auth login" in steps[1]["error"]
+
+    @patch("ggshield.cmd.secret.scan.ai_hook.AIHookScanner")
+    @patch("ggshield.cmd.secret.scan.ai_hook.SecretScanner")
+    @patch("ggshield.cmd.secret.scan.ai_hook.create_client_from_config")
+    def test_each_run_updates_the_agent_status(
+        self, mock_client: MagicMock, _scanner: MagicMock, mock_hook_scanner: MagicMock
+    ):
+        """
+        GIVEN a scan, then a run that cannot read the token
+        WHEN the hook runs each
+        THEN the agent's status records both, keeping the last scan, and holds
+             no part of the event but its name
+        """
+        mock_hook_scanner.return_value.outcome = "scanned"
+        mock_hook_scanner.return_value.scan.return_value = 0
+        CliRunner().invoke(
+            cli, ["secret", "scan", "ai-hook"], input=CLAUDE_PRE_TOOL_USE_PAYLOAD
+        )
+        scanned = read_status("claude-code")
+        assert scanned is not None
+        assert scanned["last_outcome"] == "scanned"
+        assert scanned["last_event"] == "PreToolUse"
+        assert "echo hello" not in json.dumps(scanned)
+
+        mock_client.side_effect = MissingTokenError(
+            instance="https://dashboard.gitguardian.com"
+        )
+        CliRunner().invoke(
+            cli, ["secret", "scan", "ai-hook"], input=CLAUDE_PRE_TOOL_USE_PAYLOAD
+        )
+        failed = read_status("claude-code")
+        assert failed is not None
+        assert failed["last_outcome"] == "failed"
+        assert failed["last_error"] == "ggshield could not authenticate to GitGuardian"
+        assert failed["last_scan"] == scanned["last_scan"]
+
+    @patch("ggshield.cmd.secret.scan.ai_hook.record_run", side_effect=RuntimeError("x"))
+    @patch("ggshield.cmd.secret.scan.ai_hook.AIHookScanner")
+    @patch("ggshield.cmd.secret.scan.ai_hook.SecretScanner")
+    @patch("ggshield.cmd.secret.scan.ai_hook.create_client_from_config")
+    def test_a_status_that_cannot_be_recorded_changes_no_answer(
+        self, _client: MagicMock, _scanner: MagicMock, mock_hook_scanner, _record
+    ):
+        """
+        GIVEN recording the status raises
+        WHEN the hook scans an event
+        THEN it still exits with the scan's own code and nothing else
+        """
+        mock_hook_scanner.return_value.scan.return_value = 2
+        result = CliRunner().invoke(
+            cli, ["secret", "scan", "ai-hook"], input=CLAUDE_PRE_TOOL_USE_PAYLOAD
+        )
+        assert result.exit_code == 2
+        assert result.exception is None or isinstance(result.exception, SystemExit)
+
+    @patch("ggshield.cmd.secret.scan.ai_hook.AIHookScanner")
+    @patch("ggshield.cmd.secret.scan.ai_hook.SecretScanner")
+    @patch("ggshield.cmd.secret.scan.ai_hook.create_client_from_config")
+    def test_the_warm_up_and_probes_leave_the_status_alone(
+        self, _client: MagicMock, _scanner: MagicMock, mock_hook_scanner: MagicMock
+    ):
+        """
+        GIVEN the setup warm-up, then a probe
+        WHEN the hook runs each
+        THEN no agent status is written
+        """
+        from ggshield.verticals.ai.installation import _WARM_UP_EVENT
+
+        mock_hook_scanner.return_value.outcome = "scanned"
+        mock_hook_scanner.return_value.scan.return_value = 0
+        CliRunner().invoke(cli, ["secret", "scan", "ai-hook"], input=_WARM_UP_EVENT)
+        CliRunner(env={"GGSHIELD_AI_HOOK_PROBE": "abc"}).invoke(
+            cli, ["secret", "scan", "ai-hook"], input=CLAUDE_PRE_TOOL_USE_PAYLOAD
+        )
+        assert read_status("claude-code") is None
 
     @pytest.mark.parametrize(("allowed", "guarded"), [("1", False), (None, True)])
     def test_keychain_dialogs_follow_the_warm_up_variable(

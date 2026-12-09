@@ -32,6 +32,7 @@ from ggshield.core.text_utils import pluralize
 
 from .agents import AGENTS, Agent
 from .models import SETUP_WARM_UP_SESSION_ID
+from .status import mark_configured
 
 
 @dataclass
@@ -258,6 +259,8 @@ def install_hooks(
     if warning := result.agent.post_install_warning(mode):
         ui.display_warning(warning)
 
+    if mode == "global":
+        mark_configured(name)
     # A slot another command holds is only warned about: doctor reports it, and one
     # agent must not fail setup, and skip its auth preflight, for every other agent.
     return 0
