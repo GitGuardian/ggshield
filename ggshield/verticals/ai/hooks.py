@@ -41,6 +41,7 @@ from .models import (
     Tool,
     markdown_hard_breaks,
 )
+from .verify import load_pending
 
 
 AI_HOOK_FAILURE_POLICY_ENV_VAR = "GITGUARDIAN_AI_HOOK_FAILURE_POLICY"
@@ -733,6 +734,13 @@ _POST_TEMPLATES: Dict[Optional[Tool], str] = {
 }
 
 
+def _content_or_empty(scannable: Scannable) -> str:
+    try:
+        return scannable.content
+    except Exception:
+        return ""
+
+
 def _tool_file_path(payload: HookPayload) -> str:
     """The path the agent sent in `tool_input`, else the payload identifier."""
     tool_input = payload.raw.get("tool_input")
@@ -1041,6 +1049,8 @@ class AIHookScanner:
 
         if not to_scan:
             return results
+        # The only cost of `machine doctor --verify` on a normal run: one lookup.
+        verification = load_pending()
 
         # A batch is looked up by url, so each url must appear at most once per round;
         # a repeat waits for the next round. Today's parsers never repeat a url (BASH:
@@ -1073,6 +1083,8 @@ class AIHookScanner:
                     # Scan said nothing about this document (skipped or degraded): not
                     # a verdict, so nothing to cache and nothing to block on.
                     continue
+                if verification:
+                    verification.record(payloads[index], _content_or_empty(scannable))
                 # One document can hold the same value twice (a Claude Code Edit
                 # output has the file and its diff); that is one secret to report,
                 # keyed like `ignored_matches`.
