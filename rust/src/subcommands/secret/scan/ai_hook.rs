@@ -13,6 +13,7 @@
 
 mod api;
 mod binary_extensions;
+mod claude_tool_output;
 pub mod config;
 mod context;
 mod debounce;
