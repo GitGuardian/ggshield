@@ -8,7 +8,9 @@
 
 #![allow(dead_code, reason = "some items have no user until more commands scan")]
 
+mod binary_extensions;
 mod config;
+mod exclusions;
 mod output_handler;
 mod pipeline;
 mod scan_cache;
@@ -17,9 +19,11 @@ mod scannable;
 mod scanner;
 mod secret;
 
+pub use binary_extensions::has_binary_extension;
 pub use config::{
     AiHookFailurePolicy, DEFAULT_IGNORED_PATHS, IgnoredMatch, OutputFormat, SecretScanConfig,
 };
+pub use exclusions::Exclusions;
 pub use output_handler::{OutputHandler, output_handlers};
 pub use pipeline::{Pipeline, Summary};
 pub use scan_cache::{CacheKey, ScanCache};
