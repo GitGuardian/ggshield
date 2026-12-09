@@ -22,7 +22,7 @@ use serde_json::Value;
 use crate::dispatch::REDACT_SESSION_ARGS;
 use crate::subcommands::secret::scan::ai_hook::api::Secret;
 use crate::subcommands::secret::scan::ai_hook::payload::{AGENTS, Agent, EventType, Payload};
-use crate::subcommands::secret::scan::ai_hook::{vibe, vibe_session};
+use crate::subcommands::secret::scan::ai_hook::{vibe, vibe_session, vibe_store};
 
 /// The smallest default pipe buffer (macOS): a job this size is written at
 /// once, whether or not the helper reads it.
@@ -84,6 +84,9 @@ struct Job {
     /// Plain-text copies of a tool output, such as Claude Code's large outputs.
     extra_files: Vec<PathBuf>,
     values: Vec<String>,
+    /// The values are a blocked tool call's arguments, which Vibe also keeps in
+    /// its hashed store.
+    blocked_call: bool,
 }
 
 /// The events whose values the helper knows where to find, on the systems it
@@ -92,8 +95,8 @@ fn supports(agent: Agent, event_type: EventType) -> bool {
     cfg!(unix)
         && match agent {
             Agent::Claude | Agent::Codex => true,
-            // Only a withheld output sits in Vibe's journal.
-            Agent::Vibe => event_type == EventType::PostToolUse,
+            // A withheld output, or a blocked call's arguments.
+            Agent::Vibe => matches!(event_type, EventType::PreToolUse | EventType::PostToolUse),
             _ => false,
         }
 }
@@ -147,6 +150,7 @@ fn job(payloads: &[Payload], secrets: &[Secret]) -> Option<Vec<u8>> {
             .into_iter()
             .collect(),
         values: Vec::new(),
+        blocked_call: first.event_type == EventType::PreToolUse,
     };
     for value in secrets.iter().filter_map(most_sensitive) {
         job.values.push(value.into());
@@ -237,6 +241,12 @@ fn redact_job(job: &Job, watch: &Watch) {
         return;
     };
     match agent {
+        Agent::Vibe if job.blocked_call => vibe_store::redact(
+            &job.transcript_path,
+            &root,
+            &needles(&job.values),
+            &vibe_session::WAIT,
+        ),
         Agent::Vibe => vibe_session::redact(
             &job.transcript_path,
             &root,
@@ -421,7 +431,7 @@ pub(super) fn redact_range(
 
 /// `line` with every needle replaced by as many `*` bytes, or `None` when it
 /// holds none or would no longer parse.
-fn redact_line(line: &[u8], needles: &[String], format: Format) -> Option<String> {
+pub(super) fn redact_line(line: &[u8], needles: &[String], format: Format) -> Option<String> {
     let text = std::str::from_utf8(line).ok()?;
     let redacted = needles.iter().fold(text.to_string(), |text, needle| {
         text.replace(needle.as_str(), &"*".repeat(needle.len()))
@@ -513,6 +523,7 @@ mod tests {
             session_id: session_id.into(),
             extra_files: Vec::new(),
             values: values.iter().map(|v| v.to_string()).collect(),
+            blocked_call: false,
         }
     }
 
@@ -541,6 +552,16 @@ mod tests {
     )]
     fn picks_the_most_sensitive_match(matches: &[(&str, &str)], expected: Option<&str>) {
         assert_eq!(most_sensitive(&secret(matches)), expected);
+    }
+
+    /// GIVEN a Vibe event
+    /// WHEN the hook decides whether to start the helper
+    /// THEN it does for a blocked call and a withheld output, not a prompt.
+    #[test]
+    fn vibe_tool_events_are_supported() {
+        assert!(supports(Agent::Vibe, EventType::PreToolUse));
+        assert!(supports(Agent::Vibe, EventType::PostToolUse));
+        assert!(!supports(Agent::Vibe, EventType::UserPrompt));
     }
 
     /// GIVEN a Claude Code PostToolUse whose large output was saved to a file
@@ -582,7 +603,7 @@ mod tests {
         let codex: Job = serde_json::from_slice(&codex).expect("job json");
         assert_eq!(codex.subagent_transcript_path, None);
         assert!(super::job(&[payload(Agent::Cursor, raw.clone())], &secrets).is_none());
-        // Vibe: none for a path that holds no Vibe store, nor on pre_tool.
+        // Vibe: none for a path that holds no Vibe store, on either event.
         assert!(super::job(&[payload(Agent::Vibe, raw.clone())], &secrets).is_none());
         let mut pre_tool = payload(Agent::Vibe, raw);
         pre_tool.event_type = EventType::PreToolUse;
