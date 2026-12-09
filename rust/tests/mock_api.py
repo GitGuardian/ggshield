@@ -1,7 +1,8 @@
 """A localhost stand-in for the GitGuardian API.
 
 Serves just enough of /v1 for both the Python hook and ggshield-hook to run a
-full scan without a single byte leaving the machine.
+full scan without a single byte leaving the machine, and for `auth login
+--method token`, `api-status` and `quota` to succeed.
 
   MODE=clean   -> no policy breaks
   MODE=secret  -> one "AWS Keys" policy break, with matches located in the
@@ -56,6 +57,25 @@ API_TOKEN = {
     "member_id": 1,
     "creator_id": 1,
     "scopes": ["scan"],
+}
+
+# GET /v1/token, which `auth login --method token` checks. It spells the
+# scopes `scope`.
+TOKEN = {
+    "id": "00000000-0000-4000-8000-000000000000",
+    "name": "mock",
+    "account_id": 1,
+    "type": "personal_access_token",
+    "scope": ["scan"],
+    "created_at": "2024-01-01T00:00:00+00:00",
+    "expire_at": None,
+    "revoked_at": None,
+    "member_id": 1,
+    "creator_id": 1,
+}
+
+QUOTA = {
+    "content": {"count": 1, "limit": 5000, "remaining": 4999, "since": "2024-01-01"}
 }
 
 
@@ -164,6 +184,12 @@ class Handler(BaseHTTPRequestHandler):
             self._send(METADATA)
         elif "api_tokens" in self.path:
             self._send(API_TOKEN)
+        elif self.path.endswith("/v1/token"):
+            self._send(TOKEN)
+        elif self.path.endswith("/v1/health"):
+            self._send({"detail": "Valid API key."})
+        elif self.path.endswith("/v1/quotas"):
+            self._send(QUOTA)
         else:
             self._send({"detail": "not found"}, 404)
 
