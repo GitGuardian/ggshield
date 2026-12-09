@@ -233,13 +233,7 @@ impl<'a> ApiClientBuilder<'a> {
                 (token_response, Some(metadata))
             }),
         };
-        let metadata = metadata.transpose().map_err(|error| {
-            let error = Error::from(error);
-            match error.is_unauthorized() {
-                true => error.context("Invalid GitGuardian API key."),
-                false => error,
-            }
-        })?;
+        let metadata = metadata.transpose().map_err(metadata_failure)?;
         let (current_token, versions) = token_response?;
         let current_token = current_token.map_err(|error| {
             let error = Error::from(ClientError::Api(error));
@@ -326,6 +320,18 @@ fn login_command(instance: &DashboardUrl) -> String {
         "ggshield auth login".to_owned()
     } else {
         format!("ggshield auth login --instance {instance}")
+    }
+}
+
+/// Returns the error of a failed request for the metadata of the instance. An
+/// answer that is not the metadata, such as the page of a proxy, means that the
+/// instance URL is wrong.
+fn metadata_failure(error: ClientError) -> Error {
+    let error = Error::from(error);
+    match error.cause() {
+        Cause::Unauthorized => error.context("Invalid GitGuardian API key."),
+        Cause::ServerUnavailable(_) => error,
+        _ => error.context("GitGuardian server is not responding as expected."),
     }
 }
 
