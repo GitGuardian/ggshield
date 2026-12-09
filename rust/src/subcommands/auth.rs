@@ -1,6 +1,5 @@
 //! `ggshield auth`: the commands that manage authentication.
 
-mod api;
 pub mod login;
 pub mod logout;
 

@@ -17,10 +17,10 @@ use crate::error::{Cause, Error};
 use crate::exit_code::{ExitCode, ExitCodePolicy, Failure};
 use crate::output::Output;
 use crate::services::{Services, login_command};
-use crate::subcommands::auth::api::RevokeToken;
 use crate::subcommands::auth::{OS_STORE, connection_error, user_tokens};
 use crate::subcommands::build_config_and_services;
 use crate::telemetry::Telemetry;
+use gitguardian_api::api::v1::token::RevokeToken;
 
 /// The cached auth checks, in the cache directory.
 const AUTH_CHECK_CACHE: &str = "auth_check.yaml";
