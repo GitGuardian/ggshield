@@ -1,0 +1,7 @@
+exit_code: 3
+stdout: full
+stderr:
+  contains:
+  - The token for '{{mock_url}}' is in the
+  - GGSHIELD_NO_KEYRING
+  - auth logout --no-revoke
