@@ -11,7 +11,8 @@
    Detector documentation: https://docs.gitguardian.com/secrets-detection/secrets-detection-engine/detectors/generics/generic_high_entropy_secret
    Ignored: Match ignored via local .gitguardian yaml
 
-    | @@ -0,0 +1 @@
-  1 | +GITHUB_CLIENT_SECRET=7dfc7a8**************************99def9a
-                            |________________apikey________________|
+ |
+ |     | @@ -0,0 +1 @@
+ |   1 | +GITHUB_CLIENT_SECRET=7dfc7a8**************************99def9a
+ |                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ apikey
 

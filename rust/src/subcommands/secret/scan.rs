@@ -1,6 +1,7 @@
 pub mod ai_hook;
 pub mod config;
 pub mod docset;
+pub mod pre_commit;
 
 use clap::{ArgMatches, Args, Subcommand};
 
@@ -11,6 +12,7 @@ use crate::exit_code::{ExitCode, ExitCodePolicy, Failure};
 use crate::subcommands::build_config_and_services;
 use crate::subcommands::secret::scan::config::SecretScanArgs;
 use crate::subcommands::secret::scan::docset::SecretScanDocsetArgs;
+use crate::subcommands::secret::scan::pre_commit::SecretScanPreCommitArgs;
 use crate::ui::Ui;
 
 /// The arguments of `ggshield secret scan`. Its options are also accepted after the
@@ -32,10 +34,11 @@ pub enum SecretScanSubcommand {
     ///
     /// [1]: https://docs.gitguardian.com/ggshield-docs/integrations/other-data-sources/other-data-sources
     Docset(SecretScanDocsetArgs),
+    PreCommit(SecretScanPreCommitArgs),
 }
 
-/// Runs a secret scan command and applies the exit code policy of scans to its
-/// result. An error while loading the sources gets the default policy.
+/// Runs a secret scan command and applies the exit code policy of the command to
+/// its result. An error while loading the sources gets the default policy.
 pub fn run(
     command: SecretScanCommand,
     matches: ArgMatches,
@@ -45,11 +48,22 @@ pub fn run(
         Ok(sources) => sources,
         Err(error) => return ExitCodePolicy::default().apply(Err(error)),
     };
-    let policy = match ExitCodePolicy::new(&sources) {
+    let policy = match &command.command {
+        SecretScanSubcommand::Docset(_) => ExitCodePolicy::new(&sources),
+        SecretScanSubcommand::PreCommit(args) => {
+            args.fail_on_server_error.exit_code_policy(&sources)
+        }
+    };
+    let policy = match policy {
         Ok(policy) => policy,
         Err(error) => return ExitCodePolicy::default().apply(Err(error)),
     };
-    policy.apply(run_command(command, &sources, command_info))
+    policy.apply(run_command(
+        command,
+        &sources,
+        command_info,
+        policy.fail_on_server_error,
+    ))
 }
 
 /// Runs a secret scan command with the config and the services of `sources`. Returns
@@ -60,6 +74,7 @@ fn run_command(
     command: SecretScanCommand,
     sources: &Sources,
     command_info: CommandInfo,
+    fail_on_server_error: bool,
 ) -> Result<ExitCode, Error> {
     let (config, services) = build_config_and_services(sources)?;
     check_max_commits_for_hook(sources, &services.ui)?;
@@ -71,6 +86,15 @@ fn run_command(
         SecretScanSubcommand::Docset(args) => {
             docset::run(args, scan_args, sources, config, &services, command_info)
         }
+        SecretScanSubcommand::PreCommit(args) => pre_commit::run(
+            args,
+            scan_args,
+            sources,
+            config,
+            &services,
+            command_info,
+            fail_on_server_error,
+        ),
     };
     let rejected = match &result {
         Ok(summary) => summary

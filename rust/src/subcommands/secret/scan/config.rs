@@ -7,11 +7,59 @@ use clap::Args;
 use uuid::Uuid;
 
 use crate::config::ConfigParameterValue::CommandArg;
-use crate::config::{Config, Setting, Sources};
+use crate::config::{Boolish, Config, Setting, Sources};
 use crate::error::Error;
+use crate::exit_code::ExitCodePolicy;
 use crate::scan_pipeline::{
     AiHookFailurePolicy, DEFAULT_IGNORED_PATHS, IgnoredMatch, OutputFormat, SecretScanConfig,
 };
+
+/// The `--fail-on-server-error` option of the git hook and CI scan commands.
+#[derive(Debug, Default, Args)]
+pub struct FailOnServerErrorArgs {
+    /// Whether git hook and CI scan commands should fail when the GitGuardian server
+    /// is unreachable or does not scan the content (rate limit, 5xx response, or a
+    /// refusal from a proxy, gateway or firewall). When disabled, the command exits
+    /// with code 0 and a warning is displayed instead of blocking the git operation.
+    /// Defaults to enabled. Can also be set with the
+    /// `GITGUARDIAN_FAIL_ON_SERVER_ERROR` environment variable.
+    #[arg(long, overrides_with = "no_fail_on_server_error")]
+    fail_on_server_error: bool,
+    #[arg(long, overrides_with = "fail_on_server_error", hide = true)]
+    no_fail_on_server_error: bool,
+}
+
+impl FailOnServerErrorArgs {
+    /// Returns the exit code policy of scans, with `fail_on_server_error` from the
+    /// options, `GITGUARDIAN_FAIL_ON_SERVER_ERROR` or `secret.fail_on_server_error`.
+    pub fn exit_code_policy(&self, sources: &Sources) -> Result<ExitCodePolicy, Error> {
+        Ok(ExitCodePolicy {
+            fail_on_server_error: self.fail_on_server_error(sources)?,
+            ..ExitCodePolicy::new(sources)?
+        })
+    }
+
+    /// Whether an unavailable server fails the command. Fails if
+    /// `GITGUARDIAN_FAIL_ON_SERVER_ERROR` is not a `Boolish`.
+    fn fail_on_server_error(&self, sources: &Sources) -> Result<bool, Error> {
+        if self.fail_on_server_error {
+            return Ok(true);
+        }
+        if self.no_fail_on_server_error {
+            return Ok(false);
+        }
+        let fail_on_server_error = sources
+            .setting(
+                Setting::new()
+                    .variable("GITGUARDIAN_FAIL_ON_SERVER_ERROR")
+                    .ignore_empty_variable()
+                    .key("secret.fail_on_server_error")
+                    .default_value(Boolish(true)),
+            )
+            .map_err(|error| error.context("option --fail-on-server-error"))?;
+        Ok(fail_on_server_error.value().0)
+    }
+}
 
 #[derive(Debug, Default, Args)]
 pub struct SecretScanArgs {
