@@ -5,7 +5,7 @@ use std::thread;
 use std::time::Duration;
 
 use gg_credential_store::{
-    Cause as StoreCause, Credential, CredentialStore, ReadRequest, SkipReason,
+    Cause as StoreCause, Credential, CredentialStore, ReadRequest, SkipReason, Source,
 };
 use gg_fs::locations::{Dir, Locations};
 use gg_url::{ApiUrl, DashboardUrl};
@@ -84,36 +84,118 @@ impl Services {
         })
     }
 
-    /// Returns a client for the instance of `config`, with a token that has
-    /// `required_scopes`. The client sends `telemetry` with every request and
-    /// retries a failed request up to five times.
-    /// Fails if no token is available, the API rejects it, a scope is missing or the
-    /// metadata of the instance cannot be fetched.
-    ///
-    /// A successful check of the token is kept for five minutes, with the metadata of
-    /// the instance. While it is valid, the API is not asked again. Otherwise the
-    /// token and the metadata are requested at the same time.
-    pub fn api_client(
-        &self,
-        config: &Config,
-        required_scopes: &[ApiTokenScope],
-        telemetry: &Telemetry,
-    ) -> Result<ApiClient, Error> {
-        let instance = config.instance.value();
-        let mut read_request = ReadRequest::default()
-            .with_required_scopes(required_scopes.iter().map(ToString::to_string));
-        if let Some(explicit_token) = config.api_key.value() {
-            read_request = read_request.with_explicit_token(explicit_token.expose());
+    /// Starts a client of the GitGuardian API for the instance of `config`. Every
+    /// request of the client carries the headers of `telemetry`.
+    pub fn api_client<'a>(
+        &'a self,
+        config: &'a Config,
+        telemetry: &'a Telemetry,
+    ) -> ApiClientBuilder<'a> {
+        ApiClientBuilder {
+            services: self,
+            config,
+            instance: config.instance.value(),
+            telemetry,
+            token: None,
+            required_scopes: &[],
+            retry_policy: retry_policy(),
         }
-        let credential = self.read_token(config, &read_request)?;
-        let api_url = ApiUrl::from(instance.clone());
-        let client = self.client(config, &credential.token, telemetry)?;
+    }
+
+    /// Returns the token that `request` asks for, for `instance`. Without a token,
+    /// or with an expired one, the error tells how to get one.
+    pub fn read_token(
+        &self,
+        instance: &DashboardUrl,
+        request: &ReadRequest,
+    ) -> Result<Credential, Error> {
+        self.credential_store
+            .read(instance, request)
+            .map_err(|error| match error.cause() {
+                StoreCause::NoToken => missing_api_key(instance, None),
+                StoreCause::MachineTokenSkipped(reason) => missing_api_key(instance, Some(reason)),
+                StoreCause::Expired(_) => authentication_expired(instance),
+                _ => Error::from(error),
+            })
+    }
+
+    /// Removes the stored check of the token, so that the next command asks the API
+    /// again. Called when the API rejected the token.
+    pub fn invalidate_auth_check(&self) {
+        if let Some(cache) = &self.auth_check_cache {
+            cache.invalidate();
+        }
+    }
+}
+
+/// Builds a client of the GitGuardian API. By default the client sends the token of
+/// the user, from the credential store or `GITGUARDIAN_API_KEY`, and retries a failed
+/// request up to five times.
+#[must_use]
+pub struct ApiClientBuilder<'a> {
+    services: &'a Services,
+    config: &'a Config,
+    instance: &'a DashboardUrl,
+    telemetry: &'a Telemetry,
+    token: Option<&'a str>,
+    required_scopes: &'a [ApiTokenScope],
+    retry_policy: RetryPolicy,
+}
+
+impl<'a> ApiClientBuilder<'a> {
+    /// Talks to `instance`, which the command resolved itself, instead of the
+    /// instance of the config.
+    pub fn instance(mut self, instance: &'a DashboardUrl) -> Self {
+        self.instance = instance;
+        self
+    }
+
+    /// Sends `token`, a token that the command already has, instead of the token of
+    /// the user. A check of this token is never cached.
+    pub fn token(mut self, token: &'a str) -> Self {
+        self.token = Some(token);
+        self
+    }
+
+    /// Requires a token that grants `scopes`. The credential store skips a machine
+    /// token without them, and the check fails if the token lacks one.
+    pub fn scopes(mut self, scopes: &'a [ApiTokenScope]) -> Self {
+        self.required_scopes = scopes;
+        self
+    }
+
+    /// Sends each request of the client once, for a call that must not reach the API
+    /// twice. The check of the token still retries.
+    pub fn without_retries(mut self) -> Self {
+        self.retry_policy = RetryPolicy::new(0);
+        self
+    }
+
+    /// Returns the client without checking the token.
+    pub fn build(self) -> Result<Client, Error> {
+        let (client, _) = self.client()?;
+        Ok(client.with_retry_policy(self.retry_policy))
+    }
+
+    /// Returns the client after checking its token. Fails if the API rejects the
+    /// token, a required scope is missing or the metadata of the instance cannot be
+    /// fetched.
+    ///
+    /// A successful check of the user's token is kept for five minutes, with the
+    /// metadata of the instance. While it is valid, the API is not asked again.
+    /// Otherwise the token and the metadata are requested at the same time.
+    pub fn check(self) -> Result<ApiClient, Error> {
+        let (client, token) = self.client()?;
+        let api_url = ApiUrl::from(self.instance.clone());
+        let required_scopes = self.required_scopes;
 
         let cache_key = api_url.to_string();
-        let cached = self
+        let auth_check_cache = self
+            .services
             .auth_check_cache
             .as_ref()
-            .and_then(|cache| cache.load(&cache_key, &credential.token));
+            .filter(|_| self.token.is_none());
+        let cached = auth_check_cache.and_then(|cache| cache.load(&cache_key, &token));
         let required: Vec<String> = required_scopes.iter().map(ToString::to_string).collect();
         if let Some(check) = &cached
             && (required.is_empty()
@@ -123,9 +205,9 @@ impl Services {
                     .is_some_and(|scopes| required.iter().all(|scope| scopes.contains(scope))))
         {
             return Ok(ApiClient {
-                client,
+                client: client.with_retry_policy(self.retry_policy),
                 api_url,
-                token: credential.token,
+                token,
                 check: check.clone(),
             });
         }
@@ -176,73 +258,57 @@ impl Services {
             secrets_engine_version: versions.secrets_engine_version,
             ..instance_check.unwrap_or_default()
         };
-        if let Some(cache) = &self.auth_check_cache {
-            cache.store(&cache_key, &credential.token, &check);
+        if let Some(cache) = auth_check_cache {
+            cache.store(&cache_key, &token, &check);
         }
 
         Ok(ApiClient {
-            client,
+            client: client.with_retry_policy(self.retry_policy),
             api_url,
-            token: credential.token,
+            token,
             check,
         })
     }
 
-    /// Returns the token that `request` asks for, for the instance of `config`.
-    /// Without a token, or with an expired one, the error tells how to get one.
-    pub fn read_token(&self, config: &Config, request: &ReadRequest) -> Result<Credential, Error> {
-        let instance = config.instance.value();
-        self.credential_store
-            .read(instance, request)
-            .map_err(|error| match error.cause() {
-                StoreCause::NoToken => missing_api_key(instance, None),
-                StoreCause::MachineTokenSkipped(reason) => missing_api_key(instance, Some(reason)),
-                StoreCause::Expired(_) => authentication_expired(instance),
-                _ => Error::from(error),
-            })
-    }
-
-    /// Returns a client for the instance of `config` that sends `token` and the
-    /// headers of `telemetry`, without checking the token. The client retries a failed
-    /// request up to five times.
-    pub fn client(
-        &self,
-        config: &Config,
-        token: &str,
-        telemetry: &Telemetry,
-    ) -> Result<Client, Error> {
-        self.client_for(config.instance.value(), token, telemetry)
-    }
-
-    /// Returns a client for `instance`, which the command resolved itself, that
-    /// sends `token` and the headers of `telemetry`, without checking the token.
-    /// The client retries a failed request up to five times.
-    pub fn client_for(
-        &self,
-        instance: &DashboardUrl,
-        token: &str,
-        telemetry: &Telemetry,
-    ) -> Result<Client, Error> {
-        let api_url = ApiUrl::from(instance.clone());
-        let mut api_config = ApiConfig::with_api_url(token, &api_url)
+    /// Returns a client with the default retry policy, and the token it sends. The
+    /// headers of a machine token from the credential store carry its machine ID.
+    fn client(&self) -> Result<(Client, String), Error> {
+        let (token, telemetry) = match self.token {
+            Some(token) => (token.to_owned(), self.telemetry.clone()),
+            None => {
+                let mut read_request = ReadRequest::default()
+                    .with_required_scopes(self.required_scopes.iter().map(ToString::to_string));
+                if let Some(explicit_token) = self.config.api_key.value() {
+                    read_request = read_request.with_explicit_token(explicit_token.expose());
+                }
+                let credential = self.services.read_token(self.instance, &read_request)?;
+                let telemetry = match &credential.source {
+                    Source::MachineOsStore { machine_id } | Source::MachineFile { machine_id } => {
+                        self.telemetry.clone().with_machine_id(machine_id)
+                    }
+                    _ => self.telemetry.clone(),
+                };
+                (credential.token, telemetry)
+            }
+        };
+        let api_url = ApiUrl::from(self.instance.clone());
+        let mut api_config = ApiConfig::with_api_url(&token, &api_url)
             .map_err(|error| Error::from(Cause::InvalidSetting(Box::new(error))))?;
         api_config.headers_mut().extend(telemetry.headers());
-        let retry_policy = RetryPolicy::new(5)
-            .with_initial_backoff(Duration::from_secs(1))
-            .with_max_backoff(Duration::from_secs(8))
-            .with_max_jitter(Duration::from_millis(500));
-        Ok(Client::with_agent(api_config, self.agent.clone()).with_retry_policy(retry_policy))
-    }
-
-    /// Removes the stored check of the token, so that the next command asks the API
-    /// again. Called when the API rejected the token.
-    pub fn invalidate_auth_check(&self) {
-        if let Some(cache) = &self.auth_check_cache {
-            cache.invalidate();
-        }
+        let client = Client::with_agent(api_config, self.services.agent.clone())
+            .with_retry_policy(retry_policy());
+        Ok((client, token))
     }
 }
 
+/// The default retry policy: up to five retries, with a backoff from one to eight
+/// seconds.
+fn retry_policy() -> RetryPolicy {
+    RetryPolicy::new(5)
+        .with_initial_backoff(Duration::from_secs(1))
+        .with_max_backoff(Duration::from_secs(8))
+        .with_max_jitter(Duration::from_millis(500))
+}
 /// The command that logs in to `instance`.
 fn login_command(instance: &DashboardUrl) -> String {
     if *instance == DashboardUrl::default() {

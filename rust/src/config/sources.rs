@@ -124,6 +124,22 @@ impl Sources {
             .collect()
     }
 
+    /// Returns the sources without the values of `.env`.
+    pub fn without_dot_env(self) -> Self {
+        Self {
+            dot_env: None,
+            ..self
+        }
+    }
+
+    /// Returns the sources without the root keys `keys` of the local config file.
+    pub fn without_local_keys(self, keys: &[&str]) -> Self {
+        Self {
+            local: self.local.map(|file| file.without_keys(keys)),
+            ..self
+        }
+    }
+
     pub fn setting<T, D: DefaultState>(
         &self,
         setting: Setting<T, D>,

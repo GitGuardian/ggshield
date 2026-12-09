@@ -43,9 +43,9 @@ MSI accepts `X.Y.Z` only, so the candidate and the final release share their MSI
 
 We use [PyInstaller](https://pyinstaller.org) to generate the standalone executable.
 
-The `ggshield` entry point is a small native (Rust) dispatcher. It answers the
-time-critical `secret scan ai-hook` command itself and delegates every other
-command to the bundled PyInstaller launcher (`ggshield-py`).
+The `ggshield` entry point is a native (Rust) executable. It runs the commands
+implemented in Rust and delegates every other command to the bundled PyInstaller
+launcher (`ggshield-py`).
 
 ## Signing
 

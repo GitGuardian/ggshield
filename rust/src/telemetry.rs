@@ -74,6 +74,16 @@ impl Telemetry {
         }
     }
 
+    /// Returns the telemetry with `machine_id` as the identifier of the machine. The
+    /// API requires the machine of a machine access token with each request of that
+    /// token.
+    pub fn with_machine_id(self, machine_id: &str) -> Self {
+        Self {
+            machine_id: Some(machine_id.to_owned()),
+            ..self
+        }
+    }
+
     /// Returns the telemetry with the secret scan settings `options`.
     pub fn with_scan_options(self, options: ScanOptions) -> Self {
         Self {

@@ -7,6 +7,7 @@ use std::error::Error as StdError;
 use std::io;
 use std::path::PathBuf;
 
+use gg_machine_info::MachineIdError;
 use gg_url::DashboardUrl;
 use gitguardian_api::models::api_token::scope::ApiTokenScope;
 
@@ -87,6 +88,16 @@ pub enum Cause {
     UnexpectedResponse(#[source] serde_json::Error),
     #[error("internal error")]
     Internal,
+    #[error("machine access tokens are not available on this workspace")]
+    MachineTokensUnavailable,
+    #[error("GitGuardian refused to enroll this machine: {0}")]
+    EnrollmentRefused(String),
+    #[error("another machine of the workspace is being enrolled")]
+    EnrollmentInProgress,
+    #[error("root or administrator rights are required")]
+    PrivilegesRequired,
+    #[error("ggshield could not identify this machine")]
+    MachineId(#[from] MachineIdError),
     #[error("the native hook does not support {0}")]
     #[cfg_attr(
         any(target_os = "macos", target_os = "linux", windows),

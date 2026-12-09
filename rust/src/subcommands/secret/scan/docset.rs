@@ -51,11 +51,11 @@ pub fn run(
     let docset = Docset::open(&args.files)?;
     let telemetry = Telemetry::new(&command, &secret_scan_config.global)
         .with_scan_options(ScanOptions::from(&secret_scan_config));
-    let api_client = services.api_client(
-        &secret_scan_config.global,
-        &secret_scan_config.required_token_scopes(),
-        &telemetry,
-    )?;
+    let required_scopes = secret_scan_config.required_token_scopes();
+    let api_client = services
+        .api_client(&secret_scan_config.global, &telemetry)
+        .scopes(&required_scopes)
+        .check()?;
     let scanner = Scanner::Api(ApiScanner::new(api_client, &secret_scan_config));
     let output_handlers = output_handlers(&secret_scan_config, command.id, &docset, &services.ui);
     Pipeline::new(None).run(&scanner, docset, output_handlers)

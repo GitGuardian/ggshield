@@ -26,8 +26,8 @@ use gitguardian_api::error::ApiError;
 use gitguardian_api::http::HeaderValue;
 use gitguardian_api::models::api_token::scope::ApiTokenScope;
 use gitguardian_api::models::token_details::TokenDetails;
+use gitguardian_client::Error as ClientError;
 use gitguardian_client::ureq::Client;
-use gitguardian_client::{Error as ClientError, RetryPolicy};
 use regex::Regex;
 
 use crate::cli::{CommandInfo, GGShield};
@@ -150,7 +150,7 @@ fn run_command(
                 cmdline_instance,
                 login_path: String::new(),
             };
-            token_login(services, telemetry, &target, &output)
+            token_login(services, config, telemetry, &target, &output)
         }
         Method::Web | Method::Oob => {
             let target = oauth_target(sources, config, args.sso_url.as_deref())?;
@@ -162,6 +162,7 @@ fn run_command(
 /// Logs in with a token that the person gives: on stdin, or else at a prompt.
 fn token_login(
     services: &Services,
+    config: &Config,
     telemetry: &Telemetry,
     target: &Target,
     output: &Output,
@@ -173,7 +174,7 @@ fn token_login(
     if HeaderValue::try_from(format!("Token {token}")).is_err() {
         return Err(Cause::Unauthorized.into());
     }
-    let client = login_client(services, telemetry, instance, &token)?;
+    let client = login_client(services, config, telemetry, instance, &token)?;
     let details = match client.send(&RetrieveTokenDetails) {
         Ok(details) => details,
         // A status that is not a success: the token is not valid.
@@ -197,13 +198,17 @@ fn token_login(
 /// Python sends each request of a login once: a mistyped instance fails at once.
 fn login_client(
     services: &Services,
+    config: &Config,
     telemetry: &Telemetry,
     instance: &DashboardUrl,
     token: &str,
 ) -> Result<Client, Error> {
-    Ok(services
-        .client_for(instance, token, telemetry)?
-        .with_retry_policy(RetryPolicy::new(0)))
+    services
+        .api_client(config, telemetry)
+        .instance(instance)
+        .token(token)
+        .without_retries()
+        .build()
 }
 
 /// Returns the token on stdin if stdin is not a terminal and the token is not
