@@ -5,9 +5,7 @@ use std::thread;
 use std::time::Duration;
 
 use clap::{ArgAction, Args};
-use gg_credential_store::{
-    Credential, OsStoreErrorReason, ReadRequest, Source, StoreOutcome, TokenInfo, TokenType,
-};
+use gg_credential_store::{Credential, ReadRequest, Source, StoreOutcome, TokenInfo, TokenType};
 use gg_machine_info::{Hostname, MachineId, OperatingSystem, User};
 use gg_url::DashboardUrl;
 use gitguardian_api::api::v1::api_token::RetrieveCurrentApiToken;
@@ -26,6 +24,8 @@ use crate::config::{ApiKey, Config, Setting, Sources};
 use crate::error::{Cause, Error};
 use crate::exit_code::ExitCode;
 use crate::services::Services;
+use crate::subcommands::machine::keychain_failure;
+use crate::subcommands::secret::scan::ai_hook::ApiError as ServerError;
 use crate::telemetry::Telemetry;
 
 const ENROLLMENT_TOKEN: &str = "GITGUARDIAN_ENROLLMENT_TOKEN";
@@ -218,23 +218,32 @@ fn is_enrolled(
 fn enroll(client: &Client, call: &EnrollMachine) -> Result<MachineEnrollment, Error> {
     let mut attempt = 1;
     loop {
-        match client.send(call).map_err(enrollment_error) {
-            Err(error)
-                if attempt < ENROLLMENT_ATTEMPTS
-                    && matches!(error.cause(), Cause::EnrollmentInProgress) =>
-            {
+        match client.send(call) {
+            Err(error) if attempt < ENROLLMENT_ATTEMPTS && is_enrollment_in_progress(&error) => {
                 let jitter = RandomState::new().hash_one(attempt) % RETRY_JITTER_MILLIS;
                 thread::sleep(RETRY_MIN_WAIT + Duration::from_millis(jitter));
                 attempt += 1;
             }
-            result => return result,
+            result => return result.map_err(enrollment_error),
         }
     }
 }
 
+/// Returns whether the API refused an enrollment because another machine of the
+/// workspace is being enrolled.
+fn is_enrollment_in_progress(error: &ClientError) -> bool {
+    matches!(
+        error,
+        ClientError::Api(api_error @ ApiError::Status { status: StatusCode::CONFLICT, .. })
+            if api_error.code().is_some_and(|code| {
+                code.parse() == Ok(MachineAccessTokenErrorCode::MachineEnrollmentInProgress)
+            })
+    )
+}
+
 /// Returns the error for a failed enrollment call. A 404 means the workspace has no
 /// machine access tokens, and a 403 or 409 with a code is a refusal of this machine,
-/// unless another machine of the workspace is being enrolled.
+/// unless another machine of the workspace is being enrolled: the server is then busy.
 /// A machine that is already enrolled does not hold its token, since the command
 /// only enrolls a machine without a usable token.
 fn enrollment_error(error: ClientError) -> Error {
@@ -242,20 +251,24 @@ fn enrollment_error(error: ClientError) -> Error {
         return Cause::from(error).into();
     };
     let detail = api_error.detail().unwrap_or_default().into_owned();
+    if is_enrollment_in_progress(&error) {
+        let busy = ServerError::Status {
+            status: status.as_u16(),
+            detail: Some(detail),
+        };
+        return Error::from(Cause::ServerUnavailable(busy))
+            .context("Another machine of the workspace is being enrolled.")
+            .context("Run the command again later.");
+    }
     match (*status, api_error.code()) {
         (StatusCode::NOT_FOUND, _) => Cause::MachineTokensUnavailable.into(),
         (StatusCode::CONFLICT, Some(code))
             if code.parse() == Ok(MachineAccessTokenErrorCode::MachineAlreadyEnrolled) =>
         {
-            Error::from(Cause::EnrollmentRefused(detail)).context(TOKEN_NOT_HELD)
-        }
-        (StatusCode::CONFLICT, Some(code))
-            if code.parse() == Ok(MachineAccessTokenErrorCode::MachineEnrollmentInProgress) =>
-        {
-            Error::from(Cause::EnrollmentInProgress).context("Run the command again later.")
+            Error::from(Cause::MachineRefused(detail)).context(TOKEN_NOT_HELD)
         }
         (StatusCode::FORBIDDEN | StatusCode::CONFLICT, Some(_)) => {
-            Cause::EnrollmentRefused(detail).into()
+            Error::from(Cause::MachineRefused(detail)).context("The machine was not enrolled.")
         }
         (StatusCode::UNAUTHORIZED, _) => Error::from(Cause::Unauthorized)
             .context(format!("The API rejected the token in {ENROLLMENT_TOKEN}.")),
@@ -264,19 +277,6 @@ fn enrollment_error(error: ClientError) -> Error {
              endpoints:enroll scope."
         )),
         _ => Cause::from(error).into(),
-    }
-}
-
-fn keychain_failure(reason: &OsStoreErrorReason) -> String {
-    match reason {
-        OsStoreErrorReason::Disabled => "the keychain is disabled".to_owned(),
-        OsStoreErrorReason::UnsupportedCaller => {
-            "this ggshield is not signed by GitGuardian".to_owned()
-        }
-        OsStoreErrorReason::Locked => "the System keychain is locked".to_owned(),
-        OsStoreErrorReason::Unavailable(detail) | OsStoreErrorReason::Refused(detail) => {
-            detail.clone()
-        }
     }
 }
 
@@ -373,7 +373,7 @@ mod tests {
         let error = enroll(&client, &call()).expect_err("already enrolled");
 
         assert_eq!(requests.load(Ordering::SeqCst), 2);
-        assert!(matches!(error.cause(), Cause::EnrollmentRefused(_)));
+        assert!(matches!(error.cause(), Cause::MachineRefused(_)));
     }
 
     /// GIVEN an answer of the API to an enrollment
@@ -385,19 +385,19 @@ mod tests {
         blocked = {
             403,
             r#"{"detail": "This machine is blocked.", "code": "machine_blocked"}"#,
-            ExitCode::EnrollmentRefused
+            ExitCode::MachineRefused
         },
         already_enrolled = {
             409,
             r#"{"detail": "Already enrolled.", "code": "machine_already_enrolled"}"#,
-            ExitCode::EnrollmentRefused
+            ExitCode::MachineRefused
         },
         in_progress = {
             409,
             r#"{"detail": "Another machine is being enrolled.", "code": "machine_enrollment_in_progress"}"#,
             ExitCode::ServerUnavailable
         },
-        unknown_refusal = { 403, r#"{"code": "new_reason"}"#, ExitCode::EnrollmentRefused },
+        unknown_refusal = { 403, r#"{"code": "new_reason"}"#, ExitCode::MachineRefused },
         missing_scope = { 403, r#"{"detail": "Forbidden."}"#, ExitCode::AuthenticationFailure },
         invalid_token = { 401, r#"{"detail": "Invalid API key."}"#, ExitCode::AuthenticationFailure },
         conflict_without_code = { 409, r#"{"detail": "Conflict."}"#, ExitCode::GenericFailure },

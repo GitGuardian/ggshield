@@ -1,6 +1,7 @@
 pub mod enroll;
 
 use clap::{ArgMatches, Args, Subcommand};
+use gg_credential_store::OsStoreErrorReason;
 
 use crate::cli::CommandInfo;
 use crate::config::Sources;
@@ -60,5 +61,19 @@ fn run_command(
     let (config, services) = build_config_and_services(&sources)?;
     match command.command {
         MachineSubcommand::Enroll(_) => enroll::run(&services, &sources, &config, command_info),
+    }
+}
+
+/// Returns why the keychain did not take the machine access token.
+fn keychain_failure(reason: &OsStoreErrorReason) -> String {
+    match reason {
+        OsStoreErrorReason::Disabled => "the keychain is disabled".to_owned(),
+        OsStoreErrorReason::UnsupportedCaller => {
+            "this ggshield is not signed by GitGuardian".to_owned()
+        }
+        OsStoreErrorReason::Locked => "the System keychain is locked".to_owned(),
+        OsStoreErrorReason::Unavailable(detail) | OsStoreErrorReason::Refused(detail) => {
+            detail.clone()
+        }
     }
 }

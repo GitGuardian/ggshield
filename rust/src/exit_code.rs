@@ -13,7 +13,7 @@ pub enum ExitCode {
     AuthenticationFailure,
     ServerUnavailable,
     MachineTokensUnavailable,
-    EnrollmentRefused,
+    MachineRefused,
     GenericFailure,
     Aborted,
 }
@@ -27,7 +27,7 @@ impl From<ExitCode> for i32 {
             ExitCode::AuthenticationFailure => 3,
             ExitCode::ServerUnavailable => 4,
             ExitCode::MachineTokensUnavailable => 5,
-            ExitCode::EnrollmentRefused => 6,
+            ExitCode::MachineRefused => 6,
             ExitCode::GenericFailure => 128,
         }
     }
@@ -114,12 +114,10 @@ impl ExitCodePolicy {
             Cause::InvalidUrlScheme { .. } | Cause::Usage(_) | Cause::InvalidSetting(_) => {
                 ExitCode::UsageFailure
             }
-            Cause::ServerUnavailable(_) | Cause::NotScanned(_) | Cause::EnrollmentInProgress => {
-                ExitCode::ServerUnavailable
-            }
+            Cause::ServerUnavailable(_) | Cause::NotScanned(_) => ExitCode::ServerUnavailable,
             Cause::Aborted => ExitCode::Aborted,
             Cause::MachineTokensUnavailable => ExitCode::MachineTokensUnavailable,
-            Cause::EnrollmentRefused(_) => ExitCode::EnrollmentRefused,
+            Cause::MachineRefused(_) => ExitCode::MachineRefused,
             Cause::UnrecognizedAgent
             | Cause::Config(_)
             | Cause::FileSystem(_)
