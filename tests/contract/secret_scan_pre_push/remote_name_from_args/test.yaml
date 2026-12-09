@@ -1,0 +1,14 @@
+# The first argument names the remote: for a new branch, the commits that no
+# upstream branch has are scanned. origin has no branch, so with origin both
+# commits would be scanned.
+setup:
+  - [git, init, -q]
+  - [git, add, notes.txt]
+  - [git, commit, -q, -m, base]
+  - [git, update-ref, refs/remotes/upstream/main, HEAD]
+  - [git, checkout, -q, -b, feature]
+  - [git, add, config.env]
+  - [git, commit, -q, -m, add config]
+command: [secret, scan, pre-push, upstream, https://example.com/repo.git]
+stdin: |
+  refs/heads/feature 059f25fbc8057f313711cf6cdd42666ffcab77a9 refs/heads/feature 0000000000000000000000000000000000000000

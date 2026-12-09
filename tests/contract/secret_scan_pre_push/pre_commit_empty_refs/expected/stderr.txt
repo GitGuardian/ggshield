@@ -1,0 +1,5 @@
+Warning: Unable to get commit range.
+  before: 
+  after: 
+Skipping pre-push hook
+

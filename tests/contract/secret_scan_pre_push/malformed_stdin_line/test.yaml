@@ -1,0 +1,13 @@
+# A stdin line with two fields instead of four.
+# Python fails with its own unpacking error, exit code 128: only an error is
+# required. stdout is blank: Python prints two blank lines before the error.
+setup:
+  - [git, init, -q]
+  - [git, add, notes.txt]
+  - [git, commit, -q, -m, base]
+  - [git, update-ref, refs/remotes/origin/main, HEAD]
+  - [git, add, config.env]
+  - [git, commit, -q, -m, add config]
+command: [secret, scan, pre-push, origin, https://example.com/repo.git]
+stdin: |
+  refs/heads/main 059f25fbc8057f313711cf6cdd42666ffcab77a9

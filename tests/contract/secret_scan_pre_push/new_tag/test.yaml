@@ -1,0 +1,13 @@
+# Push of a new annotated tag: the local SHA is the tag object, and the commits
+# that no origin branch has are scanned.
+setup:
+  - [git, init, -q]
+  - [git, add, notes.txt]
+  - [git, commit, -q, -m, base]
+  - [git, update-ref, refs/remotes/origin/main, HEAD]
+  - [git, add, config.env]
+  - [git, commit, -q, -m, add config]
+  - [git, tag, -a, v1, -m, release v1]
+command: [secret, scan, pre-push, origin, https://example.com/repo.git]
+stdin: |
+  refs/tags/v1 c342ad0085fede266d72a357cfe2ac22b7aa0bbb refs/tags/v1 0000000000000000000000000000000000000000

@@ -1,0 +1,7 @@
+exit_code: 3
+stdout:
+  matches:
+  - \A\s*\Z
+stderr:
+  contains:
+  - Invalid GitGuardian API key

@@ -1,0 +1,21 @@
+
+commit e1769f74aaba08a552d210a8194eb27f0790902c
+Author: Contract Test <contract-test@example.com>
+Date: Thu Jan 1 00:00:00 2026 +0000
+
+> commit://e1769f74aaba08a552d210a8194eb27f0790902c/legacy.env: 1 secret detected
+
+>> Secret detected: Generic High Entropy Secret
+   Validity: No Checker
+   Occurrences: 1
+   Known by GitGuardian dashboard: NO
+   Incident URL: N/A
+   Secret SHA: 3789b0b7fd9cb7acd903e1090a3b9b1bc1e111aa5c7e806b98858a280a40867a
+   Secret found in vault: No
+   Detector documentation: https://docs.gitguardian.com/secrets-detection/secrets-detection-engine/detectors/generics/generic_high_entropy_secret
+
+    | @@ -0,0 +1,2 @@
+  1 | +# Caf crme brle
+  2 | +GITHUB_CLIENT_SECRET=8304cba**************************95149f8
+                            |________________apikey________________|
+

@@ -1,0 +1,5 @@
+Warning: Unable to get commit range.
+  before: 059f25fbc8057f313711cf6cdd42666ffcab77a9
+  after: deadbeefdeadbeefdeadbeefdeadbeefdeadbeef
+Skipping pre-push hook
+

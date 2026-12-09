@@ -1,0 +1,15 @@
+# PRE_COMMIT_FROM_REF and PRE_COMMIT_TO_REF are set but empty: they are used
+# instead of stdin.
+setup:
+  - [git, init, -q]
+  - [git, add, notes.txt]
+  - [git, commit, -q, -m, base]
+  - [git, update-ref, refs/remotes/origin/main, HEAD]
+  - [git, add, config.env]
+  - [git, commit, -q, -m, add config]
+env:
+  PRE_COMMIT_FROM_REF: ''
+  PRE_COMMIT_TO_REF: ''
+command: [secret, scan, pre-push, origin, https://example.com/repo.git]
+stdin: |
+  refs/heads/main 059f25fbc8057f313711cf6cdd42666ffcab77a9 refs/heads/main 6eaad3d9b1268c8baa4ae402594ddd467d48f700

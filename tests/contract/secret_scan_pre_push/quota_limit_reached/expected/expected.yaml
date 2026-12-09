@@ -1,0 +1,7 @@
+exit_code: 128
+stdout:
+  matches:
+  - \A\s*\Z
+stderr:
+  contains:
+  - no more API calls available

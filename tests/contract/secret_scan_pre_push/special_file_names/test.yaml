@@ -1,0 +1,14 @@
+# File names with a space and non-ASCII characters: scanned and shown.
+setup:
+  - [git, init, -q]
+  - [git, add, notes.txt]
+  - [git, commit, -q, -m, base]
+  - [git, update-ref, refs/remotes/origin/main, HEAD]
+  - [git, add, my config.env, notes_é_😊.txt]
+  - [git, commit, -q, -m, add config]
+command: [secret, scan, pre-push, origin, https://example.com/repo.git]
+stdin: |
+  refs/heads/main fc2b4a741933e10dc3d90e1676a2b7c60f0c71a2 refs/heads/main 6eaad3d9b1268c8baa4ae402594ddd467d48f700
+# api_calls.yaml is hand-written: the scan request and answer of
+# secret_scan_pre_commit/special_file_names, with the pushed commit.
+record_api: false
