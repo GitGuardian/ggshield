@@ -77,18 +77,20 @@ impl ExitCodePolicy {
     }
 
     /// Returns the exit code of a command that finished with `result`. A failure
-    /// keeps its error, which `main` prints.
+    /// keeps its error, which `main` prints. If the server is unavailable and the
+    /// policy does not fail on it, the code is `Success` and the error says that
+    /// the checks are skipped.
     pub fn apply(&self, result: Result<ExitCode, Error>) -> Result<ExitCode, Failure> {
         match result {
             Ok(ExitCode::ScanFoundProblems) if self.exit_zero => Ok(ExitCode::Success),
             Ok(code) => Ok(code),
-            Err(error) => {
-                let code = match Self::exit_code_of(&error) {
-                    ExitCode::ServerUnavailable if !self.fail_on_server_error => ExitCode::Success,
-                    code => code,
-                };
-                Err(Failure { error, code })
-            }
+            Err(error) => match Self::exit_code_of(&error) {
+                ExitCode::ServerUnavailable if !self.fail_on_server_error => Err(Failure {
+                    error: error.context("Skipping ggshield checks."),
+                    code: ExitCode::Success,
+                }),
+                code => Err(Failure { error, code }),
+            },
         }
     }
 
