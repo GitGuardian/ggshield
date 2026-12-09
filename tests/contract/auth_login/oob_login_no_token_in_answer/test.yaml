@@ -1,6 +1,9 @@
 # The token request succeeds but its answer holds no token: the login fails, and nothing is saved.
 # stderr is compared whole, as one regex. With no terminal, Python's hidden prompt also prints
 # "Warning: Password input may be echoed.": that line is optional, nothing else is.
+# The error differs: Python prints "Server did not provide the created token.", Rust prints
+# "failed to deserialize 200 OK response: missing field `key`" with "Unexpected answer from
+# <instance>. Check your instance URL settings." as context.
 command: [auth, login, --method, oob, --token-name, contract-test-token]
 env: { GITGUARDIAN_API_KEY: null }
 stdin: "contract-test-code\n"

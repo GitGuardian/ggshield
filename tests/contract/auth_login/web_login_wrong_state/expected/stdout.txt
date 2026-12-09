@@ -1,3 +1,3 @@
 Complete the login process at:
-  {{mock_url}}/auth/login?response_type=code&client_id=ggshield_oauth&redirect_uri=http%3A%2F%2Flocalhost%3A{{callback_port}}&scope=scan+honeytokens%3Acheck+endpoints%3Asend+ai-discover%3Asend&state=%257B%2522token_name%2522%253A%2520%2522contract-test-token%2522%252C%2520%2522lifetime%2522%253A%2520null%257D&code_challenge={{code_challenge}}&code_challenge_method=S256&auth_mode=ggshield_login&utm_source=cli&utm_medium=login&utm_campaign=ggshield.
+  {{mock_url}}/auth/login?response_type=code&client_id=ggshield_oauth&redirect_uri=http%3A%2F%2Flocalhost%3A{{callback_port}}&scope=scan+honeytokens%3Acheck+endpoints%3Asend+ai-discover%3Asend&state={{state}}&code_challenge={{code_challenge}}&code_challenge_method=S256&auth_mode=ggshield_login&utm_source=cli&utm_medium=login&utm_campaign=ggshield.
 Opening your web browser now...

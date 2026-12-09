@@ -1,4 +1,6 @@
 # The API rejects the token (401): the login fails, and nothing is saved.
+# Python prints "Authentication failed with token." and exits with 128. Rust prints "ggshield could
+# not authenticate to GitGuardian" and exits with 3, the exit code of authentication failures.
 command: [auth, login, --method, token]
 stdin: contract-test-fake-token-login
 # api_calls.yaml is hand-written: logging in needs a token the recording

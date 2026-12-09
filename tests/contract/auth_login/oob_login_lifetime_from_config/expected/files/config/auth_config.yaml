@@ -1,7 +1,7 @@
 default_token_lifetime: 7
 instances:
 - accounts:
-  - expire_at: '2099-06-15T12:30:00+00:00'
+  - expire_at: 2099-06-15T12:30:00Z
     token: contract-test-fake-token-login
     token_name: contract-test-token
     type: personal_access_token

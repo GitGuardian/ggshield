@@ -47,14 +47,15 @@ chrono = { version = "0.4", default-features = false, features = ["std", "clock"
 
 thiserror = "2.0.21"
 gg_url = "0.2.0"
+form_urlencoded = "1"
 gg_fs = "0.4.0"
 dotenv = { package = "dotenv-ng", version = "1.0.0" }
 clap = { version = "4.6.10", features = ["derive"] }
 uuid = { version = "1.24.0", features = ["v4"] }
 gg_credential_store = { git = "https://github.com/GitGuardian/rust-libraries", tag = "gg_credential_store-v0.2.0" }
 gg_machine_info = { git = "https://github.com/GitGuardian/rust-libraries", tag = "gg_machine_info-v0.1.0" }
-gitguardian-client = { version = "0.4.0", default-features = false, features = ["ureq"] }
-gitguardian-api = "0.4.0"
+gitguardian-client = { version = "0.5.0", default-features = false, features = ["ureq"] }
+gitguardian-api = "0.5.0"
 pariter = "0.6.0"
 anstream = "1.0.0"
 anstyle = "1.0.14"
@@ -64,6 +65,13 @@ indicatif = "0.18.6"
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", default-features = false, features = ["fmt", "std", "tracing-log"] }
 indexmap = "2.14.0"
+# Hidden prompts on the terminal (/dev/tty, or CONIN$ and CONOUT$ on Windows),
+# as Python's getpass reads them.
+rpassword = "7.5"
+# The random PKCE verifier of a login. Already in the tree through ring.
+getrandom = "0.2"
+# The PKCE challenge of a login. Already in the tree through ureq.
+base64 = "0.23"
 
 # O_NOFOLLOW and getuid for the cache files' ownership checks, flock for the
 # keyring lock. Already in the tree transitively; std exposes none of them.

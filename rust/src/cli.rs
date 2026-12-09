@@ -6,6 +6,8 @@ use uuid::Uuid;
 
 use crate::exit_code::{ExitCode, Failure};
 use crate::subcommands::api_status::{self, ApiStatusArgs};
+use crate::subcommands::auth::login;
+use crate::subcommands::auth::{AuthCommand, AuthSubcommand};
 use crate::subcommands::secret::scan;
 use crate::subcommands::secret::{SecretCommand, SecretSubcommand};
 
@@ -57,12 +59,16 @@ impl CommandInfo {
 ///
 /// Only a native command without subcommands has a help flag, which clap prints.
 /// `ggshield` and the groups of commands have none: their help comes from Python,
-/// which knows every command.
+/// which knows every command. A group whose subcommands are partly native, such as
+/// `auth`, requires a subcommand, so that `ggshield auth` and its other subcommands
+/// fail the parse and go to Python.
 #[derive(Debug, clap::Subcommand)]
 pub enum Subcommand {
     /// Show API status and version, along with API key and instance sources.
     ApiStatus(ApiStatusArgs),
     Secret(SecretCommand),
+    /// Commands to manage authentication.
+    Auth(AuthCommand),
 }
 
 impl Subcommand {
@@ -75,6 +81,9 @@ impl Subcommand {
             Subcommand::Secret(SecretCommand {
                 command: SecretSubcommand::Scan(command),
             }) => scan::run(command, matches, command_info),
+            Subcommand::Auth(AuthCommand {
+                command: AuthSubcommand::Login(args),
+            }) => login::run(args, matches, command_info),
         }
     }
 }
@@ -128,6 +137,9 @@ mod tests {
         after_a_global_option = { &["ggshield", "--config-path", "x", "api-status", "-h"] },
         nested = { &["ggshield", "secret", "scan", "docset", "--help"] },
         nested_with_group_options = { &["ggshield", "secret", "scan", "--json", "docset", "-h"] },
+        login_long = { &["ggshield", "auth", "login", "--help"] },
+        login_short = { &["ggshield", "auth", "login", "-h"] },
+        login_with_options = { &["ggshield", "auth", "login", "--method", "token", "--help"] },
     )]
     fn the_help_of_a_native_command_is_shown(arguments: &[&str]) {
         let error = GGShield::try_parse_from(arguments).expect_err("help");
@@ -146,6 +158,7 @@ mod tests {
         group = { &["ggshield", "secret", "--help"] },
         nested_group = { &["ggshield", "secret", "scan", "-h"] },
         nested_group_before_a_native_command = { &["ggshield", "secret", "scan", "--help", "docset"] },
+        auth_group = { &["ggshield", "auth", "--help"] },
     )]
     fn the_help_of_ggshield_and_of_groups_is_not_native(arguments: &[&str]) {
         let error = GGShield::try_parse_from(arguments).expect_err("unknown argument");
@@ -187,5 +200,20 @@ mod tests {
             CommandInfo::new(&matches).path,
             "ggshield secret scan docset"
         );
+    }
+
+    /// GIVEN a command line of `ggshield auth` that the native command does not
+    /// handle
+    /// WHEN the command line is parsed
+    /// THEN it fails, which hands it to Python.
+    #[parameterized(
+        group_alone = { &["ggshield", "auth"] },
+        other_subcommand = { &["ggshield", "auth", "logout"] },
+        unknown_method = { &["ggshield", "auth", "login", "--method", "password"] },
+        python_subcommand_help = { &["ggshield", "auth", "logout", "--help"] },
+        negative_lifetime = { &["ggshield", "auth", "login", "--lifetime", "-1"] },
+    )]
+    fn auth_command_lines_for_python_do_not_parse(arguments: &[&str]) {
+        assert!(GGShield::try_parse_from(arguments).is_err());
     }
 }

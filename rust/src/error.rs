@@ -11,6 +11,7 @@ use gg_url::DashboardUrl;
 use gitguardian_api::models::api_token::scope::ApiTokenScope;
 
 use crate::config::ConfigError;
+use crate::subcommands::auth::login::LoginError;
 use crate::subcommands::secret::scan::ai_hook::config::CredentialStoreError;
 use crate::subcommands::secret::scan::ai_hook::{ApiError, HookInputError};
 use crate::tls::TlsError;
@@ -59,6 +60,8 @@ pub enum Cause {
     InvalidUrlScheme { kind: &'static str, url: String },
     #[error(transparent)]
     FileSystem(#[from] gg_fs::Error),
+    #[error("ggshield could not read the input")]
+    Input(#[source] io::Error),
     #[error("ggshield could not write the result")]
     Output(#[source] io::Error),
     #[error(
@@ -90,6 +93,11 @@ pub enum Cause {
         allow(dead_code)
     )]
     Unsupported(String),
+    /// The person ended the input that a prompt waited for.
+    #[error("Aborted!")]
+    Aborted,
+    #[error(transparent)]
+    Login(#[from] LoginError),
 }
 
 impl Error {

@@ -1,11 +1,12 @@
 //! Messages and progress bars for the person who runs a command, on stderr.
 
 mod progress;
+mod prompt;
 
 use std::fmt::Display;
-use std::io::{Result as IoResult, Write, stderr};
+use std::io::{Result as IoResult, Write, stderr, stdin};
 
-use anstream::eprintln;
+use anstream::{eprint, eprintln};
 use anstyle::{AnsiColor, Style};
 use tracing::level_filters::LevelFilter;
 
@@ -17,12 +18,14 @@ const ERROR: Style = AnsiColor::Red.on_default();
 
 const WARNING: Style = AnsiColor::Yellow.on_default();
 
-/// Prints `error` on stderr. A usage error is printed as clap formats it.
+/// Prints `error` on stderr. A usage error is printed as clap formats it, and an
+/// aborted command prints `Aborted!` alone, as in Python.
 pub fn print_error(error: &Error) {
     match error.cause() {
         Cause::Usage(usage) => {
             let _ = usage.print();
         }
+        Cause::Aborted => eprintln!("{error}"),
         _ => eprintln!("{ERROR}Error:{ERROR:#} {error}"),
     }
 }
@@ -68,6 +71,35 @@ impl Ui {
     pub fn verbose(&self, message: impl Display) {
         if self.verbosity >= LevelFilter::DEBUG {
             self.print(message);
+        }
+    }
+
+    /// Asks for a secret after `{text}: ` and returns the first line that is not
+    /// empty, or `None` at the end of the input. As with Python's getpass, the
+    /// prompt is on the terminal of the process and what is typed is hidden, even
+    /// if stdin or stderr is redirected. Without a terminal, the prompt is on stderr
+    /// and a line of stdin is read, so the prompt works in pipes.
+    pub fn prompt_hidden(&self, text: &str) -> IoResult<Option<String>> {
+        let hidden = prompt::has_terminal();
+        loop {
+            let line = self.bars.suspend(|| {
+                if hidden {
+                    return prompt::read_hidden_line(&format!("{text}: "));
+                }
+                eprint!("{text}: ");
+                stderr().flush()?;
+                let line = prompt::read_line(&mut stdin().lock())?;
+                // A line read from a pipe ends no line on stderr: Python ends it,
+                // but not at the end of the input.
+                if line.is_some() {
+                    eprintln!();
+                }
+                Ok(line)
+            })?;
+            match line {
+                Some(line) if line.is_empty() => continue,
+                line => return Ok(line),
+            }
         }
     }
 

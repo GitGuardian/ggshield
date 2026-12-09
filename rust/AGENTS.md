@@ -22,6 +22,8 @@ A command runs in Rust if clap parses its arguments. Other arguments, including 
 
 clap prints the help of a native command while it parses the command line, before the config is loaded. Only the arguments of a native command without subcommands declare a help flag, `-h` and `--help`. `ggshield` and the groups of commands, such as `ggshield secret scan`, have none: clap would show their help with the native commands only. A help request for them fails to parse, so `main` hands it to `ggshield-py`, because only Python knows every command. A new native command declares the help flag in its arguments.
 
+A group whose subcommands are partly native, such as `auth`, requires a subcommand. `ggshield auth` and the Python-only subcommands, such as `ggshield auth logout`, then fail the parse and go to `ggshield-py`. `cli::is_native_help` treats only a leaf command, such as `ggshield auth login`, as native, so `ggshield auth --help` goes to `ggshield-py` too.
+
 ### `cli.rs`
 
 `GGShield` and `Subcommand` define the command line. The command line of a command mirrors the Python one: nested subcommands, and options accepted where Python accepts them. Options that Python accepts on every level are `global = true`.
@@ -52,6 +54,8 @@ Native commands read version 1 and version 2 config files. A file without `versi
 
 `telemetry.rs` holds what ggshield reports about itself with each API request. `Telemetry` has one field for each header: the user agent, the ggshield version, the command ID and path, the operating system, the machine identifier, the user name and, for a scan command, the scan options. The operating system, the machine identifier and the user name come from the `gg_machine_info` crate. A command builds one `Telemetry` and passes it to `Services::api_client` or `Services::client`, so every API request carries it. `to_headers` turns the fields of a value into headers, named with `serde(rename)`.
 
+`Services::client_for(instance, token, telemetry)` builds the same client for an instance that the command resolved itself, such as the instance of an SSO URL.
+
 `tls.rs` builds the HTTP agent. It uses the platform verifier, plus the CA bundle of the config or, without one, the Mozilla roots. Connecting, and each read and write, fail after the API timeout.
 
 ### `output.rs` and `ui.rs`
@@ -80,6 +84,8 @@ A `Progress` is removed from the terminal when it is dropped. The scan drops it 
 
 `ui/progress.rs` holds everything about progress bars, and is the only user of the `indicatif` crate. The `Ui` holds the set of bars and prints each message through it, so a message appears above a bar.
 
+Prompts go through `Ui::prompt_hidden`. As Python's getpass, it prompts on the terminal of the process (`/dev/tty`, or `CONIN$` and `CONOUT$` on Windows) and hides what is typed, even if stdin or stderr is redirected, through `ui/prompt.rs`, the only user of the `rpassword` crate. Without a terminal, it prompts on stderr and reads a line of stdin, so prompts work in pipes and tests. Apart from prompts, a command may read data piped on stdin, such as the token of `ggshield auth login`. The end of the input is `None`: the command then returns `Cause::Aborted`, which `print_error` prints as `Aborted!` and which exits with 1.
+
 Log lines are written with the macros of `tracing`. Without a log output they are dropped. `Config::log_output` is the log output: the file of `--log-file` or `GITGUARDIAN_LOG_FILE`, or else stderr with `--debug`, `--log-file -` or `debug: true` in a config file. A log output also sets the verbosity to its highest level. `log_output::write_log_lines` installs the `tracing` subscriber for it before `Services` are built, so lines written while the config is loaded are dropped. Lines for stderr are written through `Ui::log_writer`. Lines for a file are added at its end.
 
 The subscriber also receives the lines that dependencies write with the `log` crate, such as the HTTP client. It writes the lines of this crate at all levels, and the lines of dependencies up to the debug level. Dependencies must stay at debug: at the trace level the HTTP client writes whole requests, with the token and the scanned content.
@@ -88,7 +94,7 @@ A failure that a command continues after, such as a scan cache that cannot be wr
 
 ### `error.rs` and `exit_code.rs`
 
-`Error` holds a `Cause` and context lines. A cause describes what failed and does not name a command. Commands add context lines instead.
+`Error` holds a `Cause` and context lines. A cause describes what failed and does not name a command. Commands add context lines instead. Error messages do not have to be those of Python: a command uses the generic causes, and adds what is specific to it as context. Only a command with many failures that no other command has owns one `Cause` variant for them, such as `Cause::Login(LoginError)`.
 
 `exit_code.rs` contains the exit codes and how errors map to them. Its public items are `ExitCode`, `ExitCodePolicy` and `Failure`. `ExitCodePolicy::apply` returns the exit code of a command's result, and for an error a `Failure` with the error and its code. The mapping from causes to exit codes is private to this module. A token that a scan request rejects leads to the usage failure code, as in the Python ggshield. A token that the check before the scan rejects leads to the authentication failure code.
 
@@ -108,7 +114,13 @@ The scan commands share the pipeline. The pipeline does not deal with exit codes
 
 `subcommands/secret/scan/` contains the scan commands and `SecretScanArgs`. The options of `SecretScanArgs` are defined on `secret scan` and are `global = true`, so they are also accepted after the scan command, as in Python.
 
+`subcommands/auth.rs` holds the `ggshield auth` group, of which only `login` is native. The other subcommands and the help of the group fail the parse and go to Python. `subcommands/auth/login.rs` holds `ggshield auth login`: the token method and the helpers that the methods share. `subcommands/auth/login/` holds the OAuth methods in `oauth.rs`, the local server of the web method in `callback.rs`, the API calls in `api.rs` and the errors that only a login has in `error.rs`.
+
 `ai_hook` has its own config loading, error messages and mapping from errors to exit codes. It will be moved to the structure above last. Until then, do not change it. It already takes `AiHookFailurePolicy` and `DEFAULT_IGNORED_PATHS` from `scan_pipeline` and `latin1_header_value` from `utils`, so that each exists once. When a new `Cause` is added, add the match arms that its matches require, and nothing else.
+
+### `utils/`
+
+`utils::browser::open` opens a URL with `$BROWSER` or the opener of the platform.
 
 ## Tests
 

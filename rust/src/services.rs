@@ -211,7 +211,19 @@ impl Services {
         token: &str,
         telemetry: &Telemetry,
     ) -> Result<Client, Error> {
-        let api_url = ApiUrl::from(config.instance.value().clone());
+        self.client_for(config.instance.value(), token, telemetry)
+    }
+
+    /// Returns a client for `instance`, which the command resolved itself, that
+    /// sends `token` and the headers of `telemetry`, without checking the token.
+    /// The client retries a failed request up to five times.
+    pub fn client_for(
+        &self,
+        instance: &DashboardUrl,
+        token: &str,
+        telemetry: &Telemetry,
+    ) -> Result<Client, Error> {
+        let api_url = ApiUrl::from(instance.clone());
         let mut api_config = ApiConfig::with_api_url(token, &api_url)
             .map_err(|error| Error::from(Cause::InvalidSetting(Box::new(error))))?;
         api_config.headers_mut().extend(telemetry.headers());

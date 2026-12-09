@@ -9,7 +9,7 @@
 
 `expected.yaml`:
 
-    exit_code: 0
+    exit_code: 0                 # or a hand-written list of accepted codes
     stdout: full                 # compared exactly with stdout.json or stdout.txt
     stderr:
       contains: [--recursive]    # hand-written: only these words must appear
@@ -74,10 +74,14 @@ def _load_spec(expected_dir: Path) -> Dict[str, Any]:
 
 def record(expected_dir: Path, outputs: Outputs) -> None:
     """Save outputs as the expected output. Hand-written `contains` and `matches`
-    modes are kept."""
+    modes are kept, and so is a list of exit codes that holds the actual one."""
     expected_dir.mkdir(parents=True, exist_ok=True)
     previous = _load_spec(expected_dir)
-    spec: Dict[str, Any] = {"exit_code": outputs.exit_code}
+    previous_code = previous.get("exit_code")
+    keep_codes = isinstance(previous_code, list) and outputs.exit_code in previous_code
+    spec: Dict[str, Any] = {
+        "exit_code": previous_code if keep_codes else outputs.exit_code
+    }
 
     for stream in STREAMS:
         mode: StreamMode = previous.get(stream, CompareMode.FULL.value)
@@ -114,7 +118,8 @@ def compare(expected_dir: Path, outputs: Outputs) -> List[str]:
     failures = []
 
     expected_code = spec.get("exit_code")
-    if expected_code != outputs.exit_code:
+    accepted = expected_code if isinstance(expected_code, list) else [expected_code]
+    if outputs.exit_code not in accepted:
         failures.append(f"exit code: expected {expected_code}, got {outputs.exit_code}")
 
     for stream in STREAMS:

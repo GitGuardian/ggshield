@@ -12,7 +12,7 @@ calls:
       Content-Type: application/json
       x-app-version: v0.0.0-test
       x-secrets-engine-version: 0.0.0-test
-    body: '{"key": "contract-test-fake-token-login", "expire_at_downsized": false}'
+    body: '{"type": "personal_access_token", "name": "contract-test-token", "account_id": 1, "key": "contract-test-fake-token-login", "expire_at_downsized": false}'
 - request:
     method: GET
     uri: /v1/token

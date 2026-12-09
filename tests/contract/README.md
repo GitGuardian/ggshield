@@ -201,8 +201,12 @@ A stream can have both `contains` and `matches`. Use `matches` only for an
 intended difference: it shows that each output is acceptable, not that both are
 the same.
 
+When the exit codes differ on purpose, `exit_code` takes the list of accepted
+codes, such as `exit_code: [128, 3]`. Give the reason in the comment of
+`test.yaml`.
+
 `--record` updates the exit code and `full` outputs, and keeps `contains`,
-`matches` and `absent` lists.
+`matches` and `absent` lists, and a list of exit codes that holds the code.
 
 On Windows, `\` and `/` are compared as the same character, in outputs and
 written files: Windows prints paths with `\` (`.git\hooks\pre-commit`), and

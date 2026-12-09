@@ -1,4 +1,7 @@
 # The instance answers 200 with an HTML page instead of JSON: the login fails, and nothing is saved.
+# The error differs: Python prints "Unexpected non-JSON response from <url>. Check your instance URL
+# settings." and the body, Rust prints "failed to deserialize 200 OK response: ..." without the body,
+# with "Unexpected answer from <instance>. Check your instance URL settings." as context.
 command: [auth, login, --method, token]
 stdin: contract-test-fake-token-login
 # api_calls.yaml is hand-written: logging in needs a token the recording
