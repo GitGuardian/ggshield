@@ -40,7 +40,7 @@ def parse_os_release(os_release_path: Path) -> Tuple[str, str]:
         data_dict = {}
         for line in lines:
             if "=" in line:
-                key, value = line.split("=")
+                key, value = line.split("=", 1)
                 key, value = key.strip(), value.strip()
                 data_dict[key] = value.strip('"')
 
