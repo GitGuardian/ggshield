@@ -475,12 +475,16 @@ impl ApiScanner {
         }
         let not_scanned = Error::from(Cause::NotScanned(description));
         match status {
-            StatusCode::BAD_REQUEST if detail.contains("Source") => Cause::SourceNotFound.into(),
-            StatusCode::BAD_REQUEST => error.into(),
             StatusCode::UNAUTHORIZED if detail.is_empty() => Cause::Unauthorized.into(),
             StatusCode::UNAUTHORIZED => Error::from(Cause::Unauthorized).context(detail),
             StatusCode::FORBIDDEN if detail == "Quota limit reached." => {
                 Cause::QuotaLimitReached.into()
+            }
+            // Before the missing source: a 400 fails with the message of the API,
+            // even one that names a source.
+            StatusCode::BAD_REQUEST => error.into(),
+            _ if detail.contains("Source") && detail.contains("not found") => {
+                Cause::SourceNotFound.into()
             }
             StatusCode::FORBIDDEN => not_scanned.context(
                 "If this machine is behind a proxy, a firewall or an IP allowlist, check that \
