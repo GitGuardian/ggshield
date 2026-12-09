@@ -2,7 +2,7 @@
 //! instance and the API key come from.
 
 use anstyle::{AnsiColor, Style};
-use clap::{ArgMatches, Args};
+use clap::{ArgAction, ArgMatches, Args};
 use gg_credential_store::{ReadRequest, Source};
 use gg_url::DashboardUrl;
 use gitguardian_api::api::v1::api_token::RetrieveCurrentApiToken;
@@ -36,6 +36,9 @@ const UNHEALTHY: Style = AnsiColor::Red.on_default();
 pub struct ApiStatusArgs {
     #[command(flatten)]
     format: FormatArgs,
+    /// Print help
+    #[arg(short, long, action = ArgAction::Help)]
+    help: Option<bool>,
 }
 
 /// Where the instance or the API key comes from.

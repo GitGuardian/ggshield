@@ -20,7 +20,7 @@ Exit code policies are applied in the command only, because only the command has
 
 A command runs in Rust if clap parses its arguments. Other arguments, including options that the Rust command does not support, go to `ggshield-py`. The AI hook is recognized by its exact arguments before clap runs.
 
-clap prints the help of a native command while it parses the command line, before the config is loaded. clap would show `ggshield --help` with the native commands only, so `main` hands it to `ggshield-py` (see `cli::is_native_help`), because only Python knows every command.
+clap prints the help of a native command while it parses the command line, before the config is loaded. Only the arguments of a native command without subcommands declare a help flag, `-h` and `--help`. `ggshield` and the groups of commands, such as `ggshield secret scan`, have none: clap would show their help with the native commands only. A help request for them fails to parse, so `main` hands it to `ggshield-py`, because only Python knows every command. A new native command declares the help flag in its arguments.
 
 ### `cli.rs`
 

@@ -25,6 +25,11 @@ pub struct SecretScanCommand {
 /// The subcommands of `ggshield secret scan`.
 #[derive(Debug, Subcommand)]
 pub enum SecretScanSubcommand {
+    /// Scan docset JSONL files.
+    ///
+    /// The JSONL files must be formatted using the ["Docset" format][1].
+    ///
+    /// [1]: https://docs.gitguardian.com/ggshield-docs/integrations/other-data-sources/other-data-sources
     Docset(SecretScanDocsetArgs),
 }
 

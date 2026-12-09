@@ -43,9 +43,7 @@ fn main() {
     }
     let matches = match GGShield::command().try_get_matches_from(args_os()) {
         Ok(matches) => matches,
-        Err(error) if error.kind() == ErrorKind::DisplayHelp && cli::is_native_help(args_os()) => {
-            error.exit()
-        }
+        Err(error) if error.kind() == ErrorKind::DisplayHelp => error.exit(),
         Err(_) => dispatch::delegate(&args),
     };
     let Ok(cli) = GGShield::from_arg_matches(&matches) else {

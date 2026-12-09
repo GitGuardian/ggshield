@@ -2,7 +2,7 @@ use std::io::{BufRead, BufReader, Read, stdin};
 use std::path::{Path, PathBuf};
 
 use clap::error::ErrorKind;
-use clap::{Args, CommandFactory};
+use clap::{ArgAction, Args, CommandFactory};
 use gg_fs::File;
 use serde::de::Error as _;
 use serde::{Deserialize, Serialize};
@@ -28,6 +28,9 @@ const STDIN_NAME: &str = "<stdin>";
 pub struct SecretScanDocsetArgs {
     #[arg(required = true)]
     files: Vec<PathBuf>,
+    /// Print help
+    #[arg(short, long, action = ArgAction::Help)]
+    help: Option<bool>,
 }
 
 /// Scans the documents of the docset files of `args` with the settings of

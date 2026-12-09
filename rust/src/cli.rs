@@ -1,7 +1,6 @@
-use std::ffi::OsString;
 use std::path::PathBuf;
 
-use clap::{ArgAction, ArgMatches, Args, CommandFactory, Parser};
+use clap::{ArgAction, ArgMatches, Args, Parser};
 use gg_url::DashboardUrl;
 use uuid::Uuid;
 
@@ -15,6 +14,7 @@ use crate::subcommands::secret::{SecretCommand, SecretSubcommand};
 #[command(
     version = env!("GGSHIELD_VERSION"),
     args_override_self = true,
+    disable_help_flag = true,
     disable_help_subcommand = true
 )]
 pub struct GGShield {
@@ -55,28 +55,14 @@ impl CommandInfo {
 
 /// Subcommands of the ggshield CLI
 ///
-/// clap prints the help of a native command. The help of `ggshield` itself comes
-/// from Python, which knows every command: see `is_native_help`.
+/// Only a native command without subcommands has a help flag, which clap prints.
+/// `ggshield` and the groups of commands have none: their help comes from Python,
+/// which knows every command.
 #[derive(Debug, clap::Subcommand)]
 pub enum Subcommand {
     /// Show API status and version, along with API key and instance sources.
     ApiStatus(ApiStatusArgs),
     Secret(SecretCommand),
-}
-
-/// Returns whether a help request on the command line `args` (program name
-/// first) is for a native command. Otherwise it is for `ggshield` itself, which
-/// clap would show with the native commands only.
-pub fn is_native_help<I, T>(args: I) -> bool
-where
-    I: IntoIterator<Item = T>,
-    T: Into<OsString> + Clone,
-{
-    GGShield::command()
-        .disable_help_flag(true)
-        .ignore_errors(true)
-        .try_get_matches_from(args)
-        .is_ok_and(|matches| matches.subcommand_name().is_some())
 }
 
 impl Subcommand {
@@ -126,6 +112,7 @@ pub struct GlobalOptions {
 
 #[cfg(test)]
 mod tests {
+    use clap::CommandFactory;
     use clap::error::ErrorKind;
     use yare::parameterized;
 
@@ -139,25 +126,31 @@ mod tests {
         short = { &["ggshield", "api-status", "-h"] },
         with_options = { &["ggshield", "api-status", "--json", "--help"] },
         after_a_global_option = { &["ggshield", "--config-path", "x", "api-status", "-h"] },
+        nested = { &["ggshield", "secret", "scan", "docset", "--help"] },
+        nested_with_group_options = { &["ggshield", "secret", "scan", "--json", "docset", "-h"] },
     )]
     fn the_help_of_a_native_command_is_shown(arguments: &[&str]) {
         let error = GGShield::try_parse_from(arguments).expect_err("help");
 
         assert_eq!(error.kind(), ErrorKind::DisplayHelp);
-        assert!(is_native_help(arguments));
     }
 
-    /// GIVEN a help request for ggshield itself
-    /// WHEN it is checked
-    /// THEN it is not for a native command, so it goes to Python: only Python
+    /// GIVEN a help request for ggshield itself or for a group of commands
+    /// WHEN the command line is parsed
+    /// THEN it fails without showing help, so it goes to Python: only Python
     /// knows every command.
     #[parameterized(
         long = { &["ggshield", "--help"] },
         short = { &["ggshield", "-h"] },
         before_a_native_command = { &["ggshield", "--help", "api-status"] },
+        group = { &["ggshield", "secret", "--help"] },
+        nested_group = { &["ggshield", "secret", "scan", "-h"] },
+        nested_group_before_a_native_command = { &["ggshield", "secret", "scan", "--help", "docset"] },
     )]
-    fn the_help_of_ggshield_is_not_native(arguments: &[&str]) {
-        assert!(!is_native_help(arguments));
+    fn the_help_of_ggshield_and_of_groups_is_not_native(arguments: &[&str]) {
+        let error = GGShield::try_parse_from(arguments).expect_err("unknown argument");
+
+        assert_eq!(error.kind(), ErrorKind::UnknownArgument);
     }
 
     /// GIVEN the help subcommand
