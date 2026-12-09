@@ -22,6 +22,7 @@ from ggshield.utils.git_shell import git_unavailable_reason
 from ggshield.utils.os import is_root, run_as_user
 from ggshield.verticals.ai.agents import AGENTS
 from ggshield.verticals.ai.installation import ai_hook_posture, format_hook_status
+from ggshield.verticals.ai.probe import run_probe
 from ggshield.verticals.ai.verify import DEFAULT_TIMEOUT_SECONDS, run_verify
 from ggshield.verticals.honeytoken.targets import resolve_targets
 
@@ -87,6 +88,14 @@ class Check:
     " one-time code you send in your usual session. Exits 0 only once it has.",
 )
 @click.option(
+    "--probe",
+    "probe_agent",
+    type=click.Choice(sorted(AGENTS)),
+    help="Instead of the checks, run this agent's installed ggshield hook once on a"
+    " test event and report each step: started, token read, API reached, scanned."
+    " The agent is not needed.",
+)
+@click.option(
     "--timeout",
     type=click.IntRange(min=1),
     default=DEFAULT_TIMEOUT_SECONDS,
@@ -96,7 +105,11 @@ class Check:
 @add_common_options()
 @click.pass_context
 def doctor_cmd(
-    ctx: click.Context, verify_agent: Optional[str], timeout: int, **kwargs: Any
+    ctx: click.Context,
+    verify_agent: Optional[str],
+    probe_agent: Optional[str],
+    timeout: int,
+    **kwargs: Any,
 ) -> int:
     """
     Check that this machine's ggshield protections are correctly set up.
@@ -111,15 +124,20 @@ def doctor_cmd(
     the `machine_scan` plugin is installed — that the token has the endpoint scope
     (also Business/Enterprise-only) and the native scanner loads.
 
-    This is read-only: it never installs, scans, or changes anything. Each failed
+    The checks are read-only: they never install, scan, or change anything
+    (`--probe` sends one test scan). Each failed
     check prints how to fix it (hooks via `ggshield machine setup` — except a
     shadowing `core.hooksPath`, which git precedence means must be integrated into
     that hook manager or unset; scopes via a token that carries them; the plugin via
     `ggshield plugin install`). Exits non-zero if any check fails, so it can gate an
     MDM rollout.
     """
+    if verify_agent and probe_agent:
+        raise click.UsageError("Use --verify or --probe, not both.")
     if verify_agent:
         return run_verify(verify_agent, timeout)
+    if probe_agent:
+        return run_probe(probe_agent)
     config = ContextObj.get(ctx).config
 
     scopes, auth_check = _check_auth_and_scopes(config)

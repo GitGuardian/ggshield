@@ -6,6 +6,7 @@ use serde_json::Value;
 
 use crate::subcommands::secret::scan::ai_hook::machine::Header;
 use crate::subcommands::secret::scan::ai_hook::payload::Tool;
+use crate::subcommands::secret::scan::ai_hook::probe;
 use crate::utils::latin1_header_value;
 
 /// File-writing tools, as captured from each agent: Claude Code and Copilot CLI,
@@ -30,7 +31,7 @@ pub fn is_setup_warm_up(raw: &Value) -> bool {
 /// Whether an agent ran this hook. Only these scans carry the machine identity
 /// and the hook context: the server counts them as agent activity.
 pub fn is_agent_invoked(raw: &Value) -> bool {
-    !is_setup_warm_up(raw)
+    !is_setup_warm_up(raw) && !probe::is_probing()
 }
 
 /// The `GGShield-Hook-*` marker and the event context. Never tool input or file

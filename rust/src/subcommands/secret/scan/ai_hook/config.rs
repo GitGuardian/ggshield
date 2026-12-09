@@ -281,7 +281,9 @@ pub struct Config {
 
 #[derive(Debug)]
 enum TokenSource {
-    /// Already in hand: `GITGUARDIAN_API_KEY`, or a plain token in the YAML.
+    /// `GITGUARDIAN_API_KEY`, and whether a `.env` set it.
+    Env(String, bool),
+    /// A plain token in the YAML.
     Plain(String),
     /// The YAML held the sentinel, so the token is in the OS credential store,
     /// keyed by this instance URL. Reading it pops the macOS Keychain dialog, so
@@ -302,7 +304,7 @@ impl Config {
     pub fn token(&self) -> Result<&str, Error> {
         self.token
             .get_or_init(|| match &self.token_source {
-                TokenSource::Plain(token) => Ok(token.clone()),
+                TokenSource::Env(token, _) | TokenSource::Plain(token) => Ok(token.clone()),
                 TokenSource::Keyring(instance_url) => keyring_token(instance_url),
             })
             .as_deref()
@@ -321,6 +323,16 @@ impl Config {
                 )
             })
             .clone()
+    }
+
+    /// Where the token comes from, in `ConfigSource` values.
+    pub fn token_source(&self) -> &'static str {
+        match self.token_source {
+            TokenSource::Env(_, true) => ".env file",
+            TokenSource::Env(_, false) => "environment variable",
+            TokenSource::Plain(_) => "user config",
+            TokenSource::Keyring(_) => "keyring",
+        }
     }
 
     /// A config with a token already in hand, for tests and for callers that
@@ -407,6 +419,18 @@ fn variable(sources: &Sources, name: &'static str) -> Option<String> {
         .map(|value| value.get().clone())
 }
 
+/// Whether `.env` sets `name`, which [`variable`] then prefers.
+fn from_dotenv(sources: &Sources, name: &'static str) -> bool {
+    sources
+        .setting::<String, _>(Setting::new().variable(name))
+        .is_ok_and(|parameter| {
+            parameter
+                .values()
+                .iter()
+                .any(|value| matches!(value, DotEnv(_)))
+        })
+}
+
 fn dashboard_url(url: &str) -> Result<DashboardUrl, Error> {
     match url.parse() {
         Ok(dashboard_url) => Ok(dashboard_url),
@@ -466,9 +490,10 @@ pub fn resolve() -> Result<Config, Error> {
         && !token.is_empty()
     {
         return Ok(Config {
+            token_source: TokenSource::Env(token, from_dotenv(&sources, "GITGUARDIAN_API_KEY")),
             ca_bundle,
             api_timeout,
-            ..Config::with_token(api_url, token, user)
+            ..Config::with_token(api_url, String::new(), user)
         });
     }
 
@@ -866,6 +891,9 @@ mod tests {
         let api_key = variable(&sources, "GITGUARDIAN_API_KEY");
         // ...and a variable the file does not bind still comes from the process.
         let ca_bundle = variable(&sources, "REQUESTS_CA_BUNDLE");
+        // `machine doctor --probe` reports where the token came from.
+        let key_from_dotenv = from_dotenv(&sources, "GITGUARDIAN_API_KEY");
+        let ca_from_dotenv = from_dotenv(&sources, "REQUESTS_CA_BUNDLE");
 
         unsafe {
             std::env::remove_var("GITGUARDIAN_API_KEY");
@@ -874,6 +902,8 @@ mod tests {
         std::env::set_current_dir(original).expect("chdir back");
         assert_eq!(api_key.as_deref(), Some("from-the-dotenv"));
         assert_eq!(ca_bundle.as_deref(), Some("/from-the-environment.pem"));
+        assert!(key_from_dotenv);
+        assert!(!ca_from_dotenv);
     }
 
     /// GIVEN REQUESTS_CA_BUNDLE and CURL_CA_BUNDLE values
@@ -1347,7 +1377,9 @@ mod tests {
             .expect("resolves");
         match source {
             TokenSource::Keyring(url) => assert_eq!(url, "https://example.invalid"),
-            TokenSource::Plain(token) => panic!("read the store eagerly, got {token:?}"),
+            TokenSource::Env(token, _) | TokenSource::Plain(token) => {
+                panic!("read the store eagerly, got {token:?}")
+            }
         }
     }
 

@@ -14,7 +14,7 @@ sides must produce but whose value is allowed to differ (see `same_request`).
   python3 tests/equivalence.py            # equivalence only
   python3 tests/equivalence.py --bench N  # also time both, N iterations/side
 
-Fifteen matrices:
+Sixteen matrices:
   agents   6 assistants x their own payload shapes x {clean, secret}
   config   .gitguardian.yaml cases: discovery, precedence, and every key that
            changes the verdict or the request
@@ -34,6 +34,8 @@ Fifteen matrices:
            that sends no scan at all
   verify   `machine doctor --verify`: which scans may write the receipt, and
            that both sides write the same one
+  probe    `machine doctor --probe`: no replay, no cache, no marker, each step
+           reported, and every agent's probe event scanned by the native hook
   extra    fail-open, and the unrecognized-agent case
   on_error `secret.ai_hook_failure_policy` x {allow, block}: a missing token
            and an unreachable API for every agent, an unrecognized agent, and
@@ -1919,6 +1921,87 @@ def compare_hook_context(tmp):
     return failures
 
 
+def probe_steps(stderr):
+    """The step names a probed hook reported on stderr."""
+    prefix = "ggshield-probe:"
+    return [
+        json.loads(line[len(prefix) :])["step"]
+        for line in stderr.decode(errors="replace").splitlines()
+        if line.startswith(prefix)
+    ]
+
+
+def compare_probe(tmp):
+    """`machine doctor --probe`: every probe reaches the API, unmarked.
+
+    Both sides run the same event twice: the replay and the verdict cache must
+    answer neither, no scan carries the agent marker, and each run reports its
+    steps. Then the native hook scans each agent's probe event, as doctor builds
+    it in ggshield/verticals/ai/probe.py.
+    """
+    failures = []
+    print("\nProbe: machine doctor --probe")
+    log = tmp / "requests-probe.jsonl"
+    mock, port = start_mock("clean", log)
+    probe_env = {"GGSHIELD_AI_HOOK_PROBE": "eq-probe"}
+    try:
+        payload = agent_payloads()["claude"]["user_prompt"]
+        for side, cmd in (("python", PY_CMD), ("rust", RS_CMD)):
+            workdir = make_workdir(tmp, f"probe-{side}")
+            before = len(read_requests(log))
+            steps = [
+                probe_steps(run(cmd, payload, port, workdir, probe_env)[0].stderr)
+                for _ in range(2)
+            ]
+            contexts = [
+                entry["context"]
+                for entry in read_requests(log)[before:]
+                if "multiscan" in entry["path"]
+            ]
+            ok = contexts == [{}, {}] and steps == [["started", "token", "scanned"]] * 2
+            print(f"  {'OK ' if ok else 'BAD'} probe/repeated ({side})")
+            if not ok:
+                failures.append(f"probe/repeated/{side}")
+                print(f"        steps: {steps}\n        contexts: {contexts}")
+
+        events = json.loads(
+            subprocess.run(
+                [
+                    str(PYTHON),
+                    "-c",
+                    "import json; from ggshield.verticals.ai.agents import AGENTS;"
+                    " from ggshield.verticals.ai.probe import probe_event;"
+                    " print(json.dumps({a: probe_event(a, '/tmp') for a in AGENTS}))",
+                ],
+                capture_output=True,
+                check=True,
+                env={**os.environ, "PYTHONPATH": str(PY_SOURCES)},
+            ).stdout
+        )
+        for agent, event in events.items():
+            before = len(read_requests(log))
+            proc, _ = run(
+                RS_CMD, event, port, make_workdir(tmp, f"probe-{agent}"), probe_env
+            )
+            scans = [
+                entry
+                for entry in read_requests(log)[before:]
+                if "multiscan" in entry["path"]
+            ]
+            ok = (
+                probe_steps(proc.stderr) == ["started", "token", "scanned"]
+                and len(scans) == 1
+                and "ggshield machine doctor" in json.dumps(scans[0])
+            )
+            print(f"  {'OK ' if ok else 'BAD'} probe/event/{agent} (rust)")
+            if not ok:
+                failures.append(f"probe/event/{agent}")
+                print(f"        stderr: {proc.stderr[:300]!r}\n        scans: {scans}")
+    finally:
+        mock.kill()
+    return failures
+
+
 def compare_exclusions(tmp):
     """The default ignored-path wildcards: a vendored name vs. a vendored file."""
     failures = []
@@ -3038,6 +3121,7 @@ def main():
         failures += compare_dotenv(tmp)
         failures += compare_machine_identity(tmp)
         failures += compare_hook_context(tmp)
+        failures += compare_probe(tmp)
         failures += compare_exclusions(tmp)
         failures += compare_verify(tmp)
         failures += extra_cases(tmp)
