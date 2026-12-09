@@ -1,0 +1,99 @@
+name: Keychain matrix
+
+# Builds the signed macOS bundle of a release candidate tag and checks, against
+# the signed bundle of the latest release, that both use the token in the login
+# keychain without a Keychain dialog. See doc/dev/os-packages.md.
+
+on:
+  workflow_dispatch:
+
+env:
+  UV_VERSION: 0.10.8
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  check:
+    name: Check the tag
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Require a tag other than the latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$GITHUB_REF_TYPE" != tag ] ; then
+            echo "Run this workflow on a release candidate tag: the release environment accepts only v* tags." >&2
+            exit 1
+          fi
+          latest=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)
+          if [ "$GITHUB_REF_NAME" = "$latest" ] ; then
+            echo "$latest is the latest release: the matrix would compare it with itself." >&2
+            exit 1
+          fi
+
+  build:
+    name: Build the bundle
+    needs: check
+    runs-on: macos-26
+    permissions:
+      contents: read
+    environment: release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 10
+      - uses: ./.github/actions/build-os-packages
+        with:
+          # Per attempt: an artifact name can only be uploaded once per run.
+          artifact-name: keychain-matrix-bundle-${{ github.run_attempt }}
+          sign: true
+          macos-p12-file: ${{ secrets.MACOS_P12_FILE }}
+          macos-p12-password: ${{ secrets.MACOS_P12_PASSWORD }}
+          macos-api-key-file: ${{ secrets.MACOS_API_KEY_FILE }}
+          gitguardian-api-key: ${{ secrets.GITGUARDIAN_API_KEY }}
+          gitguardian-api-url: ${{ secrets.GITGUARDIAN_API_URL }}
+          test-known-secret: ${{ secrets.TEST_KNOWN_SECRET }}
+          test-gg-valid-token: ${{ secrets.TEST_GG_VALID_TOKEN }}
+          test-gg-valid-token-ignore-sha: ${{ secrets.TEST_GG_VALID_TOKEN_IGNORE_SHA }}
+
+  matrix:
+    name: Run the keychain matrix
+    needs: build
+    runs-on: macos-26
+    permissions:
+      contents: read
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: keychain-matrix-bundle-*
+      - name: Download the bundle of the latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download --repo "$GITHUB_REPOSITORY" \
+            --pattern 'ggshield-*-arm64-apple-darwin.tar.gz' --dir release
+      - name: Unpack the bundles
+        run: |
+          mkdir bundles-release bundles-new
+          tar -xzf release/ggshield-*.tar.gz -C bundles-release
+          # The artifact of the latest build attempt.
+          new=$(ls -d keychain-matrix-bundle-* | sort -V | tail -n 1)
+          tar -xzf "$new"/ggshield-*.tar.gz -C bundles-new
+      - name: Run the matrix
+        run: |
+          scripts/keychain-matrix/matrix.sh bundles-release/ggshield-* bundles-new/ggshield-* \
+            2>&1 | tee keychain-matrix.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: keychain-matrix-result
+          path: keychain-matrix.txt
+          overwrite: true

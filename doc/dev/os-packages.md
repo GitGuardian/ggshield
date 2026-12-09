@@ -110,6 +110,8 @@ The bundles must be signed with GitGuardian's Developer ID, and the second must 
 
 The script adds an item for a local instance to your login keychain and removes it at the end.
 
+The "Keychain matrix" workflow is started by hand from the Actions tab, on a release candidate tag. It builds the bundle of that tag, signed in the `release` environment, and runs the matrix on `macos-26` with the bundle of the latest release as the first bundle. The result is the `keychain-matrix-result` artifact. The signing secrets stay in the `release` environment, which accepts only `v*` tags and needs the approval of another `ggshield-admins` member. The CI of `gg_credential_store` covers the other cases with a self-signed certificate.
+
 ## Windows specific information
 
 ### Requirements
