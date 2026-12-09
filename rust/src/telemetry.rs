@@ -23,7 +23,7 @@ use crate::utils::latin1_header_value;
 const UNKNOWN: &str = "unknown";
 
 /// The variables that tell that the command runs on a CI runner.
-const CI_VARIABLES: [&str; 14] = [
+pub const CI_VARIABLES: [&str; 14] = [
     "CI",
     "CODEBUILD_BUILD_ID",
     "TEAMCITY_VERSION",
