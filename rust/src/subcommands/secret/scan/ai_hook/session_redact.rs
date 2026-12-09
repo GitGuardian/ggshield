@@ -21,7 +21,8 @@ use serde_json::Value;
 
 use crate::dispatch::REDACT_SESSION_ARGS;
 use crate::subcommands::secret::scan::ai_hook::api::Secret;
-use crate::subcommands::secret::scan::ai_hook::payload::{AGENTS, Agent, Payload};
+use crate::subcommands::secret::scan::ai_hook::payload::{AGENTS, Agent, EventType, Payload};
+use crate::subcommands::secret::scan::ai_hook::{vibe, vibe_session};
 
 /// The smallest default pipe buffer (macOS): a job this size is written at
 /// once, whether or not the helper reads it.
@@ -83,9 +84,16 @@ struct Job {
     values: Vec<String>,
 }
 
-/// The agents whose session files the helper knows, on the systems it writes on.
-fn supports(agent: Agent) -> bool {
-    cfg!(unix) && matches!(agent, Agent::Claude | Agent::Codex)
+/// The events whose values the helper knows where to find, on the systems it
+/// writes on.
+fn supports(agent: Agent, event_type: EventType) -> bool {
+    cfg!(unix)
+        && match agent {
+            Agent::Claude | Agent::Codex => true,
+            // Only a withheld output sits in Vibe's journal.
+            Agent::Vibe => event_type == EventType::PostToolUse,
+            _ => false,
+        }
 }
 
 /// Starts the helper for `secrets` without waiting for it, and returns whether
@@ -104,8 +112,9 @@ pub fn start(payloads: &[Payload], secrets: &[Secret]) -> bool {
 
 /// The serialized job for this event, or `None` when there is nothing to redact.
 fn job(payloads: &[Payload], secrets: &[Secret]) -> Option<Vec<u8>> {
-    let agent = payloads.first()?.agent;
-    if !supports(agent) {
+    let first = payloads.first()?;
+    let agent = first.agent;
+    if !supports(agent, first.event_type) {
         return None;
     }
     // Payloads the hook derives from the event (a mentioned file, a `cat`) carry
@@ -132,6 +141,11 @@ fn job(payloads: &[Payload], secrets: &[Secret]) -> Option<Vec<u8>> {
         }
     }
     if job.values.is_empty() {
+        return None;
+    }
+    if agent == Agent::Vibe
+        && !vibe_session::redactable(&job.transcript_path, &session_root(agent)?)
+    {
         return None;
     }
     serde_json::to_vec(&job).ok()
@@ -204,8 +218,17 @@ fn redact_job(job: &Job, watch: &Watch) {
     let Some(agent) = AGENTS.into_iter().find(|agent| agent.name() == job.agent) else {
         return;
     };
-    if let Some(root) = session_root(agent) {
-        redact_under(agent, job, &root, watch);
+    let Some(root) = session_root(agent) else {
+        return;
+    };
+    match agent {
+        Agent::Vibe => vibe_session::redact(
+            &job.transcript_path,
+            &root,
+            &needles(&job.values),
+            &vibe_session::WAIT,
+        ),
+        _ => redact_under(agent, job, &root, watch),
     }
 }
 
@@ -238,6 +261,7 @@ fn session_root(agent: Agent) -> Option<PathBuf> {
     match agent {
         Agent::Claude => Some(config_dir("CLAUDE_CONFIG_DIR", ".claude")?.join("projects")),
         Agent::Codex => Some(config_dir("CODEX_HOME", ".codex")?.join("sessions")),
+        Agent::Vibe => Some(vibe::config_folder()?.join("logs/session/unified")),
         _ => None,
     }
 }
@@ -260,7 +284,7 @@ fn is_session_file_name(agent: Agent, job: &Job) -> bool {
 
 /// `path` opened for reading and writing, if it is a regular file, not a
 /// symlink, under `root`.
-fn open_inside(path: &Path, root: &Path) -> Option<File> {
+pub(super) fn open_inside(path: &Path, root: &Path) -> Option<File> {
     if !std::fs::symlink_metadata(path).ok()?.file_type().is_file() {
         return None;
     }
@@ -285,7 +309,7 @@ fn open_inside(path: &Path, root: &Path) -> Option<File> {
 /// Each value as it can appear on disk: raw, JSON-escaped once, and twice (a
 /// tool input kept as a JSON string inside a JSON record). Longest first, so a
 /// whole escaped value goes before the raw value it contains.
-fn needles(values: &[String]) -> Vec<String> {
+pub(super) fn needles(values: &[String]) -> Vec<String> {
     let mut needles: Vec<String> = values
         .iter()
         .flat_map(|value| {
@@ -305,7 +329,7 @@ fn json_escaped(text: &str) -> String {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-enum Format {
+pub(super) enum Format {
     /// One JSON record per line; a line is redacted only once it is complete and
     /// only if it still parses afterwards.
     JsonLines,
@@ -346,7 +370,12 @@ fn watch_file(file: &File, needles: &[String], watch: &Watch) {
 
 /// Redacts the lines from `offset` and returns how many bytes it covered: up
 /// to the last newline for JSON lines, everything for text.
-fn redact_range(file: &File, offset: u64, needles: &[String], format: Format) -> io::Result<u64> {
+pub(super) fn redact_range(
+    file: &File,
+    offset: u64,
+    needles: &[String],
+    format: Format,
+) -> io::Result<u64> {
     let mut bytes = Vec::new();
     let mut reader = file;
     reader.seek(SeekFrom::Start(offset))?;
@@ -520,7 +549,12 @@ mod tests {
         );
         assert_eq!(job.values, vec![VALUE.to_string()]);
 
-        assert!(super::job(&[payload(Agent::Cursor, raw)], &secrets).is_none());
+        assert!(super::job(&[payload(Agent::Cursor, raw.clone())], &secrets).is_none());
+        // Vibe: none for a path that holds no Vibe store, nor on pre_tool.
+        assert!(super::job(&[payload(Agent::Vibe, raw.clone())], &secrets).is_none());
+        let mut pre_tool = payload(Agent::Vibe, raw);
+        pre_tool.event_type = EventType::PreToolUse;
+        assert!(super::job(&[pre_tool], &secrets).is_none());
         let no_transcript = json!({"session_id": "abc", "transcript_path": null});
         assert!(super::job(&[payload(Agent::Codex, no_transcript)], &secrets).is_none());
     }

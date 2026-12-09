@@ -16,7 +16,7 @@ use serde_json::Value;
 use crate::subcommands::secret::scan::ai_hook::payload::{Payload, Tool};
 
 /// `Vibe.config_folder`: `$VIBE_HOME`, else `~/.vibe`.
-fn config_folder() -> Option<PathBuf> {
+pub(super) fn config_folder() -> Option<PathBuf> {
     if let Ok(home) = std::env::var("VIBE_HOME")
         && !home.is_empty()
     {
