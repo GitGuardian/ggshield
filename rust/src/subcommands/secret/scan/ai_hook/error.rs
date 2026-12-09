@@ -43,6 +43,10 @@ fn reason(error: &Error) -> String {
         | Cause::ScanFailures(_)
         | Cause::Usage(_)
         | Cause::InvalidSetting(_)
+        | Cause::MachineTokensUnavailable
+        | Cause::EnrollmentRefused(_)
+        | Cause::PrivilegesRequired
+        | Cause::MachineId(_)
         | Cause::Unsupported(_)
         | Cause::SourceNotFound
         | Cause::QuotaLimitReached
@@ -73,6 +77,10 @@ fn remediation(cause: &Cause) -> Option<String> {
         | Cause::ScanFailures(_)
         | Cause::Usage(_)
         | Cause::InvalidSetting(_)
+        | Cause::MachineTokensUnavailable
+        | Cause::EnrollmentRefused(_)
+        | Cause::PrivilegesRequired
+        | Cause::MachineId(_)
         | Cause::Unsupported(_)
         | Cause::SourceNotFound
         | Cause::QuotaLimitReached

@@ -8,6 +8,7 @@ use crate::exit_code::{ExitCode, Failure};
 use crate::subcommands::api_status::{self, ApiStatusArgs};
 use crate::subcommands::auth::login;
 use crate::subcommands::auth::{AuthCommand, AuthSubcommand};
+use crate::subcommands::machine::{self, MachineCommand};
 use crate::subcommands::secret::scan;
 use crate::subcommands::secret::{SecretCommand, SecretSubcommand};
 
@@ -66,6 +67,7 @@ impl CommandInfo {
 pub enum Subcommand {
     /// Show API status and version, along with API key and instance sources.
     ApiStatus(ApiStatusArgs),
+    Machine(MachineCommand),
     Secret(SecretCommand),
     /// Commands to manage authentication.
     Auth(AuthCommand),
@@ -78,6 +80,7 @@ impl Subcommand {
         let command_info = CommandInfo::new(&matches);
         match self {
             Self::ApiStatus(args) => api_status::run(args, matches, command_info),
+            Subcommand::Machine(command) => machine::run(command, matches, command_info),
             Subcommand::Secret(SecretCommand {
                 command: SecretSubcommand::Scan(command),
             }) => scan::run(command, matches, command_info),
@@ -140,6 +143,7 @@ mod tests {
         login_long = { &["ggshield", "auth", "login", "--help"] },
         login_short = { &["ggshield", "auth", "login", "-h"] },
         login_with_options = { &["ggshield", "auth", "login", "--method", "token", "--help"] },
+        machine_enroll = { &["ggshield", "machine", "enroll", "--help"] },
     )]
     fn the_help_of_a_native_command_is_shown(arguments: &[&str]) {
         let error = GGShield::try_parse_from(arguments).expect_err("help");
@@ -159,6 +163,7 @@ mod tests {
         nested_group = { &["ggshield", "secret", "scan", "-h"] },
         nested_group_before_a_native_command = { &["ggshield", "secret", "scan", "--help", "docset"] },
         auth_group = { &["ggshield", "auth", "--help"] },
+        machine_group = { &["ggshield", "machine", "--help"] },
     )]
     fn the_help_of_ggshield_and_of_groups_is_not_native(arguments: &[&str]) {
         let error = GGShield::try_parse_from(arguments).expect_err("unknown argument");

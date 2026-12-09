@@ -141,6 +141,17 @@ impl ConfigFile {
         })
     }
 
+    /// Returns the file without the root keys `keys`. A key is removed whether the
+    /// file writes it with underscores or with dashes.
+    pub fn without_keys(mut self, keys: &[&str]) -> Self {
+        if let Some(root) = self.content.as_mapping_mut() {
+            for key in keys {
+                remove(root, key);
+            }
+        }
+        self
+    }
+
     /// What the user should know about how the file was read.
     pub fn warnings(&self) -> &[String] {
         &self.warnings

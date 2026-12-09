@@ -12,6 +12,8 @@ pub enum ExitCode {
     HookBlock,
     AuthenticationFailure,
     ServerUnavailable,
+    MachineTokensUnavailable,
+    EnrollmentRefused,
     GenericFailure,
     Aborted,
 }
@@ -24,6 +26,8 @@ impl From<ExitCode> for i32 {
             ExitCode::UsageFailure | ExitCode::HookBlock => 2,
             ExitCode::AuthenticationFailure => 3,
             ExitCode::ServerUnavailable => 4,
+            ExitCode::MachineTokensUnavailable => 5,
+            ExitCode::EnrollmentRefused => 6,
             ExitCode::GenericFailure => 128,
         }
     }
@@ -112,6 +116,8 @@ impl ExitCodePolicy {
             }
             Cause::ServerUnavailable(_) | Cause::NotScanned(_) => ExitCode::ServerUnavailable,
             Cause::Aborted => ExitCode::Aborted,
+            Cause::MachineTokensUnavailable => ExitCode::MachineTokensUnavailable,
+            Cause::EnrollmentRefused(_) => ExitCode::EnrollmentRefused,
             Cause::UnrecognizedAgent
             | Cause::Config(_)
             | Cause::FileSystem(_)
@@ -123,6 +129,8 @@ impl ExitCodePolicy {
             | Cause::Internal
             | Cause::Unsupported(_)
             | Cause::MissingScopes(_)
+            | Cause::PrivilegesRequired
+            | Cause::MachineId(_)
             | Cause::ApiClient(_)
             | Cause::SourceNotFound
             | Cause::QuotaLimitReached

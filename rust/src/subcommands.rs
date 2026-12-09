@@ -1,5 +1,6 @@
 pub mod api_status;
 pub mod auth;
+pub mod machine;
 pub mod secret;
 
 use std::env::args_os;

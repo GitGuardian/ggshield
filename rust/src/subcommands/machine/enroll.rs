@@ -1,0 +1,289 @@
+//! `ggshield machine enroll` exchanges an enrollment token for the machine access
+//! token of this machine and saves it for all users of the machine.
+use clap::{ArgAction, Args};
+use gg_credential_store::{
+    Credential, OsStoreErrorReason, ReadRequest, Source, StoreOutcome, TokenInfo, TokenType,
+};
+use gg_machine_info::{Hostname, MachineId, OperatingSystem, User};
+use gg_url::DashboardUrl;
+use gitguardian_api::api::v1::api_token::RetrieveCurrentApiToken;
+use gitguardian_api::api::v1::machine_token::EnrollMachine;
+use gitguardian_api::error::ApiError;
+use gitguardian_api::http::StatusCode;
+use gitguardian_api::models::api_token::scope::ApiTokenScope;
+use gitguardian_api::models::machine_token::error_code::MachineAccessTokenErrorCode;
+use gitguardian_client::{Error as ClientError, RetryPolicy};
+use tracing::warn;
+
+use crate::cli::CommandInfo;
+use crate::config::{ApiKey, Config, Setting, Sources};
+use crate::error::{Cause, Error};
+use crate::exit_code::ExitCode;
+use crate::services::Services;
+use crate::telemetry::Telemetry;
+
+const ENROLLMENT_TOKEN: &str = "GITGUARDIAN_ENROLLMENT_TOKEN";
+const UNKNOWN_HOSTNAME: &str = "unknown";
+const UNKNOWN_WORKSPACE_ID: u64 = 0;
+const TOKEN_NOT_SAVED: &str = "The machine is enrolled, but its machine access token could not be saved. \
+     Ask a workspace admin to revoke the token of this machine, then enroll it again.";
+const TOKEN_NOT_HELD: &str = "GitGuardian already issued a machine access token to this machine, \
+     but this machine does not hold it. Ask a workspace admin to revoke the token of this \
+     machine, then enroll it again.";
+
+/// The arguments of `ggshield machine enroll`.
+#[derive(Debug, Args)]
+pub struct EnrollArgs {
+    /// Print help
+    #[arg(short, long, action = ArgAction::Help)]
+    help: Option<bool>,
+}
+
+/// Enrolls this machine with the instance of `config`, unless it already holds a
+/// machine access token that the instance accepts.
+pub fn run(
+    services: &Services,
+    sources: &Sources,
+    config: &Config,
+    command_info: &CommandInfo,
+) -> Result<ExitCode, Error> {
+    if !User::is_current_privileged() {
+        return Err(Error::from(Cause::PrivilegesRequired)
+            .context("Enrolling a machine writes a token for all of its users."));
+    }
+    let telemetry = Telemetry::new(command_info, config);
+    let instance = config.instance.value();
+    if is_enrolled(services, config, instance, &telemetry)? {
+        services.ui.info(format_args!(
+            "This machine is already enrolled with {instance}."
+        ));
+        return Ok(ExitCode::Success);
+    }
+
+    let enrollment_token = sources
+        .setting::<ApiKey, _>(Setting::new().variable(ENROLLMENT_TOKEN))?
+        .value()
+        .filter(|token| !token.expose().is_empty())
+        .cloned()
+        .ok_or_else(|| {
+            Error::from(Cause::Unauthorized).context(format!(
+                "Set {ENROLLMENT_TOKEN} to a service account token with the endpoints:enroll scope."
+            ))
+        })?;
+    let machine_id = MachineId::current()?;
+    let hostname =
+        Hostname::current().map_or_else(|| UNKNOWN_HOSTNAME.to_owned(), |name| name.to_string());
+    let call = EnrollMachine::new(
+        machine_id.as_str(),
+        hostname.clone(),
+        OperatingSystem::current().id,
+        env!("GGSHIELD_VERSION"),
+    );
+    let enrollment = services
+        .api_client(
+            config,
+            Some(enrollment_token.expose()),
+            &[ApiTokenScope::EndpointsEnroll],
+            &telemetry,
+        )
+        .map_err(|error| {
+            if matches!(error.cause(), Cause::Unauthorized | Cause::MissingScopes(_)) {
+                error.context(format!(
+                    "{ENROLLMENT_TOKEN} must be a service account token with the \
+                     endpoints:enroll scope."
+                ))
+            } else {
+                error
+            }
+        })?
+        .client
+        .with_retry_policy(RetryPolicy::new(0))
+        .send(&call)
+        .map_err(enrollment_error)?;
+
+    let info = TokenInfo {
+        token_type: TokenType::MachineAccessToken,
+        expire_at: enrollment.expire_at,
+        workspace_id: UNKNOWN_WORKSPACE_ID,
+        name: hostname,
+        scopes: enrollment.scopes.iter().map(ToString::to_string).collect(),
+    };
+    let outcome = services
+        .credential_store
+        .store(instance, &enrollment.key, &info, Some(machine_id.as_str()))
+        .map_err(|error| Error::from(error).context(TOKEN_NOT_SAVED))?;
+
+    let machine_telemetry = telemetry.with_machine_id(machine_id.as_str());
+    let details = services
+        .client(config, &enrollment.key, &machine_telemetry)
+        .and_then(|client| client.send(&RetrieveCurrentApiToken).map_err(Error::from));
+    let outcome = match details {
+        Ok(token) => {
+            let info = TokenInfo {
+                workspace_id: token.workspace_id.into(),
+                name: token.name,
+                ..info
+            };
+            services
+                .credential_store
+                .store(instance, &enrollment.key, &info, Some(machine_id.as_str()))
+                .unwrap_or_else(|error| {
+                    warn!(
+                        "the name and workspace of the machine access token were not saved: {error}"
+                    );
+                    outcome
+                })
+        }
+        Err(error) => {
+            warn!("the name and workspace of the machine access token were not fetched: {error}");
+            outcome
+        }
+    };
+
+    if cfg!(target_os = "macos")
+        && let StoreOutcome::MachineFile { reason, path } = &outcome
+    {
+        services.ui.warning(format_args!(
+            "The machine access token is stored in clear text in {}, because {}.",
+            path.display(),
+            keychain_failure(reason)
+        ));
+    }
+    match enrollment.expire_at {
+        Some(date) => services.ui.info(format_args!(
+            "This machine is enrolled with {instance}. Its token expires on {}.",
+            date.format("%Y-%m-%d")
+        )),
+        None => services
+            .ui
+            .info(format_args!("This machine is enrolled with {instance}.")),
+    }
+    Ok(ExitCode::Success)
+}
+
+/// Returns whether this machine holds a machine access token that `instance`
+/// accepts. A missing, unreadable, expired or rejected token counts as not
+/// enrolled, so that the enrollment replaces it.
+fn is_enrolled(
+    services: &Services,
+    config: &Config,
+    instance: &DashboardUrl,
+    telemetry: &Telemetry,
+) -> Result<bool, Error> {
+    let store = &services.credential_store;
+    let managed_instance = store.managed_instance().unwrap_or_else(|error| {
+        warn!("the machine access token of this machine was not read: {error}");
+        None
+    });
+    if managed_instance.as_ref() != Some(instance) {
+        return Ok(false);
+    }
+    let request = ReadRequest::default().with_interactive(false);
+    let (token, machine_id) = match store.read(instance, &request) {
+        Ok(Credential {
+            token,
+            source: Source::MachineOsStore { machine_id } | Source::MachineFile { machine_id },
+        }) => (token, machine_id),
+        Ok(_) => return Ok(false),
+        Err(error) => {
+            warn!("the machine access token of this machine was not read: {error}");
+            return Ok(false);
+        }
+    };
+    let telemetry = telemetry.clone().with_machine_id(&machine_id);
+    match services.api_client(config, Some(&token), &[], &telemetry) {
+        Ok(_) => Ok(true),
+        Err(error) if matches!(error.cause(), Cause::Unauthorized) => Ok(false),
+        Err(error) => {
+            Err(error.context("ggshield could not check the machine access token of this machine."))
+        }
+    }
+}
+
+/// Returns the error for a failed enrollment call. A 404 means the workspace has no
+/// machine access tokens, and a 403 or 409 with a code is a refusal of this machine.
+/// A machine that is already enrolled does not hold its token, since the command
+/// only enrolls a machine without a usable token.
+fn enrollment_error(error: ClientError) -> Error {
+    let ClientError::Api(api_error @ ApiError::Status { status, .. }) = &error else {
+        return Cause::from(error).into();
+    };
+    let detail = api_error.detail().unwrap_or_default().into_owned();
+    match (*status, api_error.code()) {
+        (StatusCode::NOT_FOUND, _) => Cause::MachineTokensUnavailable.into(),
+        (StatusCode::CONFLICT, Some(code))
+            if code.parse() == Ok(MachineAccessTokenErrorCode::MachineAlreadyEnrolled) =>
+        {
+            Error::from(Cause::EnrollmentRefused(detail)).context(TOKEN_NOT_HELD)
+        }
+        (StatusCode::FORBIDDEN | StatusCode::CONFLICT, Some(_)) => {
+            Cause::EnrollmentRefused(detail).into()
+        }
+        (StatusCode::UNAUTHORIZED, _) => Error::from(Cause::Unauthorized)
+            .context(format!("The API rejected the token in {ENROLLMENT_TOKEN}.")),
+        (StatusCode::FORBIDDEN, None) => Error::from(Cause::Unauthorized).context(format!(
+            "The token in {ENROLLMENT_TOKEN} must be a service account token with the \
+             endpoints:enroll scope."
+        )),
+        _ => Cause::from(error).into(),
+    }
+}
+
+fn keychain_failure(reason: &OsStoreErrorReason) -> String {
+    match reason {
+        OsStoreErrorReason::Disabled => "the keychain is disabled".to_owned(),
+        OsStoreErrorReason::UnsupportedCaller => {
+            "this ggshield is not signed by GitGuardian".to_owned()
+        }
+        OsStoreErrorReason::Locked => "the System keychain is locked".to_owned(),
+        OsStoreErrorReason::Unavailable(detail) | OsStoreErrorReason::Refused(detail) => {
+            detail.clone()
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use yare::parameterized;
+
+    use super::*;
+    use crate::exit_code::ExitCodePolicy;
+
+    /// GIVEN an answer of the API to an enrollment
+    /// WHEN it is converted to an error
+    /// THEN the exit code tells a workspace without machine tokens, a refused
+    /// machine, a bad enrollment token and another failure apart.
+    #[parameterized(
+        no_access = { 404, r#"{"detail": "Not found."}"#, ExitCode::MachineTokensUnavailable },
+        blocked = {
+            403,
+            r#"{"detail": "This machine is blocked.", "code": "machine_blocked"}"#,
+            ExitCode::EnrollmentRefused
+        },
+        already_enrolled = {
+            409,
+            r#"{"detail": "Already enrolled.", "code": "machine_already_enrolled"}"#,
+            ExitCode::EnrollmentRefused
+        },
+        unknown_refusal = { 403, r#"{"code": "new_reason"}"#, ExitCode::EnrollmentRefused },
+        missing_scope = { 403, r#"{"detail": "Forbidden."}"#, ExitCode::AuthenticationFailure },
+        invalid_token = { 401, r#"{"detail": "Invalid API key."}"#, ExitCode::AuthenticationFailure },
+        conflict_without_code = { 409, r#"{"detail": "Conflict."}"#, ExitCode::GenericFailure },
+        invalid_data = { 400, r#"{"detail": "Invalid data."}"#, ExitCode::GenericFailure },
+        server_error = { 503, "", ExitCode::ServerUnavailable },
+    )]
+    fn an_enrollment_answer_decides_the_exit_code(status: u16, body: &str, expected: ExitCode) {
+        let answer = ClientError::Api(ApiError::Status {
+            status: StatusCode::from_u16(status).expect("status"),
+            detail: body.to_owned(),
+        });
+
+        let error = enrollment_error(answer);
+
+        let failure = ExitCodePolicy::default()
+            .apply(Err(error))
+            .expect_err("failure");
+
+        assert_eq!(failure.code, expected);
+    }
+}
