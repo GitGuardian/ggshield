@@ -1,0 +1,7 @@
+exit_code: 0
+stdout: full
+stderr: full
+files:
+  work/.claude/settings.json: data
+file_modes:
+  work/.claude/settings.json: '0644'

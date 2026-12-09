@@ -7,7 +7,7 @@ import pytest
 
 from tests.contract.harness.api_calls import Call, Request, Response
 from tests.contract.harness.mock_server import ReplayMockServer
-from tests.contract.harness.runner import SetupError, run
+from tests.contract.harness.runner import SetupError, _hook_executable, run
 from tests.contract.harness.sandbox import CHECKS_PERMISSIONS
 from tests.contract.harness.spec import Spec
 
@@ -44,6 +44,69 @@ def test_run_collects_cleaned_outputs_and_written_files(tmp_path: Path) -> None:
         {"work/out.txt": "0644"} if CHECKS_PERMISSIONS else {}
     )
     assert outputs.written.deleted == []
+
+
+def test_cwd_runs_the_command_in_a_subdirectory_of_work(tmp_path: Path) -> None:
+    """
+    GIVEN a test whose cwd is a subdirectory of {{work}} that work/ does not hold
+    WHEN it is run
+    THEN the command runs there, and the file it writes is collected under it
+    """
+    outputs = run(
+        Spec(command=[], cwd="sub/dir"),
+        tmp_path / "test",
+        [sys.executable, "-c", SCRIPT],
+        ReplayMockServer([]),
+        tmp_path / "sandbox",
+    )
+
+    assert outputs.stdout == "{{work}}/sub/dir\n"
+    assert outputs.written.files == {"work/sub/dir/out.txt": "written"}
+
+
+ARGV0_SCRIPT = """
+import sys
+print(sys.argv[1])
+"""
+
+
+def test_the_running_ggshield_shows_as_a_placeholder(tmp_path: Path) -> None:
+    """
+    GIVEN a command run through a symbolic link to its executable, which
+    prints the path given as {{ggshield}} in its arguments
+    WHEN it is run
+    THEN the canonical path of the executable is expanded in the command,
+    and shows as {{ggshield}} in the output
+    """
+    if sys.platform == "win32":
+        pytest.skip("symbolic links need privileges on Windows")
+    link = tmp_path / "python"
+    link.symlink_to(Path(sys.executable).resolve())
+
+    outputs = run(
+        Spec(command=["{{ggshield}}"]),
+        tmp_path / "test",
+        [str(link), "-c", ARGV0_SCRIPT],
+        ReplayMockServer([]),
+        tmp_path / "sandbox",
+    )
+
+    assert outputs.exit_code == 0, outputs.stderr
+    assert outputs.stdout == "{{ggshield}}\n"
+
+
+def test_python_ggshield_is_its_main_module() -> None:
+    """
+    GIVEN the Python implementation, run as `python -m ggshield`
+    WHEN the path of the running ggshield is computed
+    THEN it is the `__main__.py` of the ggshield package, which Python
+    writes into the hooks it installs
+    """
+    import ggshield
+
+    path = _hook_executable([sys.executable, "-m", "ggshield"])
+
+    assert path == str(Path(ggshield.__file__).parent / "__main__.py")
 
 
 HEAD_SCRIPT = """

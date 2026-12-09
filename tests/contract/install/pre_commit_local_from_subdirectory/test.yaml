@@ -1,0 +1,5 @@
+# From a subfolder of a repository, a local git hook goes to the repository's hooks.
+setup:
+  - [git, init]
+command: [install, -m, local, -t, pre-commit]
+cwd: src/app

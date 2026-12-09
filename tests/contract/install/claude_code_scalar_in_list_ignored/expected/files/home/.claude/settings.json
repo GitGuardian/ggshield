@@ -1,0 +1,38 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      3,
+      {
+        "matcher": ".*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "{{ggshield}} secret scan ai-hook"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": ".*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "{{ggshield}} secret scan ai-hook"
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "matcher": ".*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "{{ggshield}} secret scan ai-hook"
+          }
+        ]
+      }
+    ]
+  }
+}

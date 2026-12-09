@@ -1,0 +1,3 @@
+# The hooks run a ggshield that no longer exists (a removed versioned bundle):
+# they are repointed at the running ggshield without --force.
+command: [install, -t, claude-code, -m, global]

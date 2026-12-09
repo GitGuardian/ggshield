@@ -1,0 +1,2 @@
+# The current folder is trusted by Vibe: a local install shows no trust warning.
+command: [install, -t, vibe, -m, local]

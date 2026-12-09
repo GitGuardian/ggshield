@@ -1,0 +1,1 @@
+Kiro hooks already installed in {{home}}/.kiro/hooks/ggshield.json

@@ -1,0 +1,4 @@
+# VIBE_HOME moves Vibe's folder: its trusted folders are read there.
+command: [install, -t, vibe, -m, local]
+env:
+  VIBE_HOME: '{{home}}/vibe-home'

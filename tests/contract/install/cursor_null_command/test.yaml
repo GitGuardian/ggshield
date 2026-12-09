@@ -1,0 +1,4 @@
+# A hook whose command is null (Python crashes).
+# stderr: Python crashes with a traceback whose paths depend on the
+# machine, so only the exception is checked.
+command: [install, -t, cursor, -m, global]

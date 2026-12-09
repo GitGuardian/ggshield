@@ -1,0 +1,2 @@
+# A settings file that is not valid JSON is not overwritten.
+command: [install, -t, claude-code, -m, global]

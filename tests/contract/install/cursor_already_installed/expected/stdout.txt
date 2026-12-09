@@ -1,0 +1,1 @@
+Cursor hooks already installed in {{home}}/.cursor/hooks.json

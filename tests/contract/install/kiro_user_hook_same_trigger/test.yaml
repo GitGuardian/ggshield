@@ -1,0 +1,4 @@
+# Kiro's ggshield.json holds a hook of the user on PreToolUse. Kiro's entries are
+# found by trigger, so Python takes the user's hook for its own: the ggshield
+# PreToolUse hook is not added, and the output still says it was.
+command: [install, -t, kiro, -m, global]

@@ -60,6 +60,8 @@ def run(
         )
         for step in spec.setup:
             _run_setup_step(placeholders.expand_value(step), sandbox.work, env)
+        cwd = sandbox.work / spec.cwd if spec.cwd else sandbox.work
+        cwd.mkdir(parents=True, exist_ok=True)
         before = sandbox.snapshot()
         browser = (
             FakeBrowser(
@@ -70,7 +72,7 @@ def run(
         )
         exit_code, stdout, stderr = _run_command(
             ggshield + placeholders.expand_value(spec.command),
-            sandbox.work,
+            cwd,
             env,
             placeholders.expand(spec.stdin).encode() if spec.stdin else b"",
             browser,

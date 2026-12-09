@@ -1,0 +1,3 @@
+# --append has no effect on an AI assistant hook: the settings file is the
+# same as without it (see claude_code_global).
+command: [install, -t, claude-code, -m, global, --append]

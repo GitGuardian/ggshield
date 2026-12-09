@@ -1,0 +1,1 @@
+Junie CLI hooks already installed in {{home}}/.junie/config.json

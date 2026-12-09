@@ -1,0 +1,2 @@
+# Only the PreToolUse hook is installed: the two others are added.
+command: [install, -t, claude-code, -m, global]

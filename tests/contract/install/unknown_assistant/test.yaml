@@ -1,0 +1,4 @@
+# An unknown hook type is a usage error.
+# stderr: the usage error is worded by the CLI parser, so only the
+# rejected value and the option are checked.
+command: [install, -t, emacs, -m, global]

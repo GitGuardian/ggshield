@@ -1,0 +1,2 @@
+# Installs the cursor AI hook in the settings file of the current folder.
+command: [install, -t, cursor, -m, local]

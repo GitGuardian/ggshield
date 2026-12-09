@@ -1,0 +1,2 @@
+# Installs the vibe AI hook in the settings file of the current folder.
+command: [install, -t, vibe, -m, local]

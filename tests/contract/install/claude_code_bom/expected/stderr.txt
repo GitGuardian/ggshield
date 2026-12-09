@@ -1,0 +1,2 @@
+Warning: `ggshield install -t claude-code` is deprecated. Use `ggshield machine setup` to configure the ggshield AI hook for every detected assistant at once.
+Error: Failed to parse {{home}}/.claude/settings.json: Unexpected UTF-8 BOM (decode using utf-8-sig): line 1 column 1 (char 0). Please fix or remove the file before installing hooks.

@@ -1,0 +1,1 @@
+Warning: `ggshield install -t vscode` is deprecated. Use `ggshield machine setup` to configure the ggshield AI hook for every detected assistant at once.

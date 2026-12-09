@@ -1,0 +1,6 @@
+exit_code: 1
+stdout: full
+stderr:
+  contains:
+  - "IsADirectoryError"
+  - "{{home}}/.claude/settings.json"

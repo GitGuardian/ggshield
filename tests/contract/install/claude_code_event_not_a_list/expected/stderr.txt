@@ -1,0 +1,2 @@
+Warning: `ggshield install -t claude-code` is deprecated. Use `ggshield machine setup` to configure the ggshield AI hook for every detected assistant at once.
+Error: Failed to update {{home}}/.claude/settings.json: expected a list of objects at 'PreToolUse'. Please fix or remove the file before installing hooks.

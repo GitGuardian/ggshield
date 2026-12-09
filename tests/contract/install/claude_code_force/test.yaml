@@ -1,0 +1,2 @@
+# --force replaces a ggshield command of the user's own with the running ggshield.
+command: [install, -t, claude-code, -m, global, --force]

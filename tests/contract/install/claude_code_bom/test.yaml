@@ -1,0 +1,2 @@
+# A settings file that starts with a UTF-8 byte order mark.
+command: [install, -t, claude-code, -m, global]

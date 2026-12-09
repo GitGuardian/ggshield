@@ -1,0 +1,3 @@
+# Junie's config already runs ggshield on every event: nothing is added.
+command: [install, -t, junie, -m, global]
+skip_on_windows: the path of ggshield has backslashes there, which are escapes in a JSON string

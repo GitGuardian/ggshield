@@ -1,0 +1,2 @@
+# A hooks file that is not valid TOML is not repaired nor overwritten.
+command: [install, -t, vibe, -m, global]

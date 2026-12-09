@@ -1,0 +1,2 @@
+# Installs the vscode AI hook in the settings file of the current folder.
+command: [install, -t, vscode, -m, local]

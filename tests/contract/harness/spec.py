@@ -6,6 +6,7 @@
     env:                      # optional; a null value unsets the variable
       GITGUARDIAN_INSTANCE: null
     stdin: '...'              # optional
+    cwd: sub/dir              # optional; where the command runs, relative to {{work}}
     record_api: false         # optional; api_calls.yaml is hand-written, see Spec
     browser:                  # optional; answers the localhost server of a web
       code: contract-test-code  # login, see browser.py. The state of the authorize
@@ -20,7 +21,7 @@ converting them back (`True`) is a trap.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any, Dict, List, Optional, Union
 
 import yaml
@@ -33,6 +34,7 @@ _ALLOWED_KEYS = {
     "setup",
     "env",
     "stdin",
+    "cwd",
     "record_api",
     "browser",
     "skip_on_windows",
@@ -51,6 +53,9 @@ class Spec:
     setup: List[List[str]] = field(default_factory=list)
     env: Dict[str, Optional[str]] = field(default_factory=dict)
     stdin: Optional[str] = None
+    # Where the command runs, relative to {{work}} (created if missing); None:
+    # {{work}} itself. Setup steps still run in {{work}}.
+    cwd: Optional[str] = None
     # False for a hand-written api_calls.yaml (error answers the real API never
     # gives a valid key): --record-api keeps it and records expected/ from it.
     record_api: bool = True
@@ -82,6 +87,7 @@ def load(path: Path) -> Spec:
         setup=data.get("setup") or [],
         env=data.get("env") or {},
         stdin=data.get("stdin"),
+        cwd=data.get("cwd"),
         record_api=data.get("record_api", True),
         browser=data.get("browser"),
         skip_on_windows=data.get("skip_on_windows"),
@@ -128,6 +134,10 @@ def validate(spec: Any) -> List[str]:
     if stdin is not None and not isinstance(stdin, str):
         errors.append(_not_a_string("stdin", stdin))
 
+    cwd = spec.get("cwd")
+    if cwd is not None:
+        errors.extend(_validate_cwd(cwd))
+
     record_api = spec.get("record_api", True)
     if not isinstance(record_api, bool):
         errors.append(f"`record_api` must be true or false, got {record_api!r}")
@@ -144,6 +154,15 @@ def validate(spec: Any) -> List[str]:
     if skip is not None and (not isinstance(skip, str) or not skip):
         errors.append("`skip_on_windows` must be the reason, a non-empty string")
     return errors
+
+
+def _validate_cwd(cwd: Any) -> List[str]:
+    if not isinstance(cwd, str) or not cwd:
+        return ["`cwd` must be a non-empty string"]
+    path = PurePosixPath(cwd)
+    if path.is_absolute() or PureWindowsPath(cwd).is_absolute() or ".." in path.parts:
+        return [f"`cwd` must be a relative path inside {{{{work}}}}, got {cwd!r}"]
+    return []
 
 
 def _validate_callback(index: int, callback: Any) -> List[str]:

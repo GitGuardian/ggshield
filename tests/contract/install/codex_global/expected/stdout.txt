@@ -1,0 +1,1 @@
+Codex hooks successfully added in {{home}}/.codex/hooks.json

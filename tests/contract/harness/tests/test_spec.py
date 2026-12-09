@@ -14,6 +14,7 @@ def test_valid_spec_has_no_error() -> None:
         "setup": [["git", "init"], ["git", "commit", "--allow-empty", "-m", "x"]],
         "env": {"GITGUARDIAN_TIMEOUT": "5", "GITGUARDIAN_INSTANCE": None},
         "stdin": "{}",
+        "cwd": "sub/dir",
         "record_api": False,
     }
 
@@ -47,6 +48,15 @@ def test_valid_spec_has_no_error() -> None:
             "`record_api` must be true or false, got 'no'",
         ),
         ({"command": ["quota"], "setup": [[]]}, "setup step 0 must be a non-empty"),
+        ({"command": ["quota"], "cwd": ""}, "`cwd` must be a non-empty string"),
+        (
+            {"command": ["quota"], "cwd": "/tmp"},
+            "`cwd` must be a relative path inside {{work}}, got '/tmp'",
+        ),
+        (
+            {"command": ["quota"], "cwd": "sub/../.."},
+            "`cwd` must be a relative path inside {{work}}, got 'sub/../..'",
+        ),
         (
             {"command": ["quota"], "setup": [["sh", "-c", "git init"]]},
             "setup step 0 must run one of ['git'], got 'sh'",

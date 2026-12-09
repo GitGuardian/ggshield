@@ -1,0 +1,5 @@
+exit_code: 1
+stdout: full
+stderr:
+  contains:
+  - "TypeError: argument of type 'NoneType' is not iterable"

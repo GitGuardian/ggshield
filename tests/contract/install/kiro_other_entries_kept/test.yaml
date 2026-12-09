@@ -1,0 +1,3 @@
+# Kiro's ggshield.json already holds a hook of the user: it is kept, and the ggshield
+# hooks are added.
+command: [install, -t, kiro, -m, global]

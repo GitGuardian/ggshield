@@ -1,0 +1,4 @@
+# `hooks` is a list instead of a mapping (Python crashes).
+# stderr: Python crashes with a traceback whose paths depend on the
+# machine, so only the exception is checked.
+command: [install, -t, claude-code, -m, global]

@@ -1,0 +1,2 @@
+# Comments, layout and other hooks of Vibe's TOML file are kept.
+command: [install, -t, vibe, -m, global]

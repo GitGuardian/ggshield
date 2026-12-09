@@ -1,0 +1,1 @@
+Copilot CLI hooks successfully added in .github/hooks/hooks.json

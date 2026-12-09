@@ -1,0 +1,1 @@
+Mistral Vibe hooks already installed in {{home}}/.vibe/hooks.toml

@@ -1,0 +1,2 @@
+Warning: `ggshield install -t junie` is deprecated. Use `ggshield machine setup` to configure the ggshield AI hook for every detected assistant at once.
+Warning: Junie ignores `hooks` in a project's .junie/config.json: a repository must not be able to run shell commands on checkout. Install for the user instead (`ggshield machine setup`), or pass this file explicitly with `junie --config-location`.

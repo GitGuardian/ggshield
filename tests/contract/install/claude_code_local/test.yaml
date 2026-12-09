@@ -1,0 +1,2 @@
+# Installs the claude-code AI hook in the settings file of the current folder.
+command: [install, -t, claude-code, -m, local]

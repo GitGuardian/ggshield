@@ -1,0 +1,6 @@
+# From a subfolder of a repository, a local AI hook goes to the current folder,
+# not to the root of the repository.
+setup:
+  - [git, init]
+command: [install, -t, claude-code, -m, local]
+cwd: src/app

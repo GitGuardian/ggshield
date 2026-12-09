@@ -1,0 +1,5 @@
+exit_code: 1
+stdout: full
+stderr:
+  contains:
+  - "AttributeError: 'list' object has no attribute 'setdefault'"

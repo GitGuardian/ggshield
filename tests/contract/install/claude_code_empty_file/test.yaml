@@ -1,0 +1,2 @@
+# An empty settings file is not valid JSON.
+command: [install, -t, claude-code, -m, global]

@@ -53,6 +53,7 @@ setup: # optional; commands run in {{work}} before it (git only for now)
 env: # optional; a null value unsets the variable
   GITGUARDIAN_INSTANCE: null
 stdin: '...' # optional
+cwd: sub/dir # optional: run in this folder of {{work}} (created if missing)
 record_api: false # optional: api_calls.yaml is hand-written, see below
 browser: # optional: the harness answers a web login, see "OAuth logins"
   code: contract-test-code
@@ -78,6 +79,15 @@ time out under load), it sends the fixed one: both show as `{{machine_id}}`. The
 is the same everywhere: `LOGNAME`, `USER`, `LNAME` and `USERNAME` are set to
 `contract-user`, which Python's `getpass.getuser()` reads before asking the OS
 (a Rust port must read them too).
+
+`{{ggshield}}` is the path of the ggshield under test, which `install -t
+<assistant>` and `machine setup` write into the hook command of an AI
+assistant: the `__main__.py` of the ggshield package with `--impl=python`, the
+canonical path of the Rust binary with `--impl=rust`.
+
+The command runs in `{{work}}`, or in the folder of `{{work}}` that `cwd:`
+names, such as a subfolder of a repository. Setup steps always run in
+`{{work}}`.
 
 `{{command_id}}` only appears in outputs. ggshield sends a random id in the
 `GGShield-Command-Id` header on every run, and JSON output repeats it. When the

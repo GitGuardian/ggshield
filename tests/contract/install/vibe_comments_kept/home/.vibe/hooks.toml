@@ -1,0 +1,8 @@
+# My hooks
+
+[[hooks]]
+# Lint before each tool
+name = "lint"
+type = "pre_tool"
+match = "*"
+command = "./lint.sh"  # fast

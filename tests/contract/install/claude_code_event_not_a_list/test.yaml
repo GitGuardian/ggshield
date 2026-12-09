@@ -1,0 +1,2 @@
+# The PreToolUse event is a mapping instead of a list of objects.
+command: [install, -t, claude-code, -m, global]

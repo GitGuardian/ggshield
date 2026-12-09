@@ -1,0 +1,2 @@
+# Cursor's `version` key, set by the user, is kept.
+command: [install, -t, cursor, -m, global]

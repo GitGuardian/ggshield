@@ -1,0 +1,1 @@
+Cursor hooks successfully added in .cursor/hooks.json

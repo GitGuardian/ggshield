@@ -1,0 +1,2 @@
+# Installs the codex AI hook in the settings file of the current folder.
+command: [install, -t, codex, -m, local]

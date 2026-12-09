@@ -1,0 +1,2 @@
+# A stray scalar in an event's list is kept and ignored.
+command: [install, -t, claude-code, -m, global]

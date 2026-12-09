@@ -1,0 +1,2 @@
+# Installs the copilot AI hook in the settings file of the current folder.
+command: [install, -t, copilot, -m, local]

@@ -1,0 +1,4 @@
+# `trusted` is a number instead of a list (Python crashes).
+# stderr: Python crashes with a traceback whose paths depend on the
+# machine, so only the exception is checked.
+command: [install, -t, vibe, -m, local]

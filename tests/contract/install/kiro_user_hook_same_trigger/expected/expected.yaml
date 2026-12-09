@@ -1,0 +1,7 @@
+exit_code: 0
+stdout: full
+stderr: full
+files:
+  home/.kiro/hooks/ggshield.json: data
+file_modes:
+  home/.kiro/hooks/ggshield.json: '0644'

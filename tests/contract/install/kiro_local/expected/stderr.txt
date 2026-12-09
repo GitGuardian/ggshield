@@ -1,0 +1,2 @@
+Warning: `ggshield install -t kiro` is deprecated. Use `ggshield machine setup` to configure the ggshield AI hook for every detected assistant at once.
+Warning: Kiro loads hooks when a session starts: restart Kiro, or open a new chat, for these to take effect. The Kiro CLI reads this file in v3 mode only (kiro-cli --v3); older sessions take their hooks from the agent configuration instead.

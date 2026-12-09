@@ -1,0 +1,1 @@
+Claude Code hooks updated in {{home}}/.claude/settings.json

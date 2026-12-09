@@ -1,0 +1,2 @@
+# Installs the kiro AI hook in the settings file of the current folder.
+command: [install, -t, kiro, -m, local]

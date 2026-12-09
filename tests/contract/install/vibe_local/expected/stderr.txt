@@ -1,0 +1,2 @@
+Warning: `ggshield install -t vibe` is deprecated. Use `ggshield machine setup` to configure the ggshield AI hook for every detected assistant at once.
+Warning: Mistral Vibe only loads project hooks from trusted folders. Run 'vibe' once in {{work}} and accept the trust prompt, otherwise these hooks will be ignored.
