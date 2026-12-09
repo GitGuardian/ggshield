@@ -1,0 +1,6 @@
+Successfully logged out for instance {{mock_url}}
+
+Your personal access token has been removed from your configuration.
+Successfully logged out for instance https://dashboard.example.com
+
+Your personal access token has been removed from your configuration.

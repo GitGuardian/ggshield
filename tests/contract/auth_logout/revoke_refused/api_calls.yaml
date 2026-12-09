@@ -1,0 +1,13 @@
+calls:
+- request:
+    method: POST
+    uri: /v1/token/revoke
+    headers:
+      Authorization: Token contract-test-fake-token-logout
+      User-Agent: '*'
+    body: null
+  response:
+    status: 401
+    headers:
+      Content-Type: application/json
+    body: '{"detail": "Invalid API key."}'

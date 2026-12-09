@@ -1,0 +1,3 @@
+# The instance is in the configuration, but no token is saved for it.
+command: [auth, logout]
+env: { GITGUARDIAN_API_KEY: null }

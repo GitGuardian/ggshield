@@ -1,0 +1,7 @@
+# --instance selects which saved instance to log out from; the other one is
+# kept, with its token.
+command: [auth, logout, --instance, '{{mock_url}}']
+env: { GITGUARDIAN_API_KEY: null }
+# api_calls.yaml is hand-written: revoking a token on the real API cannot be
+# recorded.
+record_api: false

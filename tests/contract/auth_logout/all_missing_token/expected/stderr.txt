@@ -1,0 +1,3 @@
+Error: No token found for instance https://dashboard.example.com
+First try to login by running:
+  ggshield auth login
