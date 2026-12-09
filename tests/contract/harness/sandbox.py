@@ -138,9 +138,10 @@ _WINDOWS_TRUSTED_SIDS = ("S-1-5-18", "S-1-5-32-544")
 
 def is_git_config(name: str) -> bool:
     """A git config file (.gitconfig, system-gitconfig). On Windows, the paths
-    in them are seeded with forward slashes, and the ones the command writes
-    (escaped as `C:\\\\Users\\\\...`) are recorded with forward slashes: git
-    reads both the same, and the recordings stay the same on every OS."""
+    in them are seeded with forward slashes, and the `hooksPath` values the
+    command writes (escaped as `C:\\\\Users\\\\...`) are recorded with forward
+    slashes: git reads both the same, and the recordings stay the same on every
+    OS."""
     return name.endswith("gitconfig")
 
 

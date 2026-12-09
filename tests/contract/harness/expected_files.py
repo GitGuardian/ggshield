@@ -43,11 +43,17 @@ from .text import (
 )
 
 
+# A `hooksPath = <value>` line of a git config file (keys ignore case)
+_HOOKS_PATH_LINE = re.compile(r"^(\s*hookspath\s*=)(.*)$", re.IGNORECASE | re.MULTILINE)
+
+
 def _comparable(key: str, text: str) -> str:
-    """Windows paths in a git config file, with forward slashes: see
-    is_git_config()."""
+    """Windows paths in the `hooksPath` values of a git config file, with
+    forward slashes: see is_git_config()."""
     if os.name == "nt" and is_git_config(Path(key).name):
-        return text.replace("\\\\", "/")
+        return _HOOKS_PATH_LINE.sub(
+            lambda m: m.group(1) + m.group(2).replace("\\\\", "/"), text
+        )
     return text
 
 
