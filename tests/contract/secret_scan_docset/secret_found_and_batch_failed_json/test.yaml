@@ -1,0 +1,7 @@
+command:
+  - secret
+  - scan
+  - docset
+  - --json
+  - docset.jsonl
+record_api: false

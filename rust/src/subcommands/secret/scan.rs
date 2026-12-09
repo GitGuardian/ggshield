@@ -67,13 +67,20 @@ fn run_command(
         }
     };
     let rejected = match &result {
-        Ok(summary) => summary.errors.iter().any(Error::is_unauthorized),
+        Ok(summary) => summary
+            .errors
+            .iter()
+            .any(|failure| failure.error.is_unauthorized()),
         Err(error) => error.is_unauthorized(),
     };
     if rejected {
         services.invalidate_auth_check();
     }
-    if result?.total_secrets_count > 0 {
+    let summary = result?;
+    for description in summary.reported_failures().into_values() {
+        services.ui.error(description);
+    }
+    if summary.total_secrets_count > 0 {
         Ok(ExitCode::ScanFoundProblems)
     } else {
         Ok(ExitCode::Success)

@@ -47,6 +47,11 @@ impl Ui {
         }
     }
 
+    /// Prints `message` as an error.
+    pub fn error(&self, message: impl Display) {
+        self.print(format_args!("{ERROR}Error:{ERROR:#} {message}"));
+    }
+
     /// Prints `message` as a warning.
     pub fn warning(&self, message: impl Display) {
         self.print(format_args!("{WARNING}Warning:{WARNING:#} {message}"));
