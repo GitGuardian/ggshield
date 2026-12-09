@@ -1,0 +1,19 @@
+# settings.json is a folder (Python crashes).
+# stderr: Python crashes with a traceback whose paths depend on the
+# machine, so only the exception is checked. Opening a folder raises
+# IsADirectoryError on Linux and macOS:
+#   IsADirectoryError: [Errno 21] Is a directory: '{{home}}/.claude/settings.json'
+# and PermissionError on Windows, whose repr doubles the backslashes:
+#   PermissionError: [Errno 13] Permission denied: '{{home}}\\.claude\\settings.json'
+command:
+  [
+    machine,
+    setup,
+    --agent,
+    claude-code,
+    --no-git-hooks,
+    --no-plugins,
+    --no-honeytokens,
+  ]
+env:
+  GGSHIELD_NO_ENDPOINT_REGISTRATION: '1'

@@ -1,0 +1,2 @@
+AI hooks
+Configuring ggshield AI hooks for 1 assistant: Cursor
