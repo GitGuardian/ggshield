@@ -303,6 +303,7 @@ def parse_hook_input(raw_content: str) -> list[HookPayload]:
             raw=data,
             timestamp=timestamp,
             read_range=read_range,
+            cwd=cwd,
         )
     )
 
@@ -536,6 +537,7 @@ def _parse_user_prompt(
                 agent=agent,
                 raw={},
                 timestamp=timestamp,
+                cwd=cwd,
             )
         )
     return payloads
@@ -565,6 +567,7 @@ def _parse_command(
                 agent=agent,
                 raw={},
                 timestamp=timestamp,
+                cwd=cwd,
             )
         )
     return payloads
@@ -894,10 +897,16 @@ class AIHookScanner:
         READ only: every other tool's identifier is a command or a content hash,
         which a path pattern must not be tested against. A USER_PROMPT
         @-mention is a READ too, so both ways of naming a file are covered.
+
+        The path is tested relative to the event's cwd, the project the patterns
+        are written for: tested as an absolute path, `tmp/**` would exclude
+        every file of a project stored under `/tmp`.
         """
         if not self.exclusion_regexes or payload.tool != Tool.READ:
             return False
-        return is_path_excluded(payload.identifier, self.exclusion_regexes)
+        return is_path_excluded(
+            payload.identifier, self.exclusion_regexes, root=payload.cwd or None
+        )
 
     def scan(self, content: str) -> int:
         """Scan the content, print the result and return the exit code."""

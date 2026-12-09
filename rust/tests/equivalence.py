@@ -1739,18 +1739,17 @@ def exclusion_cases():
     cases = [
         # Teeth: with nothing excluded, this payload shape does block.
         ("plain_file", EXCL_PLAIN, "src/creds.env", "block", "block"),
-        # The checkout's own path runs through `vendor/`. Python tests the
-        # absolute identifier, so `**/vendor/**/*` matches on that ancestor and
-        # nothing in the project is ever scanned; Rust tests the path relative
-        # to the event cwd. Tracked in `known_divergences`.
-        ("vendor_ancestor", EXCL_VENDORED, "src/creds.env", "allow", "block"),
-        # A symlink parked in `node_modules` pointing outside it. Python
-        # excludes on the link's name; Rust resolves it first. Also tracked.
+        # The checkout's own path runs through `vendor/`. Both sides test the
+        # path relative to the event cwd, so `**/vendor/**/*` cannot match on
+        # that ancestor and exclude the whole project.
+        ("vendor_ancestor", EXCL_VENDORED, "src/creds.env", "block", "block"),
+        # A symlink parked in `node_modules` pointing outside it. Both sides
+        # resolve it first, so the link's name cannot hide the file.
         (
             "symlink_out_of_node_modules",
             EXCL_PLAIN,
             "node_modules/.cache/x",
-            "allow",
+            "block",
             "block",
         ),
         # A file that really does live in a vendored tree inside the project
@@ -3194,20 +3193,6 @@ def main():
                 "output. Remove with the Python ai-hook, which is being retired; "
                 "Rust is the reference implementation and this change is not "
                 "back-ported."
-            ),
-            "exclusion/vendor_ancestor": (
-                "the default wildcards are tested against the path relative to "
-                "the event cwd, not the absolute identifier. Python's hook "
-                "matches `**/vendor/**/*` on an ancestor *above* the checkout, "
-                "so a project living under any vendor-like directory has every "
-                "read excluded and is never scanned at all. Remove once the "
-                "Python hook tests the project-relative path too."
-            ),
-            "exclusion/symlink_out_of_node_modules": (
-                "the default wildcards are tested against the resolved path, so "
-                "a symlink parked in `node_modules/` cannot hide a file that "
-                "lives outside it. Python excludes on the link's own name. "
-                "Remove once the Python hook resolves the path too."
             ),
         }
 

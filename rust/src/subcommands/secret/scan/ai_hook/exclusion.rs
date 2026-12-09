@@ -20,7 +20,7 @@ const REGEX_SPECIAL_CHARS: &str = ".^$+*?{}()[]\\|";
 /// The compiled `secret.ignored_paths`, ready to test paths against.
 #[derive(Debug, Default)]
 pub struct Exclusions {
-    /// The user's own globs, tested against the identifier as it reaches us.
+    /// The user's own globs, tested project-relative, see `is_excluded`.
     user: RegexSet,
     /// `IGNORED_DEFAULT_WILDCARDS`, tested project-relative, see `is_excluded`.
     default: RegexSet,
@@ -42,21 +42,29 @@ impl Exclusions {
     /// `is_path_excluded()` for the file a Read names, in a project rooted at
     /// `cwd`.
     ///
-    /// The user's globs are tested against the identifier itself, which is what
-    /// their config was written about. The default wildcards are tested against
-    /// the path *relative to the project*, and with symlinks resolved: they name
-    /// vendored and cache trees inside a checkout, so against an absolute path
-    /// they also match on an ancestor outside it — a checkout under `~/vendor/`
-    /// would have every read excluded — and on the name of a link parked in
-    /// `node_modules/` that points anywhere at all. Both diverge from Python's
-    /// hook, which tests the identifier as given; see `known_divergences` in
-    /// tests/equivalence.py.
+    /// Both groups are tested against the path *relative to the project*, and
+    /// with symlinks resolved, as Python's hook does. The globs are written
+    /// about paths inside a checkout, so against an absolute path they also
+    /// match on an ancestor outside it — `tmp/**` would exclude every read in a
+    /// checkout under `/tmp/`, a checkout under `~/vendor/` would have every
+    /// read excluded by the default wildcards — and on the name of a link parked
+    /// in `node_modules/` that points anywhere at all.
+    ///
+    /// With no cwd there is no project: the user's globs are then tested against
+    /// the identifier as given, as Python does, and the default wildcards
+    /// against the resolved path, where Python tests the identifier as given.
     ///
     /// Python's directory branch (a trailing `/`, so a directory pattern can
     /// match) is not reproduced: the hook only asks about files a tool named.
     #[must_use]
     pub fn is_excluded(&self, path: &str, cwd: &str) -> bool {
-        self.user.is_match(&posix(path)) || self.default.is_match(&project_relative(path, cwd))
+        let relative = project_relative(path, cwd);
+        let user = if cwd.is_empty() {
+            posix(path)
+        } else {
+            relative.clone()
+        };
+        self.user.is_match(&user) || self.default.is_match(&relative)
     }
 }
 
@@ -155,6 +163,11 @@ fn translate_user_pattern(pattern: &str) -> String {
         format!("(^|/){escaped}")
     };
 
+    // A trailing "**" matches everything inside the directory, as in .gitignore.
+    if let Some(prefix) = translated.strip_suffix("\\*\\*$") {
+        translated = format!("{prefix}.*$");
+    }
+
     // Order matters: "**/" first, so the "*" rule cannot eat half of one.
     translated = translated.replace("\\*\\*/", "([^/]+/)*");
     translated.replace("\\*", "([^/]+)")
@@ -177,8 +190,9 @@ mod tests {
     #[test]
     fn the_translation_is_the_python_one() {
         for (pattern, expected) in [
-            ("tests/fixtures/**", "(^|/)tests/fixtures/([^/]+)([^/]+)$"),
-            ("**/tmp/**", "(^|/)([^/]+/)*tmp/([^/]+)([^/]+)$"),
+            ("tests/fixtures/**", "(^|/)tests/fixtures/.*$"),
+            ("**/tmp/**", "(^|/)([^/]+/)*tmp/.*$"),
+            ("**", "(^|/).*$"),
             ("/rooted/path", "^rooted/path$"),
             ("a directory/", "(^|/)a directory/"),
             ("**/*.sops", "(^|/)([^/]+/)*([^/]+)\\.sops$"),
@@ -212,16 +226,18 @@ mod tests {
         assert!(!excluded.is_excluded("/home/me/repo/src/creds.py", ""));
     }
 
-    /// GIVEN a trailing `**`, which Python expands to `([^/]+)([^/]+)$`
+    /// GIVEN a trailing `**`
     /// WHEN a nested path is tested
-    /// THEN it does NOT match: a trailing `**` spans one segment only. Python's
-    /// quirk, pinned so the two agree.
+    /// THEN it matches: a trailing `**` matches everything inside the
+    /// directory, at any depth, as in Python and in .gitignore.
     #[test]
-    fn a_trailing_double_star_spans_one_segment_as_in_python() {
+    fn a_trailing_double_star_matches_at_any_depth() {
         let excluded = exclusions(&["tests/fixtures/**"]);
+        assert!(excluded.is_excluded("tests/fixtures/a", ""));
         assert!(excluded.is_excluded("tests/fixtures/creds.py", ""));
-        assert!(!excluded.is_excluded("tests/fixtures/sub/creds.py", ""));
-        assert!(!excluded.is_excluded("/abs/tests/fixtures/sub/creds.py", ""));
+        assert!(excluded.is_excluded("tests/fixtures/sub/creds.py", ""));
+        assert!(excluded.is_excluded("/abs/tests/fixtures/sub/creds.py", ""));
+        assert!(!excluded.is_excluded("tests/fixturesdir/creds.py", ""));
     }
 
     /// GIVEN a Windows path
@@ -299,12 +315,25 @@ mod tests {
 
     /// GIVEN a user glob naming a directory the project itself sits under
     /// WHEN a file inside the project is tested
-    /// THEN it is excluded: the user's own globs are tested against the
-    /// identifier as written, exactly as every other `secret scan` does.
+    /// THEN it is not excluded: the user's globs are tested relative to the
+    /// project too, so an ancestor outside it cannot exclude the whole checkout.
     #[test]
-    fn a_user_glob_still_matches_anywhere_in_the_path() {
-        let excluded = exclusions(&["**/vendor/**/*"]);
-        assert!(excluded.is_excluded("/home/me/vendor/proj/src/creds.env", "/home/me/vendor/proj"));
+    fn a_user_glob_ignores_ancestors_above_the_project() {
+        for glob in ["**/vendor/**/*", "vendor/**"] {
+            let excluded = exclusions(&[glob]);
+            assert!(
+                !excluded.is_excluded("/home/me/vendor/proj/src/creds.env", "/home/me/vendor/proj"),
+                "{glob}"
+            );
+            // ...and a matching tree *inside* the project still is.
+            assert!(
+                excluded.is_excluded(
+                    "/home/me/vendor/proj/vendor/lib/creds.env",
+                    "/home/me/vendor/proj"
+                ),
+                "{glob}"
+            );
+        }
     }
 
     /// GIVEN a symlink parked in `node_modules` pointing outside it

@@ -79,6 +79,9 @@ def translate_user_pattern(pattern: str) -> str:
     else:
         pattern = "(^|/)" + pattern
 
+    # A trailing "**" matches everything inside the directory, as in .gitignore
+    pattern = re.sub(r"\\\*\\\*\$$", ".*$", pattern)
+
     # Replace * and ** sequences
     pattern = re.sub(r"\\\*\\\*/", "([^/]+/)*", pattern)
     pattern = re.sub(r"\\\*", "([^/]+)", pattern)

@@ -6,6 +6,7 @@ from typing import Set, Union
 
 import pytest
 
+from ggshield.core.filter import init_exclusion_regexes
 from ggshield.core.tar_utils import get_empty_tar
 from ggshield.utils.files import (
     ListFilesMode,
@@ -42,6 +43,28 @@ def test_is_path_excluded(
 ) -> None:
     regexes = {re.compile(x) for x in regexes}
     assert is_path_excluded(path, regexes) == excluded
+
+
+def test_is_path_excluded_tests_the_path_relative_to_the_root(tmp_path: Path) -> None:
+    """
+    GIVEN a project stored under a directory named `tmp`
+    AND a `tmp/**` exclusion pattern
+    WHEN checking whether paths are excluded relative to the project root
+    THEN files of the project are not excluded because of the directory above it
+    AND files of the project's own `tmp` directory are
+    """
+    root = tmp_path / "tmp" / "proj"
+    (root / "tmp").mkdir(parents=True)
+    (root / "config.env").write_text("")
+    (root / "tmp" / "scratch.env").write_text("")
+    regexes = init_exclusion_regexes(["tmp/**"])
+
+    assert not is_path_excluded(root / "config.env", regexes, root=root)
+    assert not is_path_excluded(root, regexes, root=root)
+    assert is_path_excluded(root / "tmp" / "scratch.env", regexes, root=root)
+    assert is_path_excluded(root / "tmp", regexes, root=root)
+    # Without a root, the absolute path matches on the `tmp` directory above
+    assert is_path_excluded(root / "config.env", regexes)
 
 
 def test_list_files_git_repo(tmp_path: Path):
@@ -160,3 +183,27 @@ def test_get_gitignored_files(tmp_path):
     )
 
     assert file_paths == set()
+
+
+def test_list_files_tests_patterns_relative_to_root(tmp_path: Path) -> None:
+    """
+    GIVEN a project stored under a directory named `tmp`, as an extracted archive
+    is on Linux
+    AND a `tmp/**` exclusion pattern
+    WHEN listing the files of the project with the project as root
+    THEN only the files of the project's own `tmp` directory are excluded
+    """
+    project = tmp_path / "tmp" / "proj"
+    src_file = project / "src" / "a.py"
+    tmp_file = project / "tmp" / "b.py"
+    for path in (src_file, tmp_file):
+        path.parent.mkdir(parents=True)
+        path.write_text("")
+    regexes = init_exclusion_regexes(["tmp/**"])
+
+    assert list_files(
+        paths=[project],
+        exclusion_regexes=regexes,
+        list_files_mode=ListFilesMode.ALL,
+        root=project,
+    ) == {src_file}
