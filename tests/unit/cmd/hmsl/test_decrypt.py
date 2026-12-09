@@ -5,7 +5,7 @@ from click.testing import CliRunner
 
 from ggshield.__main__ import cli
 from ggshield.core.errors import ExitCode
-from ggshield.verticals.hmsl.crypto import hash_string
+from ggshield.verticals.hmsl.crypto import hash_string, make_hint
 from tests.unit.conftest import assert_invoke_exited_with, assert_invoke_ok
 
 
@@ -200,3 +200,33 @@ def test_hmsl_decrypt_input_line_not_an_object(
     assert_invoke_exited_with(result, ExitCode.UNEXPECTED_ERROR)
     assert result.exception is None or isinstance(result.exception, SystemExit)
     assert "Invalid format in input file." in result.output
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        pytest.param("not base64!", id="invalid-base64"),
+        pytest.param("", id="too-short"),
+        pytest.param("A" * 64, id="wrong-key"),
+    ],
+)
+def test_hmsl_decrypt_invalid_payload(
+    cli_fs_runner: CliRunner, mapping_path: Path, payload: str
+) -> None:
+    """
+    GIVEN an input file with a line whose hint matches the mapping but whose
+    payload cannot be decrypted
+    WHEN running the decrypt command
+    THEN it fails with an error naming the invalid line, instead of crashing
+    """
+    hint = make_hint(hash_string("foo"))
+    results_path = mapping_path.parent / "results.txt"
+    results_path.write_text(f'\n{{"hint": "{hint}", "payload": "{payload}"}}\n')
+
+    result = cli_fs_runner.invoke(
+        cli, ["hmsl", "decrypt", "-m", str(mapping_path), str(results_path)]
+    )
+
+    assert_invoke_exited_with(result, ExitCode.UNEXPECTED_ERROR)
+    assert result.exception is None or isinstance(result.exception, SystemExit)
+    assert "Invalid payload on line 2 of input file." in result.output

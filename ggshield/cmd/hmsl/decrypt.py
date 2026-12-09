@@ -4,6 +4,7 @@ from typing import Any, Dict, Iterator, TextIO, cast
 import click
 
 from ggshield.cmd.hmsl.hmsl_common_options import input_arg
+from ggshield.cmd.utils.common_decorators import exception_wrapper
 from ggshield.cmd.utils.common_options import (
     add_common_options,
     json_option,
@@ -12,7 +13,7 @@ from ggshield.cmd.utils.common_options import (
 from ggshield.cmd.utils.context_obj import ContextObj
 from ggshield.core.errors import ParseError
 from ggshield.verticals.hmsl import Match, Secret
-from ggshield.verticals.hmsl.crypto import make_hint
+from ggshield.verticals.hmsl.crypto import DecryptionError, make_hint
 from ggshield.verticals.hmsl.output import show_results
 
 
@@ -31,6 +32,7 @@ from ggshield.verticals.hmsl.output import show_results
 @text_json_format_option
 @json_option
 @input_arg
+@exception_wrapper
 def decrypt_cmd(ctx: click.Context, path: str, mapping_file: TextIO, **_: Any) -> int:
     """
     Decrypt `query`'s output and show secrets information.
@@ -66,6 +68,7 @@ def load_mapping(mapping_file: TextIO) -> Dict[str, str]:
             # Skip empty lines
             continue
         hash, separator, name = line.partition(":")
+        # The hash must be hex: make_hint() calls bytes.fromhex() on it
         if not separator or not _is_hex(hash):
             raise ParseError(
                 f"Invalid line {line_number} in mapping file {mapping_file.name}:"
@@ -89,7 +92,7 @@ def decrypt(input: TextIO, mapping: Dict[str, str]) -> Iterator[Secret]:
     """
     hashes = set(mapping.keys())
     hints = {make_hint(hash): hash for hash in hashes}
-    for line in input:
+    for line_number, line in enumerate(input, start=1):
         line = line.strip()
         if line == "":
             # Skip empty lines
@@ -100,6 +103,12 @@ def decrypt(input: TextIO, mapping: Dict[str, str]) -> Iterator[Secret]:
         if data.keys() == {"hint", "payload"}:
             match = Match(**json.loads(line))
             if match.hint in hints:
-                yield match.decrypt(hints[match.hint])
+                try:
+                    secret = match.decrypt(hints[match.hint])
+                except (ValueError, KeyError, DecryptionError):
+                    raise ParseError(
+                        f"Invalid payload on line {line_number} of input file."
+                    )
+                yield secret
         else:
             yield Secret(**data)
