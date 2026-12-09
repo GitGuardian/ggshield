@@ -22,7 +22,7 @@ use serde_json::Value;
 use crate::dispatch::REDACT_SESSION_ARGS;
 use crate::subcommands::secret::scan::ai_hook::api::Secret;
 use crate::subcommands::secret::scan::ai_hook::payload::{AGENTS, Agent, EventType, Payload};
-use crate::subcommands::secret::scan::ai_hook::{vibe, vibe_session, vibe_store};
+use crate::subcommands::secret::scan::ai_hook::{session_paths, vibe, vibe_session, vibe_store};
 
 /// The smallest default pipe buffer (macOS): a job this size is written at
 /// once, whether or not the helper reads it.
@@ -94,7 +94,7 @@ struct Job {
 fn supports(agent: Agent, event_type: EventType) -> bool {
     cfg!(unix)
         && match agent {
-            Agent::Claude | Agent::Codex => true,
+            Agent::Claude | Agent::Codex | Agent::Copilot | Agent::Junie | Agent::VsCode => true,
             // A withheld output, or a blocked call's arguments.
             Agent::Vibe => matches!(event_type, EventType::PreToolUse | EventType::PostToolUse),
             _ => false,
@@ -124,11 +124,11 @@ fn job(payloads: &[Payload], secrets: &[Secret]) -> Option<Vec<u8>> {
     }
     // Payloads the hook derives from the event (a mentioned file, a `cat`) carry
     // no raw event, so take the one that does.
-    let raw = payloads
-        .iter()
-        .map(|payload| &payload.raw)
-        .find(|raw| non_empty_str(raw, "/transcript_path").is_some())?;
-    let transcript_path = PathBuf::from(non_empty_str(raw, "/transcript_path")?);
+    let root = session_root(agent);
+    let (raw, transcript_path) = payloads.iter().find_map(|payload| {
+        let path = session_paths::transcript_path(agent, &payload.raw, root.as_deref())?;
+        Some((&payload.raw, path))
+    })?;
     let session_id = non_empty_str(raw, "/session_id").unwrap_or("");
     let subagent_transcript_path = match (agent, non_empty_str(raw, "/agent_id")) {
         (Agent::Claude, Some(agent_id)) if !session_id.is_empty() => Some(
@@ -152,6 +152,9 @@ fn job(payloads: &[Payload], secrets: &[Secret]) -> Option<Vec<u8>> {
         values: Vec::new(),
         blocked_call: first.event_type == EventType::PreToolUse,
     };
+    if !session_paths::redactable(agent, &job.transcript_path, &job.session_id) {
+        return None;
+    }
     for value in secrets.iter().filter_map(most_sensitive) {
         job.values.push(value.into());
         if serde_json::to_vec(&job).ok()?.len() > MAX_JOB_SIZE {
@@ -237,7 +240,11 @@ fn redact_job(job: &Job, watch: &Watch) {
     let Some(agent) = AGENTS.into_iter().find(|agent| agent.name() == job.agent) else {
         return;
     };
-    let Some(root) = session_root(agent) else {
+    let root = match agent {
+        Agent::VsCode => session_paths::vscode_root(&job.transcript_path),
+        _ => session_root(agent),
+    };
+    let Some(root) = root else {
         return;
     };
     match agent {
@@ -293,12 +300,15 @@ fn session_root(agent: Agent) -> Option<PathBuf> {
         Agent::Claude => Some(config_dir("CLAUDE_CONFIG_DIR", ".claude")?.join("projects")),
         Agent::Codex => Some(config_dir("CODEX_HOME", ".codex")?.join("sessions")),
         Agent::Vibe => Some(vibe::config_folder()?.join("logs/session/unified")),
+        Agent::Copilot => Some(config_dir("COPILOT_HOME", ".copilot")?.join("session-state")),
+        Agent::Junie => Some(config_dir("JUNIE_HOME", ".junie")?.join("sessions")),
         _ => None,
     }
 }
 
-/// Codex names a rollout `rollout-<timestamp>-<session_id>.jsonl`, and the
-/// sessions folder holds nothing else of the event's.
+/// Whether the transcript is the event's session file. Codex names a rollout
+/// `rollout-<timestamp>-<session_id>.jsonl`, and the sessions folder holds
+/// nothing else of the event's.
 fn is_session_file_name(agent: Agent, job: &Job) -> bool {
     match agent {
         Agent::Codex => {
@@ -308,6 +318,9 @@ fn is_session_file_name(agent: Agent, job: &Job) -> bool {
                     .file_name()
                     .and_then(|name| name.to_str())
                     .is_some_and(|name| name.ends_with(&format!("-{}.jsonl", job.session_id)))
+        }
+        Agent::Copilot | Agent::Junie | Agent::VsCode => {
+            session_paths::is_session_file(agent, &job.transcript_path, &job.session_id)
         }
         _ => true,
     }
@@ -567,7 +580,7 @@ mod tests {
     /// GIVEN a Claude Code PostToolUse whose large output was saved to a file
     /// WHEN the hook builds the job
     /// THEN it names the transcript, the session and that file, and carries the
-    /// values; a Cursor event or one without a transcript gives none.
+    /// values; a Cursor or Kiro event or one without a transcript gives none.
     #[test]
     fn job_reads_the_session_files_from_the_event() {
         let raw = json!({
@@ -608,6 +621,8 @@ mod tests {
         let mut pre_tool = payload(Agent::Vibe, raw);
         pre_tool.event_type = EventType::PreToolUse;
         assert!(super::job(&[pre_tool], &secrets).is_none());
+        let id_only = json!({"session_id": "s1"});
+        assert!(super::job(&[payload(Agent::Kiro, id_only)], &secrets).is_none());
         let no_transcript = json!({"session_id": "abc", "transcript_path": null});
         assert!(super::job(&[payload(Agent::Codex, no_transcript)], &secrets).is_none());
     }
@@ -744,6 +759,76 @@ mod tests {
         redact_under(agent, &job, &root, &QUICK);
         assert_eq!(fs::read_to_string(&path).expect("read"), content);
         assert_eq!(fs::read_to_string(&outside).expect("read"), content);
+    }
+
+    /// GIVEN a Copilot CLI, Junie or VS Code event whose session file holds the
+    /// value
+    /// WHEN the hook builds the job and the helper runs it
+    /// THEN the file becomes stars of the same length and another session's
+    /// file is left alone; no job is built while the file is missing.
+    #[parameterized(
+        copilot = { Agent::Copilot },
+        junie = { Agent::Junie },
+        vscode = { Agent::VsCode },
+    )]
+    fn redacts_the_session_file_the_event_names(agent: Agent) {
+        let _guard = crate::utils::test_utils::exclusive();
+        let base = tempfile::tempdir().expect("tempdir");
+        let saved: Vec<_> = ["COPILOT_HOME", "JUNIE_HOME"]
+            .map(|name| (name, std::env::var_os(name)))
+            .into();
+        // SAFETY: `exclusive()` serializes the tests that touch the environment.
+        unsafe {
+            std::env::set_var("COPILOT_HOME", base.path().join("copilot"));
+            std::env::set_var("JUNIE_HOME", base.path().join("junie"));
+        }
+        let (path, other, raw) = match agent {
+            Agent::VsCode => {
+                let folder = base
+                    .path()
+                    .join("User/workspaceStorage/h/GitHub.copilot-chat/transcripts");
+                let path = folder.join("s1.jsonl");
+                let raw = json!({"session_id": "s1", "transcript_path": path});
+                (path, folder.join("s2.jsonl"), raw)
+            }
+            _ => {
+                let root = session_root(agent).expect("root");
+                let path = root.join("s1/events.jsonl");
+                (
+                    path,
+                    root.join("s2/events.jsonl"),
+                    json!({"session_id": "s1"}),
+                )
+            }
+        };
+        let secrets = [secret(&[("apikey", VALUE)])];
+        let missing = super::job(&[payload(agent, raw.clone())], &secrets);
+
+        let content = format!("{}\n", json!({"type": "tool.result", "output": VALUE}));
+        for file in [&path, &other] {
+            fs::create_dir_all(file.parent().expect("parent")).expect("mkdir");
+            fs::write(file, &content).expect("write");
+        }
+        let bytes = super::job(&[payload(agent, raw)], &secrets);
+        if let Some(bytes) = &bytes {
+            redact_job(&serde_json::from_slice(bytes).expect("job json"), &QUICK);
+        }
+        unsafe {
+            for (name, value) in saved {
+                match value {
+                    Some(value) => std::env::set_var(name, value),
+                    None => std::env::remove_var(name),
+                }
+            }
+        }
+
+        assert!(missing.is_none());
+        assert!(bytes.is_some());
+        let redacted = fs::read_to_string(&path).expect("read");
+        assert_eq!(redacted.len(), content.len());
+        assert!(!redacted.contains("FakeValue"), "{redacted}");
+        serde_json::from_str::<Value>(redacted.trim_end()).expect("valid JSON");
+        assert_eq!(fs::read_to_string(&other).expect("read"), content);
     }
 
     /// GIVEN a writer appending numbered JSON lines, some holding the value, as
