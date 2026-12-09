@@ -12,7 +12,7 @@ use gitguardian_api::error::ApiError;
 use gitguardian_api::http::StatusCode;
 use gitguardian_api::models::api_token::scope::ApiTokenScope;
 use gitguardian_api::models::machine_token::error_code::MachineAccessTokenErrorCode;
-use gitguardian_client::{Error as ClientError, RetryPolicy};
+use gitguardian_client::Error as ClientError;
 use tracing::warn;
 
 use crate::cli::CommandInfo;
@@ -80,12 +80,11 @@ pub fn run(
         env!("GGSHIELD_VERSION"),
     );
     let enrollment = services
-        .api_client(
-            config,
-            Some(enrollment_token.expose()),
-            &[ApiTokenScope::EndpointsEnroll],
-            &telemetry,
-        )
+        .api_client(config, &telemetry)
+        .token(enrollment_token.expose())
+        .scopes(&[ApiTokenScope::EndpointsEnroll])
+        .without_retries()
+        .check()
         .map_err(|error| {
             if matches!(error.cause(), Cause::Unauthorized | Cause::MissingScopes(_)) {
                 error.context(format!(
@@ -97,7 +96,6 @@ pub fn run(
             }
         })?
         .client
-        .with_retry_policy(RetryPolicy::new(0))
         .send(&call)
         .map_err(enrollment_error)?;
 
@@ -115,7 +113,9 @@ pub fn run(
 
     let machine_telemetry = telemetry.with_machine_id(machine_id.as_str());
     let details = services
-        .client(config, &enrollment.key, &machine_telemetry)
+        .api_client(config, &machine_telemetry)
+        .token(&enrollment.key)
+        .build()
         .and_then(|client| client.send(&RetrieveCurrentApiToken).map_err(Error::from));
     let outcome = match details {
         Ok(token) => {
@@ -191,7 +191,11 @@ fn is_enrolled(
         }
     };
     let telemetry = telemetry.clone().with_machine_id(&machine_id);
-    match services.api_client(config, Some(&token), &[], &telemetry) {
+    match services
+        .api_client(config, &telemetry)
+        .token(&token)
+        .check()
+    {
         Ok(_) => Ok(true),
         Err(error) if matches!(error.cause(), Cause::Unauthorized) => Ok(false),
         Err(error) => {

@@ -125,7 +125,11 @@ fn run_command(
         None => (config.instance.value(), ConfigSource::Default),
     };
     let (api_key, api_key_source) = api_key(&services, &config)?;
-    let client = services.client(&config, &api_key, &Telemetry::new(command, &config))?;
+    let telemetry = Telemetry::new(command, &config);
+    let client = services
+        .api_client(&config, &telemetry)
+        .token(&api_key)
+        .build()?;
 
     let health = client.send(&CheckHealthAnyStatus)?;
     let token = if is_unavailable(health.status) {
@@ -171,7 +175,7 @@ fn api_key(services: &Services, config: &Config) -> Result<(String, ConfigSource
         return Ok((value.get().expose().to_owned(), ConfigSource::from(value)));
     }
     let request = ReadRequest::default().with_skip_machine_token(true);
-    let credential = services.read_token(config, &request)?;
+    let credential = services.read_token(config.instance.value(), &request)?;
     Ok((credential.token, ConfigSource::from(credential.source)))
 }
 

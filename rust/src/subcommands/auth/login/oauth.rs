@@ -147,9 +147,9 @@ pub(super) fn login(
         pkce: Pkce::generate()?,
     };
     let claimed = if args.method == Method::Oob {
-        oob_login(services, telemetry, &request, output)?
+        oob_login(services, config, telemetry, &request, output)?
     } else {
-        web_login(services, telemetry, &request, output)?
+        web_login(services, config, telemetry, &request, output)?
     };
 
     // The name that was asked for, as Python prints it, even if the API stored
@@ -165,7 +165,7 @@ pub(super) fn login(
     };
     warn_missing_scopes(
         services,
-        &login_client(services, telemetry, instance, &key)?,
+        &login_client(services, config, telemetry, instance, &key)?,
     );
     print_default_instance_message(target, output)?;
     Ok(ExitCode::Success)
@@ -205,7 +205,7 @@ fn existing_token(
         Some(key) => key.expose().to_owned(),
         None => credential.token.clone(),
     };
-    let client = login_client(services, telemetry, instance, &key)?;
+    let client = login_client(services, config, telemetry, instance, &key)?;
     match client.send(&RetrieveMetadata) {
         // A success whose body is not the metadata still accepts the token.
         Ok(_) => {}
@@ -249,6 +249,7 @@ fn existing_token(
 /// pastes.
 fn oob_login(
     services: &Services,
+    config: &Config,
     telemetry: &Telemetry,
     request: &LoginRequest,
     output: &Output,
@@ -266,13 +267,14 @@ fn oob_login(
     services
         .ui
         .info(format!("Authorization code: {}", mask(code)));
-    claim_token(services, telemetry, request, code, OOB_REDIRECT_URI)
+    claim_token(services, config, telemetry, request, code, OOB_REDIRECT_URI)
 }
 
 /// Opens the authorize URL in the browser, and exchanges the code that the
 /// browser brings back to a local server.
 fn web_login(
     services: &Services,
+    config: &Config,
     telemetry: &Telemetry,
     request: &LoginRequest,
     output: &Output,
@@ -285,13 +287,14 @@ fn web_login(
     ))?;
     browser::open(&url);
     server.wait(&request.state, &request.target.instance, |code| {
-        claim_token(services, telemetry, request, code, &redirect_uri)
+        claim_token(services, config, telemetry, request, code, &redirect_uri)
     })
 }
 
 /// Exchanges `code` for a token, checks the token and stores it.
 fn claim_token(
     services: &Services,
+    config: &Config,
     telemetry: &Telemetry,
     request: &LoginRequest,
     code: &str,
@@ -299,7 +302,7 @@ fn claim_token(
 ) -> Result<Claimed, Error> {
     let instance = &request.target.instance;
     // The code can be used once: the exchange is not retried.
-    let client = login_client(services, telemetry, instance, "")?;
+    let client = login_client(services, config, telemetry, instance, "")?;
     let created = match client.send(&exchange_call(request, code, redirect_uri)) {
         Ok(created) => created,
         Err(ClientError::Api(ApiError::Status { ref detail, .. })) if is_json(detail) => {
@@ -312,7 +315,7 @@ fn claim_token(
     let token = created.key;
     let downsized = created.expire_at_downsized;
     refuse_machine_token(&token)?;
-    let client = login_client(services, telemetry, instance, &token)?;
+    let client = login_client(services, config, telemetry, instance, &token)?;
     let details = match client.send(&RetrieveTokenDetails) {
         Ok(details) => details,
         Err(ClientError::Api(ApiError::Status { .. })) => {
