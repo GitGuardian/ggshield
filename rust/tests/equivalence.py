@@ -1507,7 +1507,7 @@ def as_json(raw):
         return False, raw
 
 
-# Rust removes the secrets it finds from Claude Code's and Codex's session files
+# Rust removes the secrets it finds from some agents' session files
 # and says so in one sentence of the block message; Python does neither. Only
 # that sentence is dropped from Rust's verdict, so every other word still has to
 # match. Remove with the Python ai-hook, which is being retired.
