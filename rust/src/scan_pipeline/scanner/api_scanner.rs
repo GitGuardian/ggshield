@@ -16,6 +16,7 @@ use gitguardian_api::models::secret_incident::SecretIncident;
 use gitguardian_client::Error as ClientError;
 use gitguardian_client::ureq::Client;
 use pariter::IteratorExt;
+use serde_json::error::Category;
 use tracing::debug;
 
 use crate::error::{Cause, Error};
@@ -449,11 +450,20 @@ impl ApiScanner {
     /// unreachable server or an error status means that GitGuardian did not scan
     /// the content, except for a rejected token, a used-up quota or a missing source.
     /// The error shows the status and the message of the API, unless it is a page.
+    /// An answer that is not JSON, such as the page of a proxy, also means that
+    /// GitGuardian did not scan the content. JSON that is not a scan result cannot
+    /// be read, and fails the scan.
     fn scan_failure(error: ClientError, files: &[Origin]) -> Error {
         let (status, detail) = match &error {
             ClientError::Ureq(_) => return Cause::NotScanned(error.to_string()).into(),
             ClientError::Api(api_error @ ApiError::Status { status, .. }) => {
                 (*status, api_error.detail().unwrap_or_default().into_owned())
+            }
+            ClientError::Api(ApiError::Deserialize { status, source, .. }) => {
+                return match source.classify() {
+                    Category::Data => Cause::UnreadableScanResult.into(),
+                    _ => Cause::NotScanned(format!("HTTP {}", status.as_u16())).into(),
+                };
             }
             _ => return error.into(),
         };

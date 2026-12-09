@@ -144,6 +144,7 @@ impl ExitCodePolicy {
             | Cause::ApiClient(_)
             | Cause::SourceNotFound
             | Cause::QuotaLimitReached
+            | Cause::UnreadableScanResult
             | Cause::Login(_) => ExitCode::GenericFailure,
         }
     }

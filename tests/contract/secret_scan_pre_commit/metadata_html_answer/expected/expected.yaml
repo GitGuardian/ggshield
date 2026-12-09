@@ -4,4 +4,3 @@ stdout:
 stderr:
   contains:
   - not responding as expected
-  - Login

@@ -1,6 +1,7 @@
-exit_code: 128
-stdout:
-  matches: ['\A\s*\Z']
-stderr:
-  contains:
-  - Could not read the scan result
+exit_code: 1
+stdout: full
+stderr: full
+files:
+  work/.cache_ggshield: data
+file_modes:
+  work/.cache_ggshield: '0600'
