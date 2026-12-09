@@ -11,7 +11,6 @@ from ggshield.core.filter import (
     get_ignore_sha,
     init_exclusion_regexes,
 )
-from ggshield.utils.files import is_path_excluded
 from tests.unit.conftest import (
     _MULTILINE_SECRET,
     _MULTIPLE_SECRETS_SCAN_RESULT,
@@ -167,4 +166,4 @@ def test_exclusion_patterns(pattern: str, path: str, excluded: bool) -> None:
     THEN the result follows the .gitignore-like semantics of the pattern
     """
     regexes = init_exclusion_regexes([pattern])
-    assert is_path_excluded(path, regexes) == excluded
+    assert any(r.search(path) for r in regexes) == excluded
