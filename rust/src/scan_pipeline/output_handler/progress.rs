@@ -5,8 +5,9 @@ use crate::ui::{Progress, Ui};
 /// Shows the progress of a scan on stderr: a message for skipped content, a message
 /// for each sub-scan and for scanned content with `-v`, and a progress bar. The bar
 /// is removed when the scan ends. With `-v`, the scanned content of a sub-scan is
-/// listed under it. A document that GitGuardian rejected with a reason is an
-/// error.
+/// listed under it. A skipped binary file is a warning that names its path. If its
+/// extension is the one of a binary format, it is a message shown only with `-v`. A document that GitGuardian rejected with a
+/// reason is an error.
 ///
 /// A step of the bar is a sub-scan, such as a docset file, for scannables that
 /// belong to one, and a scannable otherwise.
@@ -69,6 +70,15 @@ impl OutputHandler for ProgressOutputHandler<'_> {
                          ignored_paths: {reason}",
                         skipped.origin.name
                     )),
+                    SkipReason::Binary { known_format } => {
+                        let origin = &skipped.origin;
+                        let path = origin.path.as_deref().unwrap_or(&origin.name);
+                        let message = format_args!("Not scanning {path}: {}.", skipped.reason);
+                        match known_format {
+                            true => self.ui.verbose(message),
+                            false => self.ui.warning(message),
+                        }
+                    }
                     _ => self.ui.info(message),
                 }
             }

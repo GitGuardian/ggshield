@@ -21,9 +21,9 @@ use tracing::debug;
 
 use crate::error::{Cause, Error};
 use crate::scan_pipeline::{
-    CacheKey, Document, ExtendedMatch, IgnoreKind, IgnoreReason, InputItem, Origin, ScanCache,
-    ScanEvent, ScanInput, ScanLimits, Scanned, ScannerInfo, Secret, SecretScanConfig, SkipReason,
-    Skipped, Vault,
+    CacheKey, ContentKind, Document, ExtendedMatch, IgnoreKind, IgnoreReason, InputItem, Origin,
+    ScanCache, ScanEvent, ScanInput, ScanLimits, Scanned, ScannerInfo, Secret, SecretScanConfig,
+    SkipReason, Skipped, Vault, patch_line_numbers,
 };
 use crate::services::ApiClient;
 use crate::telemetry::to_headers;
@@ -250,7 +250,11 @@ impl ApiScanner {
             InputItem::Scannable(scannable) => scannable,
             InputItem::Skipped(skipped) => return Err(Box::new(ScanEvent::Skipped(skipped))),
         };
-        let Document { origin, content } = scannable
+        let Document {
+            origin,
+            content,
+            kind,
+        } = scannable
             .read(self.limits.maximum_document_size)
             .map_err(|skipped| Box::new(ScanEvent::Skipped(skipped)))?;
         let filename = self.filename(&origin);
@@ -283,6 +287,7 @@ impl ApiScanner {
             payload,
             key,
             size,
+            kind,
         })
     }
 
@@ -314,7 +319,11 @@ impl ApiScanner {
         let mut entries = Vec::with_capacity(documents.len());
         let mut payloads = Vec::with_capacity(documents.len());
         for document in documents {
-            entries.push((document.origin, document.key));
+            entries.push(SentDocument {
+                origin: document.origin,
+                kind: document.kind,
+                key: document.key,
+            });
             payloads.push(document.payload);
         }
         let (response, payloads) = match secret_config.source_uuid {
@@ -335,8 +344,22 @@ impl ApiScanner {
 
     /// Returns the secrets that `result` reports for `content`, with their ignore
     /// reasons.
-    fn secrets(content: &str, result: ScanResult, secret_config: &SecretScanConfig) -> Vec<Secret> {
-        let lines: Vec<&str> = content.split('\n').collect();
+    fn secrets(
+        content: &str,
+        kind: ContentKind,
+        result: ScanResult,
+        secret_config: &SecretScanConfig,
+    ) -> Vec<Secret> {
+        let mut lines: Vec<&str> = content.split('\n').collect();
+        if kind == ContentKind::Patch && lines.len() > 1 && lines.last() == Some(&"") {
+            // A patch has no line after its last newline
+            lines.pop();
+        }
+        let numbers = if kind == ContentKind::Patch {
+            Some(patch_line_numbers(&lines))
+        } else {
+            None
+        };
         result
             .policy_breaks
             .into_iter()
@@ -363,7 +386,16 @@ impl ApiScanner {
                                 .index_start
                                 .zip(found.index_end)
                                 .map(|(start, end)| (start as usize, end as usize));
-                            ExtendedMatch::new(found.match_type, found.r#match, &lines, indices)
+                            let found = ExtendedMatch::new(
+                                found.match_type,
+                                found.r#match,
+                                &lines,
+                                indices,
+                            );
+                            match &numbers {
+                                Some(numbers) => found.with_patch_line_numbers(numbers),
+                                None => found,
+                            }
                         })
                         .collect(),
                     known_secret: policy_break.known_secret,
@@ -399,7 +431,7 @@ impl ApiScanner {
     /// document, in order, and a document with an empty item has no reason.
     fn scan_events_from_response(
         response: Result<Vec<ScanResult>, ClientError>,
-        entries: Vec<(Origin, Option<CacheKey>)>,
+        entries: Vec<SentDocument>,
         payloads: Vec<gitguardian_api::models::document::Document>,
         secret_config: &SecretScanConfig,
     ) -> Vec<ScanEvent> {
@@ -408,8 +440,8 @@ impl ApiScanner {
                 .into_iter()
                 .zip(payloads)
                 .zip(results)
-                .map(|(((origin, key), payload), result)| {
-                    let secrets = Self::secrets(&payload.document, result, secret_config);
+                .map(|((SentDocument { origin, kind, key }, payload), result)| {
+                    let secrets = Self::secrets(&payload.document, kind, result, secret_config);
                     let (ignored_secrets, secrets) = match secret_config.all_secrets {
                         true => (Vec::new(), secrets),
                         false => secrets
@@ -450,14 +482,17 @@ impl ApiScanner {
                 entries
                     .into_iter()
                     .zip(reasons.into_iter().chain(repeat(None)))
-                    .map(|((origin, _), reason)| {
+                    .map(|(SentDocument { origin, .. }, reason)| {
                         let reason = SkipReason::Rejected(reason);
                         ScanEvent::Skipped(Skipped { origin, reason })
                     })
                     .collect()
             }
             Err(error) => {
-                let files: Vec<Origin> = entries.into_iter().map(|(origin, _)| origin).collect();
+                let files: Vec<Origin> = entries
+                    .into_iter()
+                    .map(|SentDocument { origin, .. }| origin)
+                    .collect();
                 let error = Self::scan_failure(error, &files);
                 vec![ScanEvent::Error { files, error }]
             }
@@ -527,6 +562,16 @@ struct ApiDocument {
     key: Option<CacheKey>,
     /// The size in bytes of the document in the request body.
     size: usize,
+    /// What the content of the document is.
+    kind: ContentKind,
+}
+
+/// What the scanner keeps of a document it sent, to read the response.
+struct SentDocument {
+    origin: Origin,
+    kind: ContentKind,
+    /// The key under which a result without secrets is stored, if a cache is used.
+    key: Option<CacheKey>,
 }
 
 /// An item of the batched input of a scan.
@@ -722,7 +767,11 @@ mod tests {
 
         let events = ApiScanner::scan_events_from_response(
             Ok(vec![result]),
-            vec![(origin, None)],
+            vec![SentDocument {
+                origin,
+                kind: ContentKind::File,
+                key: None,
+            }],
             vec![payload],
             &config,
         );
@@ -786,7 +835,11 @@ mod tests {
 
         let events = ApiScanner::scan_events_from_response(
             Err(error),
-            vec![(origin, None)],
+            vec![SentDocument {
+                origin,
+                kind: ContentKind::File,
+                key: None,
+            }],
             vec![],
             &config,
         );

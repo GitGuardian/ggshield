@@ -28,8 +28,9 @@ pub use output_handler::{OutputHandler, output_handlers};
 pub use pipeline::{Pipeline, Summary};
 pub use scan_cache::{CacheKey, ScanCache};
 pub use scan_input::{InputItem, ScanInput};
-pub use scannable::{Document, Origin, ReportScan, Scannable, SkipReason, Skipped};
+pub use scannable::{ContentKind, Document, Origin, ReportScan, Scannable, SkipReason, Skipped};
 pub use scanner::{ApiScanner, ScanEvent, ScanLimits, Scanned, Scanner, ScannerInfo};
 pub use secret::{
-    ExtendedMatch, IgnoreKind, IgnoreReason, MatchSpan, Secret, Vault, censor_string,
+    ExtendedMatch, IgnoreKind, IgnoreReason, MatchSpan, PatchLineNumbers, Secret, Vault,
+    censor_string, patch_line_numbers,
 };
