@@ -38,6 +38,21 @@ def test_parse_os_release(
     assert parse_os_release(file) == expected_tuple
 
 
+def test_parse_os_release_value_with_equal_sign(tmp_path):
+    """
+    GIVEN an os-release file where a value contains "="
+    WHEN parsing it
+    THEN the OS name and version are still read
+    """
+    file = tmp_path / "os-release"
+    file.write_text(
+        'ID="fedora"\n'
+        "VERSION_ID=40\n"
+        'BUG_REPORT_URL="https://example.com/report?product=fedora"\n'
+    )
+    assert parse_os_release(file) == ("fedora", "40")
+
+
 @pytest.mark.parametrize(
     ("env_value", "default", "expected"),
     (
