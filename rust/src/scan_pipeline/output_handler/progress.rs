@@ -5,7 +5,8 @@ use crate::ui::{Progress, Ui};
 /// Shows the progress of a scan on stderr: a message for skipped content, a message
 /// for each sub-scan and for scanned content with `-v`, and a progress bar. The bar
 /// is removed when the scan ends. With `-v`, the scanned content of a sub-scan is
-/// listed under it.
+/// listed under it. A document that GitGuardian rejected with a reason is an
+/// error.
 ///
 /// A step of the bar is a sub-scan, such as a docset file, for scannables that
 /// belong to one, and a scannable otherwise.
@@ -60,11 +61,15 @@ impl OutputHandler for ProgressOutputHandler<'_> {
             }
             ScanEvent::Skipped(skipped) => {
                 self.on_scannable(&skipped.origin);
-                if skipped.reason != SkipReason::Empty {
-                    self.ui.info(format_args!(
-                        "Skipped {}: {}",
-                        skipped.origin.name, skipped.reason
-                    ));
+                let message = format_args!("Skipped {}: {}", skipped.origin.name, skipped.reason);
+                match &skipped.reason {
+                    SkipReason::Empty | SkipReason::Rejected(None) => {}
+                    SkipReason::Rejected(Some(reason)) => self.ui.error(format_args!(
+                        "Scanning failed. Results may be incomplete. Add {} to your \
+                         ignored_paths: {reason}",
+                        skipped.origin.name
+                    )),
+                    _ => self.ui.info(message),
                 }
             }
             ScanEvent::Error { files, .. } => {

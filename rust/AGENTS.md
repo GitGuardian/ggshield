@@ -14,7 +14,7 @@ This crate builds the `ggshield` executable of the standalone bundle. It runs th
 4. Right before it returns, the command applies its exit code policy to its result and returns `Result<ExitCode, Failure>`.
 5. `main` prints the error of a failure and exits with the code.
 
-Exit code policies are applied in the command only, because only the command has its sources. An error while the sources are loaded gets `ExitCodePolicy::default()`. Nothing before the command can fail: arguments that clap or `GGShield` cannot take go to `ggshield-py`. Errors are printed, with `ui::print_error`, in `main` only.
+Exit code policies are applied in the command only, because only the command has its sources. An error while the sources are loaded gets `ExitCodePolicy::default()`. Nothing before the command can fail: arguments that clap or `GGShield` cannot take go to `ggshield-py`. An error that ends a command is printed, with `ui::print_error`, in `main` only. A scan that goes on after an error, such as a document that GitGuardian rejected, prints it with `Ui::error` in the progress handler.
 
 ### `dispatch.rs`
 

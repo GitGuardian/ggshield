@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
-use std::iter::{from_fn, once};
+use std::iter::{from_fn, once, repeat};
 use std::mem::take;
 use std::num::NonZeroUsize;
 use std::thread::available_parallelism;
@@ -393,6 +393,10 @@ impl ApiScanner {
     /// Returns the events of the documents of one request, from its response. The
     /// ignored secrets of a document are left out of its secrets, unless
     /// `secret_config` keeps all secrets.
+    ///
+    /// A request that GitGuardian rejects with status 400 skips all its documents.
+    /// If the message of the API is a list, its items give the reason for each
+    /// document, in order, and a document with an empty item has no reason.
     fn scan_events_from_response(
         response: Result<Vec<ScanResult>, ClientError>,
         entries: Vec<(Origin, Option<CacheKey>)>,
@@ -429,11 +433,25 @@ impl ApiScanner {
                 .detail()
                 .is_some_and(|detail| detail.contains("not found")) =>
             {
-                let message = error.detail().unwrap_or_default().into_owned();
+                let detail = error.detail().unwrap_or_default().into_owned();
+                let reasons: Vec<Option<String>> = match python_list_items(&detail) {
+                    Some(items) if !items.is_empty() => items
+                        .into_iter()
+                        .map(|item| {
+                            if is_python_falsy(item) {
+                                None
+                            } else {
+                                Some(item.to_owned())
+                            }
+                        })
+                        .collect(),
+                    _ => vec![Some(detail); entries.len()],
+                };
                 entries
                     .into_iter()
-                    .map(|(origin, _)| {
-                        let reason = SkipReason::Rejected(message.clone());
+                    .zip(reasons.into_iter().chain(repeat(None)))
+                    .map(|((origin, _), reason)| {
+                        let reason = SkipReason::Rejected(reason);
                         ScanEvent::Skipped(Skipped { origin, reason })
                     })
                     .collect()
@@ -519,6 +537,56 @@ enum Batched {
     Failed(Error),
     /// Documents to send in one request.
     Batch(Vec<ApiDocument>),
+}
+
+/// Returns the text of each item of `text`, if it is a Python list, such as
+/// `[{'document': ['file is too big']}, {}]`. The API sends the reasons for
+/// rejecting the documents of a request in this form.
+fn python_list_items(text: &str) -> Option<Vec<&str>> {
+    let inner = text.trim().strip_prefix('[')?.strip_suffix(']')?;
+    let mut items = Vec::new();
+    let mut depth = 0usize;
+    let mut quote = None;
+    let mut escaped = false;
+    let mut start = 0;
+    for (index, character) in inner.char_indices() {
+        if let Some(open) = quote {
+            match character {
+                _ if escaped => escaped = false,
+                '\\' => escaped = true,
+                _ if character == open => quote = None,
+                _ => {}
+            }
+            continue;
+        }
+        match character {
+            '\'' | '"' => quote = Some(character),
+            '[' | '{' | '(' => depth += 1,
+            ']' | '}' | ')' => depth = depth.checked_sub(1)?,
+            ',' if depth == 0 => {
+                items.push(inner[start..index].trim());
+                start = index + 1;
+            }
+            _ => {}
+        }
+    }
+    if quote.is_some() || depth != 0 {
+        return None;
+    }
+    let last = inner[start..].trim();
+    if !last.is_empty() {
+        items.push(last);
+    }
+    Some(items)
+}
+
+/// Returns whether `item`, the text of a Python value, is a value that Python
+/// considers false, such as `{}` or `None`.
+fn is_python_falsy(item: &str) -> bool {
+    matches!(
+        item,
+        "{}" | "[]" | "()" | "''" | "\"\"" | "None" | "False" | "0" | "0.0"
+    )
 }
 
 #[cfg(test)]
@@ -737,5 +805,20 @@ mod tests {
             _ => panic!("expected one skipped document or one error"),
         };
         assert_eq!(outcome, expected);
+    }
+
+    /// GIVEN the message of a request that GitGuardian rejected
+    /// WHEN it is read as a Python list
+    /// THEN each item keeps its text, and a message that is not a list gives none.
+    #[parameterized(
+        one_item = { "[{'document': ['file is too big']}]", Some(vec!["{'document': ['file is too big']}"]) },
+        empty_item = { "[{}, {'document': ['a, b']}]", Some(vec!["{}", "{'document': ['a, b']}"]) },
+        quoted_bracket = { r#"[{'document': ["]'"]}]"#, Some(vec![r#"{'document': ["]'"]}"#]) },
+        empty_list = { "[]", Some(vec![]) },
+        not_a_list = { "Invalid document", None },
+        unbalanced = { "[{'document': ]", None },
+    )]
+    fn the_items_of_a_python_list_are_read(text: &str, expected: Option<Vec<&str>>) {
+        assert_eq!(python_list_items(text), expected);
     }
 }

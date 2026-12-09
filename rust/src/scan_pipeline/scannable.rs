@@ -41,8 +41,9 @@ pub enum SkipReason {
     Unreadable(String),
     /// The document is over the `limit` bytes of a request.
     OverPayloadLimit { limit: usize },
-    /// The API rejected the document, with its message.
-    Rejected(String),
+    /// The API rejected the request of the document, with the message for this
+    /// document, if any.
+    Rejected(Option<String>),
 }
 
 impl fmt::Display for SkipReason {
@@ -54,7 +55,7 @@ impl fmt::Display for SkipReason {
             Self::OverPayloadLimit { limit } => {
                 write!(f, "encoded content is over the {limit} bytes payload limit")
             }
-            Self::Rejected(reason) => f.write_str(reason),
+            Self::Rejected(reason) => f.write_str(reason.as_deref().unwrap_or_default()),
         }
     }
 }
