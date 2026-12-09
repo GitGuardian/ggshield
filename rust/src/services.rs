@@ -5,7 +5,7 @@ use std::thread;
 use std::time::Duration;
 
 use gg_credential_store::{
-    Cause as StoreCause, Credential, CredentialStore, ReadRequest, SkipReason,
+    Cause as StoreCause, Credential, CredentialStore, ReadRequest, SkipReason, Source,
 };
 use gg_fs::locations::{Dir, Locations};
 use gg_url::{ApiUrl, DashboardUrl};
@@ -106,8 +106,14 @@ impl Services {
             read_request = read_request.with_explicit_token(explicit_token.expose());
         }
         let credential = self.read_token(config, &read_request)?;
+        let telemetry = match &credential.source {
+            Source::MachineOsStore { machine_id } | Source::MachineFile { machine_id } => {
+                telemetry.clone().with_machine_id(machine_id)
+            }
+            _ => telemetry.clone(),
+        };
         let api_url = ApiUrl::from(instance.clone());
-        let client = self.client(config, &credential.token, telemetry)?;
+        let client = self.client(config, &credential.token, &telemetry)?;
 
         let cache_key = api_url.to_string();
         let cached = self
