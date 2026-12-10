@@ -17,13 +17,12 @@ use gitguardian_client::Error as ClientError;
 
 use crate::cli::CommandInfo;
 use crate::config::Config;
-use crate::error::{Cause, Error};
+use crate::error::{Cause, ENROLL_AGAIN, Error};
 use crate::exit_code::ExitCode;
-use crate::services::Services;
+use crate::services::{MACHINE_MISMATCH_DETAIL, Services};
 use crate::subcommands::machine::keychain_failure;
 use crate::telemetry::Telemetry;
 
-const ENROLL_AGAIN: &str = "Run `ggshield machine enroll` to enroll this machine again.";
 const TOKEN_NOT_SAVED: &str = "GitGuardian renewed the machine access token, but the new \
      token could not be saved. The previous token stops working five minutes after the \
      renewal. Ask a workspace admin to revoke the token of this machine, then enroll it again.";
@@ -174,8 +173,9 @@ fn read_machine_token(
 
 /// Returns the error for a failed call with the machine access token. A 401 means the
 /// token was revoked, expired or renewed by another client, so the machine must be
-/// enrolled again. A 404 means the workspace has no machine access tokens, and a 403
-/// with a code is a refusal, such as a blocked machine.
+/// enrolled again, as for a token that is not bound to its machine ID. A 404 means
+/// the workspace has no machine access tokens, and a 403 with a code is a refusal,
+/// such as a blocked machine.
 fn renewal_error(error: ClientError) -> Error {
     let ClientError::Api(api_error @ ApiError::Status { status, .. }) = &error else {
         return Cause::from(error).into();
@@ -188,6 +188,13 @@ fn renewal_error(error: ClientError) -> Error {
             )
             .context(ENROLL_AGAIN),
         (StatusCode::NOT_FOUND, _) => Cause::MachineTokensUnavailable.into(),
+        (StatusCode::FORBIDDEN, _)
+            if api_error.detail().as_deref() == Some(MACHINE_MISMATCH_DETAIL) =>
+        {
+            Error::from(Cause::NoUsableMachineToken)
+                .context(format!("{}.", Cause::MachineMismatch))
+                .context(ENROLL_AGAIN)
+        }
         (StatusCode::FORBIDDEN, Some(_)) => {
             let detail = api_error.detail().unwrap_or_default().into_owned();
             Error::from(Cause::MachineRefused(detail))
@@ -217,6 +224,16 @@ mod tests {
             ExitCode::MachineRefused
         },
         forbidden_without_code = { 403, r#"{"detail": "Forbidden."}"#, ExitCode::GenericFailure },
+        machine_id_not_bound = {
+            403,
+            r#"{"detail": "This token is not allowed to act for this machine."}"#,
+            ExitCode::NoUsableMachineToken
+        },
+        machine_id_not_bound_with_a_code = {
+            403,
+            r#"{"detail": "This token is not allowed to act for this machine.", "code": "x"}"#,
+            ExitCode::NoUsableMachineToken
+        },
         invalid_data = { 400, r#"{"detail": "Invalid data."}"#, ExitCode::GenericFailure },
         server_error = { 503, "", ExitCode::ServerUnavailable },
     )]

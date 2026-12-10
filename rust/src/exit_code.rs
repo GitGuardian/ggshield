@@ -130,7 +130,8 @@ impl ExitCodePolicy {
             | Cause::MissingApiKey
             | Cause::AuthenticationExpired(_)
             | Cause::CredentialStore(_)
-            | Cause::TokenStore(_) => ExitCode::AuthenticationFailure,
+            | Cause::TokenStore(_)
+            | Cause::MachineMismatch => ExitCode::AuthenticationFailure,
             Cause::InvalidUrlScheme { .. }
             | Cause::Usage(_)
             | Cause::InvalidSetting(_)

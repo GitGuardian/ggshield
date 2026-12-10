@@ -36,6 +36,7 @@ pub fn reason(error: &Error) -> String {
         | Cause::CredentialStore(_)
         | Cause::TokenStore(_)
         | Cause::MissingScopes(_)
+        | Cause::MachineMismatch
         | Cause::Config(_)
         | Cause::FileSystem(_)
         | Cause::Input(_)
@@ -75,6 +76,7 @@ fn remediation(cause: &Cause) -> Option<String> {
         | Cause::AuthenticationExpired(_)
         | Cause::TokenStore(_)
         | Cause::MissingScopes(_)
+        | Cause::MachineMismatch
         | Cause::Config(_)
         | Cause::FileSystem(_)
         | Cause::Input(_)
