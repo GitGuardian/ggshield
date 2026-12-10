@@ -805,6 +805,19 @@ class TestCheckScopes:
         endpoint = [c for c in with_plugin if "endpoints:send" in c.name]
         assert endpoint and endpoint[0].ok is True
 
+    def test_scope_checks_name_the_plan_or_role_that_grants_them(self):
+        checks = _check_scopes(["scan"], plugin_installed=True)
+        by_name = {c.name: c for c in checks}
+        honeytoken = by_name["Scope `honeytokens:write`"]
+        assert "Manager" in honeytoken.detail
+        assert "auth login --scopes honeytokens:write" in honeytoken.fix
+        assert "honeytoken product" in honeytoken.fix
+        # `auth login` keeps a valid token, so every scope fix logs out first
+        assert all("ggshield auth logout" in c.fix for c in checks if not c.ok)
+        assert "every plan" in by_name["Scope `ai-discover:send`"].detail
+        assert "Growth or Enterprise" in by_name["Scope `endpoints:send`"].detail
+        assert not any("Business" in c.detail + c.fix for c in checks)
+
 
 class TestPluginChecks:
     def test_is_plugin_installed_true(self):
