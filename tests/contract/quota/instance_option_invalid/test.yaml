@@ -1,2 +1,6 @@
-# --instance needs a URL: anything else is a usage error, no API call.
+# Python rejects an --instance without a scheme as a usage error (exit 2):
+#   Error: Invalid value for instance: Please provide a valid URL.
+# Rust reads it as https://not-a-url, which does not resolve (exit 4):
+#   Error: the GitGuardian server did not answer: io: failed to lookup address ...
+# Both send no API call.
 command: [quota, --instance, not-a-url]

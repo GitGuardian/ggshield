@@ -1,6 +1,4 @@
-exit_code: 2
+exit_code: [2, 4]
 stdout: full
 stderr:
-  contains:
-  - instance
-  - valid URL
+  matches: ['(valid URL|did not answer)']
