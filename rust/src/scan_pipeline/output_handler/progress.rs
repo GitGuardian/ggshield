@@ -66,11 +66,7 @@ impl OutputHandler for ProgressOutputHandler<'_> {
                 let message = format_args!("Skipped {}: {}", skipped.origin.name, skipped.reason);
                 match &skipped.reason {
                     SkipReason::Empty => {}
-                    SkipReason::Rejected(None) => self.ui.error(format_args!(
-                        "Scanning failed. Results may be incomplete. {} was not scanned.",
-                        skipped.origin.name
-                    )),
-                    SkipReason::Rejected(Some(reason)) => self.ui.error(format_args!(
+                    SkipReason::Rejected(reason) => self.ui.error(format_args!(
                         "Scanning failed. Results may be incomplete. Add {} to your \
                          ignored_paths: {reason}",
                         skipped.origin.name

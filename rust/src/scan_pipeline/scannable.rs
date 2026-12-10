@@ -41,9 +41,9 @@ pub enum SkipReason {
     Unreadable(String),
     /// The document is over the `limit` bytes of a request.
     OverPayloadLimit { limit: usize },
-    /// The API rejected the request of the document, with the message for this
-    /// document, if any.
-    Rejected(Option<String>),
+    /// The API rejected the request of the document, with the message of the
+    /// answer, which can concern another document of the request.
+    Rejected(String),
     /// Git shows the file as binary, without its content. `known_format` tells
     /// whether its extension is the one of a binary format.
     Binary { known_format: bool },
@@ -58,7 +58,7 @@ impl fmt::Display for SkipReason {
             Self::OverPayloadLimit { limit } => {
                 write!(f, "encoded content is over the {limit} bytes payload limit")
             }
-            Self::Rejected(reason) => f.write_str(reason.as_deref().unwrap_or_default()),
+            Self::Rejected(reason) => f.write_str(reason),
             Self::Binary { .. } => f.write_str("git considers it binary"),
         }
     }
