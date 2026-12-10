@@ -170,8 +170,8 @@ pub fn run(
 }
 
 /// Returns whether this machine holds a machine access token that `instance`
-/// accepts. A missing, unreadable, expired or rejected token counts as not
-/// enrolled, so that the enrollment replaces it.
+/// accepts. A missing, unreadable, expired or rejected token, or a token that is not
+/// bound to its machine ID, counts as not enrolled, so that the enrollment replaces it.
 fn is_enrolled(
     services: &Services,
     config: &Config,
@@ -205,7 +205,9 @@ fn is_enrolled(
         .check()
     {
         Ok(_) => Ok(true),
-        Err(error) if matches!(error.cause(), Cause::Unauthorized) => Ok(false),
+        Err(error) if matches!(error.cause(), Cause::Unauthorized | Cause::MachineMismatch) => {
+            Ok(false)
+        }
         Err(error) => {
             Err(error.context("ggshield could not check the machine access token of this machine."))
         }

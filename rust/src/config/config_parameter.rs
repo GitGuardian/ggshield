@@ -39,6 +39,8 @@ pub enum ConfigParameterValue<T> {
     ProcessEnv(T),
     LocalConfig(T),
     GlobalConfig(T),
+    /// The record of the machine enrollment.
+    Enrollment(T),
 }
 
 impl<T> ConfigParameterValue<T> {
@@ -48,7 +50,8 @@ impl<T> ConfigParameterValue<T> {
             | Self::DotEnv(value)
             | Self::ProcessEnv(value)
             | Self::LocalConfig(value)
-            | Self::GlobalConfig(value) => value,
+            | Self::GlobalConfig(value)
+            | Self::Enrollment(value) => value,
         }
     }
 
@@ -59,6 +62,7 @@ impl<T> ConfigParameterValue<T> {
             Self::ProcessEnv(value) => ConfigParameterValue::ProcessEnv(convert(value)),
             Self::LocalConfig(value) => ConfigParameterValue::LocalConfig(convert(value)),
             Self::GlobalConfig(value) => ConfigParameterValue::GlobalConfig(convert(value)),
+            Self::Enrollment(value) => ConfigParameterValue::Enrollment(convert(value)),
         }
     }
 
@@ -70,6 +74,7 @@ impl<T> ConfigParameterValue<T> {
             Self::ProcessEnv(_) => 2,
             Self::LocalConfig(_) => 3,
             Self::GlobalConfig(_) => 4,
+            Self::Enrollment(_) => 5,
         }
     }
 }

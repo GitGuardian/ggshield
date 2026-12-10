@@ -17,6 +17,10 @@ use crate::subcommands::secret::scan::ai_hook::config::CredentialStoreError;
 use crate::subcommands::secret::scan::ai_hook::{ApiError, HookInputError};
 use crate::tls::TlsError;
 
+/// The next step for a machine whose machine access token GitGuardian no longer
+/// accepts.
+pub const ENROLL_AGAIN: &str = "Run `ggshield machine enroll` to enroll this machine again.";
+
 #[derive(Debug, thiserror::Error)]
 pub struct Error {
     cause: Cause,
@@ -47,6 +51,11 @@ pub enum Cause {
         .0.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ")
     )]
     MissingScopes(Vec<ApiTokenScope>),
+    #[error(
+        "GitGuardian refused the machine access token: it is not bound to the machine ID recorded \
+         with it"
+    )]
+    MachineMismatch,
     #[error(transparent)]
     ApiClient(gitguardian_client::Error),
     #[error("GitGuardian did not scan the content: {0}")]
@@ -158,11 +167,15 @@ impl Error {
 }
 
 impl<T: Into<Cause>> From<T> for Error {
+    /// Returns the error for `cause`. A machine mismatch comes with its next step,
+    /// so that every command shows it.
     fn from(cause: T) -> Self {
-        Error {
-            cause: cause.into(),
-            context: Vec::new(),
-        }
+        let cause = cause.into();
+        let context = match cause {
+            Cause::MachineMismatch => vec![ENROLL_AGAIN.to_owned()],
+            _ => Vec::new(),
+        };
+        Error { cause, context }
     }
 }
 

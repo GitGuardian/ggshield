@@ -318,6 +318,10 @@ impl<'a> ApiClientBuilder<'a> {
     }
 }
 
+/// The message of the API when it refuses a machine token because the token is not
+/// bound to the machine ID sent with it.
+pub const MACHINE_MISMATCH_DETAIL: &str = "This token is not allowed to act for this machine.";
+
 /// The default retry policy: up to five retries, with a backoff from one to eight
 /// seconds.
 fn retry_policy() -> RetryPolicy {
@@ -375,14 +379,23 @@ fn authentication_expired(instance: &DashboardUrl) -> Error {
 }
 
 impl From<ClientError> for Cause {
-    /// Returns the cause of a failed API call. A 401 is `Unauthorized`. A 5xx status
-    /// or a request that got no response is `ServerUnavailable`.
+    /// Returns the cause of a failed API call. A 401 is `Unauthorized`. A 403 for a
+    /// machine token that is not bound to its machine ID is `MachineMismatch`. A 5xx
+    /// status or a request that got no response is `ServerUnavailable`.
     fn from(error: ClientError) -> Self {
         match error {
             ClientError::Api(ApiError::Status {
                 status: StatusCode::UNAUTHORIZED,
                 ..
             }) => Cause::Unauthorized,
+            ClientError::Api(
+                ref api_error @ ApiError::Status {
+                    status: StatusCode::FORBIDDEN,
+                    ..
+                },
+            ) if api_error.detail().as_deref() == Some(MACHINE_MISMATCH_DETAIL) => {
+                Cause::MachineMismatch
+            }
             ClientError::Api(ref api_error @ ApiError::Status { status, .. })
                 if status.is_server_error() =>
             {
@@ -453,7 +466,8 @@ mod tests {
     /// GIVEN errors of the API client
     /// WHEN they are converted to causes
     /// THEN a 401 is unauthorized, a 5xx status and a failed request are an
-    /// unavailable server, and another status stays an API client error.
+    /// unavailable server, a 403 for a token that is not bound to its machine ID is a
+    /// machine mismatch, and another status stays an API client error.
     #[test]
     fn client_errors_become_distinct_causes() {
         assert!(matches!(
@@ -472,6 +486,13 @@ mod tests {
         assert!(matches!(
             Cause::from(status_error(403, DETAIL)),
             Cause::ApiClient(_)
+        ));
+        assert!(matches!(
+            Cause::from(status_error(
+                403,
+                r#"{"detail": "This token is not allowed to act for this machine."}"#
+            )),
+            Cause::MachineMismatch
         ));
     }
 }

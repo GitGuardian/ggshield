@@ -18,7 +18,9 @@ use tracing::level_filters::LevelFilter;
 
 use crate::cli::GGShield;
 pub use crate::config::boolish::Boolish;
-use crate::config::config_parameter::ConfigParameterValue::{CommandArg, DotEnv, ProcessEnv};
+use crate::config::config_parameter::ConfigParameterValue::{
+    CommandArg, DotEnv, Enrollment, ProcessEnv,
+};
 pub use crate::config::config_parameter::{ConfigParameter, ConfigParameterValue, HasDefault};
 pub use crate::config::sources::{Setting, Sources};
 use crate::error::Error;
@@ -34,8 +36,6 @@ const STDERR_LOG_FILE: &str = "-";
 
 #[derive(Debug, thiserror::Error)]
 pub enum ConfigError {
-    #[error("could not locate the ggshield config directory")]
-    DirectoryNotFound,
     #[error("{}", .path.display())]
     Read {
         path: PathBuf,
@@ -194,8 +194,13 @@ impl fmt::Debug for ApiKey {
 
 impl Config {
     /// Returns the config that `sources` give, and what the user should know about
-    /// it, such as a deprecated setting or a URL that ggshield corrected.
-    pub fn load(sources: &Sources) -> Result<(Self, Vec<String>), Error> {
+    /// it, such as a deprecated setting or a URL that ggshield corrected. The
+    /// instance that the machine is enrolled with, `enrolled_instance`, replaces
+    /// the built-in default instance.
+    pub fn load(
+        sources: &Sources,
+        enrolled_instance: Option<DashboardUrl>,
+    ) -> Result<(Self, Vec<String>), Error> {
         let config_path = sources.setting(Setting::new().option("config_path"))?;
         let mut warnings = sources.warnings();
 
@@ -229,6 +234,9 @@ impl Config {
             for value in api_url.values() {
                 instance.push(value.clone().map(WrittenApiUrl::into_dashboard_url));
             }
+        }
+        if let Some(enrolled_instance) = enrolled_instance {
+            instance.push(Enrollment(enrolled_instance));
         }
 
         let log_file = non_empty(
@@ -359,6 +367,14 @@ mod tests {
     ];
 
     fn config(variables: &[(&str, &str)], arguments: &[&str]) -> (Config, Vec<String>) {
+        enrolled_config(variables, arguments, None)
+    }
+
+    fn enrolled_config(
+        variables: &[(&str, &str)],
+        arguments: &[&str],
+        enrolled_instance: Option<DashboardUrl>,
+    ) -> (Config, Vec<String>) {
         let _guard = exclusive();
         let directory = tempdir().expect("tempdir");
         let path = directory.path().join(".gitguardian.yaml");
@@ -381,7 +397,8 @@ mod tests {
                     .chain(arguments),
             )
             .expect("arguments");
-        let config = Sources::load(matches).and_then(|sources| Config::load(&sources));
+        let config =
+            Sources::load(matches).and_then(|sources| Config::load(&sources, enrolled_instance));
         unsafe {
             for (name, value) in saved {
                 match value {
@@ -608,6 +625,41 @@ mod tests {
         let (config, _) = config(&[("GITGUARDIAN_API_URL", api_url)], &[]);
 
         let expected = DashboardUrl::from(ApiUrl::from_str(api_url).expect("API URL"));
+        assert_eq!(config.instance.value(), &expected);
+    }
+
+    /// GIVEN a machine that is enrolled with an instance
+    /// WHEN the config is loaded
+    /// THEN that instance replaces the built-in default, and an instance from the
+    /// environment, the API URL or the options wins over it.
+    #[parameterized(
+        nothing_else = { &[], &[], "https://dashboard.enrolled.example.com" },
+        variable = {
+            &[("GITGUARDIAN_INSTANCE", "https://dashboard.example.com")],
+            &[],
+            "https://dashboard.example.com"
+        },
+        api_url = {
+            &[("GITGUARDIAN_API_URL", "https://api.eu1.gitguardian.com")],
+            &[],
+            "https://dashboard.eu1.gitguardian.com"
+        },
+        option = {
+            &[],
+            &["--instance", "https://dashboard.example.com"],
+            "https://dashboard.example.com"
+        },
+    )]
+    fn the_enrolled_instance_replaces_the_default_only(
+        variables: &[(&str, &str)],
+        arguments: &[&str],
+        expected: &str,
+    ) {
+        let enrolled = DashboardUrl::from_str("https://dashboard.enrolled.example.com");
+
+        let (config, _) = enrolled_config(variables, arguments, enrolled.ok());
+
+        let expected = DashboardUrl::from_str(expected).expect("instance");
         assert_eq!(config.instance.value(), &expected);
     }
 

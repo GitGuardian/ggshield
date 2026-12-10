@@ -38,7 +38,7 @@ A group such as `auth` requires a subcommand. `ggshield auth` alone, and any Pyt
 
 Native commands read version 1 and version 2 config files. A file without `version` is a version 1 file, converted to version 2 with deprecation warnings. `ConfigFile::read` checks the version of a file and converts a version 1 file, so every reader of `Sources` gets version 2 content and its warnings.
 
-`Config` holds the settings that all commands use, such as the instance, the API key, the API timeout and the user agent. A command reads its own settings from `Sources`. A command has its own config type only when some of its settings come from more than the command line. Config types hold data only.
+`Config` holds the settings that all commands use, such as the instance, the API key, the API timeout and the user agent. The instance that the machine is enrolled with replaces the built-in default instance: `build_config_and_services` reads it from the credential store and passes it to `Config::load`, which records it as an `Enrollment` value, below every source. The AI hook does the same in its own config loading. A command reads its own settings from `Sources`. A command has its own config type only when some of its settings come from more than the command line. Config types hold data only.
 
 `Config::load` returns the config together with what the person should know about the settings: a deprecated option, a key of a config file that is deprecated, written with dashes or unknown, a `/v1` path in the API URL, and a `GITGUARDIAN_DOTENV_PATH` that names no file. A warning is produced where its setting is resolved. The config is built before the `Ui`, so config code does not print the warnings, and `Config` does not hold them. The command prints them once the `Ui` exists. `config/file.rs` lists the keys that a version 2 config file can hold. A new key is added to that list.
 
@@ -141,7 +141,7 @@ The scan commands share the pipeline. The pipeline does not deal with exit codes
 
 `pre_commit` scans the changes staged in the repository of the current directory, one patch per file, from `git diff --staged`. Before the API checks the token, it reads the remote URL and, during a merge, the paths to scan. It runs `git diff --staged` only when the pipeline asks for scannables, after the token check, as in the Python ggshield. During a merge it scans only the files that differ from both merged commits, unless `--scan-all-merge-files` is set.
 
-`ai_hook` has its own config loading, error messages and mapping from errors to exit codes. It will be moved to the structure above last. Until then, do not change it. It already takes `AiHookFailurePolicy` and `DEFAULT_IGNORED_PATHS` from `scan_pipeline`, `CI_VARIABLES` from `telemetry` and `latin1_header_value` from `utils`, so that each exists once. When a new `Cause` is added, add the match arms that its matches require, and nothing else.
+`ai_hook` has its own config loading, error messages and mapping from errors to exit codes. It reads its token from the credential store directly, not through `Services`, and sends the machine ID of a machine token itself. It will be moved to the structure above last. Until then, do not change it. It already takes `AiHookFailurePolicy` and `DEFAULT_IGNORED_PATHS` from `scan_pipeline`, `CI_VARIABLES` from `telemetry` and `latin1_header_value` from `utils`, so that each exists once. When a new `Cause` is added, add the match arms that its matches require, and nothing else.
 
 ### `utils/`
 

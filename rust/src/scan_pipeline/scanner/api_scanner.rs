@@ -26,7 +26,7 @@ use crate::scan_pipeline::{
     ScanEvent, ScanInput, ScanLimits, Scanned, ScannerInfo, Secret, SecretScanConfig, SkipReason,
     Skipped, Vault, patch_line_numbers,
 };
-use crate::services::ApiClient;
+use crate::services::{ApiClient, MACHINE_MISMATCH_DETAIL};
 use crate::telemetry::to_headers;
 
 /// The size in bytes reserved in a request for the data around the documents.
@@ -487,7 +487,8 @@ impl ApiScanner {
 
     /// Returns the error of a request for `files` that failed with `error`. An
     /// unreachable server or an error status means that GitGuardian did not scan
-    /// the content, except for a rejected token, a used-up quota or a missing source.
+    /// the content, except for a rejected token, a machine token that is not bound to its
+    /// machine ID, a used-up quota or a missing source.
     /// The error shows the status and the message of the API, unless it is a page.
     /// An answer that is not JSON, such as the page of a proxy, also means that
     /// GitGuardian did not scan the content. JSON that is not a scan result cannot
@@ -518,6 +519,9 @@ impl ApiScanner {
             StatusCode::UNAUTHORIZED => Error::from(Cause::Unauthorized).context(detail),
             StatusCode::FORBIDDEN if detail == "Quota limit reached." => {
                 Cause::QuotaLimitReached.into()
+            }
+            StatusCode::FORBIDDEN if detail == MACHINE_MISMATCH_DETAIL => {
+                Cause::MachineMismatch.into()
             }
             // Before the missing source: a 400 fails with the message of the API,
             // even one that names a source.
@@ -748,6 +752,10 @@ mod tests {
         used_up_quota = {
             status_error(403, r#"{"detail":"Quota limit reached."}"#),
             Some(ExitCode::GenericFailure)
+        },
+        machine_id_not_bound = {
+            status_error(403, r#"{"detail":"This token is not allowed to act for this machine."}"#),
+            Some(ExitCode::AuthenticationFailure)
         },
         blocked_by_a_firewall = { status_error(403, "<html>"), Some(ExitCode::ServerUnavailable) },
         too_large = { status_error(413, ""), Some(ExitCode::ServerUnavailable) },

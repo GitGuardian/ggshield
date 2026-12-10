@@ -7,7 +7,8 @@ pub mod secret;
 use std::env::args_os;
 use std::time::Duration;
 
-use tracing::debug;
+use gg_credential_store::CredentialStore;
+use tracing::{debug, warn};
 
 use crate::config::{Config, ConfigError, Setting, Sources};
 use crate::error::Error;
@@ -24,8 +25,11 @@ const MAX_TIMEOUT_SECONDS: i64 = i64::MAX / 1_000_000_000;
 
 /// Returns the config and the services of a command, built from `sources`. Shows the
 /// warnings about the config and starts the log output if the config asks for one.
+/// The instance that the machine is enrolled with replaces the built-in default.
 pub fn build_config_and_services(sources: &Sources) -> Result<(Config, Services), Error> {
-    let (config, warnings) = Config::load(sources)?;
+    let enrolled_instance = CredentialStore::new().and_then(|store| store.managed_instance());
+    let (config, warnings) =
+        Config::load(sources, enrolled_instance.as_ref().ok().cloned().flatten())?;
     let ui = Ui::new(*config.verbosity.value());
     for warning in warnings {
         ui.warning(warning);
@@ -39,6 +43,9 @@ pub fn build_config_and_services(sources: &Sources) -> Result<(Config, Services)
         "ggshield started"
     );
     debug!(?config);
+    if let Err(error) = &enrolled_instance {
+        warn!("the instance of the machine enrollment was not read: {error}");
+    }
     let services = Services::new(&config, ui)?;
     Ok((config, services))
 }
