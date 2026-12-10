@@ -57,6 +57,21 @@ pub struct RemediationMessages {
     pub pre_receive: Option<String>,
 }
 
+/// The message that tells how to remediate a secret found by the pre-commit hook,
+/// for an instance that sets none.
+const DEFAULT_PRE_COMMIT_MESSAGE: &str =
+    include_str!("templates/default_pre_commit_remediation.in");
+
+impl RemediationMessages {
+    /// Returns the message that tells how to remediate a secret found by the
+    /// pre-commit hook.
+    pub fn pre_commit(&self) -> &str {
+        self.pre_commit
+            .as_deref()
+            .unwrap_or_else(|| DEFAULT_PRE_COMMIT_MESSAGE.trim_end_matches('\n'))
+    }
+}
+
 impl From<&ServerMetadata> for AuthCheck {
     /// Returns what `metadata` reports about its instance, without scopes and
     /// without the version of the secrets engine.

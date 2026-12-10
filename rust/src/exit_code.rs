@@ -1,5 +1,5 @@
 //! The exit codes of ggshield, and how the configuration of a command changes them.
-use crate::config::{Setting, Sources};
+use crate::config::{Boolish, Setting, Sources};
 use crate::error::{Cause, Error};
 
 /// The exit codes of the ggshield command
@@ -62,33 +62,41 @@ pub struct Failure {
 
 impl ExitCodePolicy {
     /// Returns the policy of a scan command, with `exit_zero` from `sources`.
-    pub fn new(sources: &Sources) -> Self {
-        let exit_zero = sources.flag(
-            Setting::new()
-                .option("exit_zero")
-                .variable("GITGUARDIAN_EXIT_ZERO")
-                .key("exit_zero")
-                .default_value(false),
-        );
-        Self {
-            exit_zero: *exit_zero.value(),
+    ///
+    /// Fails if `GITGUARDIAN_EXIT_ZERO` is not a `Boolish`. An empty variable counts
+    /// as unset.
+    pub fn new(sources: &Sources) -> Result<Self, Error> {
+        let exit_zero = sources
+            .setting(
+                Setting::new()
+                    .option("exit_zero")
+                    .variable("GITGUARDIAN_EXIT_ZERO")
+                    .ignore_empty_variable()
+                    .key("exit_zero")
+                    .default_value(Boolish(false)),
+            )
+            .map_err(|error| error.context("option --exit-zero"))?;
+        Ok(Self {
+            exit_zero: exit_zero.value().0,
             ..Self::default()
-        }
+        })
     }
 
     /// Returns the exit code of a command that finished with `result`. A failure
-    /// keeps its error, which `main` prints.
+    /// keeps its error, which `main` prints. If the server is unavailable and the
+    /// policy does not fail on it, the code is `Success` and the error says that
+    /// the checks are skipped.
     pub fn apply(&self, result: Result<ExitCode, Error>) -> Result<ExitCode, Failure> {
         match result {
             Ok(ExitCode::ScanFoundProblems) if self.exit_zero => Ok(ExitCode::Success),
             Ok(code) => Ok(code),
-            Err(error) => {
-                let code = match Self::exit_code_of(&error) {
-                    ExitCode::ServerUnavailable if !self.fail_on_server_error => ExitCode::Success,
-                    code => code,
-                };
-                Err(Failure { error, code })
-            }
+            Err(error) => match Self::exit_code_of(&error) {
+                ExitCode::ServerUnavailable if !self.fail_on_server_error => Err(Failure {
+                    error: error.context("Skipping ggshield checks."),
+                    code: ExitCode::Success,
+                }),
+                code => Err(Failure { error, code }),
+            },
         }
     }
 
@@ -129,6 +137,7 @@ impl ExitCodePolicy {
             | Cause::InvalidJson { .. }
             | Cause::Tls(_)
             | Cause::UnexpectedResponse(_)
+            | Cause::Git(_)
             | Cause::Internal
             | Cause::Unsupported(_)
             | Cause::MissingScopes(_)
@@ -136,6 +145,7 @@ impl ExitCodePolicy {
             | Cause::ApiClient(_)
             | Cause::SourceNotFound
             | Cause::QuotaLimitReached
+            | Cause::UnreadableScanResult
             | Cause::Login(_) => ExitCode::GenericFailure,
         }
     }

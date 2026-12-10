@@ -102,6 +102,17 @@ impl Services {
         }
     }
 
+    /// Fails as `api_client` does if no token is available for the instance of
+    /// `config`, without a request to the API.
+    pub fn require_token(&self, config: &Config) -> Result<(), Error> {
+        let mut request = ReadRequest::default();
+        if let Some(explicit_token) = config.api_key.value() {
+            request = request.with_explicit_token(explicit_token.expose());
+        }
+        self.read_token(config.instance.value(), &request)
+            .map(|_| ())
+    }
+
     /// Returns the token that `request` asks for, for `instance`. Without a token,
     /// or with an expired one, the error tells how to get one.
     pub fn read_token(
@@ -233,13 +244,7 @@ impl<'a> ApiClientBuilder<'a> {
                 (token_response, Some(metadata))
             }),
         };
-        let metadata = metadata.transpose().map_err(|error| {
-            let error = Error::from(error);
-            match error.is_unauthorized() {
-                true => error.context("Invalid GitGuardian API key."),
-                false => error,
-            }
-        })?;
+        let metadata = metadata.transpose().map_err(metadata_failure)?;
         let (current_token, versions) = token_response?;
         let current_token = current_token.map_err(|error| {
             let error = Error::from(ClientError::Api(error));
@@ -326,6 +331,18 @@ pub fn login_command(instance: &DashboardUrl) -> String {
         "ggshield auth login".to_owned()
     } else {
         format!("ggshield auth login --instance {instance}")
+    }
+}
+
+/// Returns the error of a failed request for the metadata of the instance. An
+/// answer that is not the metadata, such as the page of a proxy, means that the
+/// instance URL is wrong.
+fn metadata_failure(error: ClientError) -> Error {
+    let error = Error::from(error);
+    match error.cause() {
+        Cause::Unauthorized => error.context("Invalid GitGuardian API key."),
+        Cause::ServerUnavailable(_) => error,
+        _ => error.context("GitGuardian server is not responding as expected."),
     }
 }
 

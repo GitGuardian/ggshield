@@ -41,8 +41,12 @@ pub enum SkipReason {
     Unreadable(String),
     /// The document is over the `limit` bytes of a request.
     OverPayloadLimit { limit: usize },
-    /// The API rejected the document, with its message.
+    /// The API rejected the request of the document, with the message of the
+    /// answer, which can concern another document of the request.
     Rejected(String),
+    /// Git shows the file as binary, without its content. `known_format` tells
+    /// whether its extension is the one of a binary format.
+    Binary { known_format: bool },
 }
 
 impl fmt::Display for SkipReason {
@@ -55,6 +59,7 @@ impl fmt::Display for SkipReason {
                 write!(f, "encoded content is over the {limit} bytes payload limit")
             }
             Self::Rejected(reason) => f.write_str(reason),
+            Self::Binary { .. } => f.write_str("git considers it binary"),
         }
     }
 }
@@ -68,12 +73,23 @@ pub struct Scannable {
 /// Where the content of a scannable is read from.
 enum Source {
     Text(String),
+    Patch(String),
+}
+
+/// What the content of a document is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ContentKind {
+    /// The content of a file.
+    File,
+    /// The hunks of a patch, each starting with its `@@` header.
+    Patch,
 }
 
 /// The content of a scannable after it is read.
 pub struct Document {
     pub origin: Origin,
     pub content: String,
+    pub kind: ContentKind,
 }
 
 impl Scannable {
@@ -85,10 +101,21 @@ impl Scannable {
         }
     }
 
+    /// Returns the scannable of the hunks of a patch, from `origin`.
+    pub fn patch(origin: Origin, hunks: String) -> Self {
+        Self {
+            origin,
+            source: Source::Patch(hunks),
+        }
+    }
+
     /// Returns the content, or why the scannable is skipped: content over
     /// `maximum_size` bytes, or empty content.
     pub fn read(self, maximum_size: usize) -> Result<Document, Skipped> {
-        let Source::Text(content) = self.source;
+        let (content, kind) = match self.source {
+            Source::Text(content) => (content, ContentKind::File),
+            Source::Patch(hunks) => (hunks, ContentKind::Patch),
+        };
         if content.len() > maximum_size {
             return Err(Skipped {
                 origin: self.origin,
@@ -106,6 +133,7 @@ impl Scannable {
         Ok(Document {
             origin: self.origin,
             content,
+            kind,
         })
     }
 }

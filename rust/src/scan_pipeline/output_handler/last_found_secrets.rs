@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 use std::io::ErrorKind;
-use std::path::absolute;
+use std::path::{Path, absolute};
 
 use gg_fs::locations::project_root;
 use gg_fs::{WriteOptions, read_to_string, write_with};
@@ -13,9 +13,11 @@ use crate::scan_pipeline::{IgnoredMatch, OutputHandler, ScanEvent, Summary};
 /// The file in the current directory that lists the secrets found by the last scan.
 const LAST_FOUND_SECRETS_PATH: &str = ".cache_ggshield";
 
-/// Lists the secrets found by a scan in `.cache_ggshield`, each hash once, and adds
-/// that file to `.gitignore`. A scan without secrets leaves the file unchanged, and
-/// a failed write is logged only.
+/// Lists the secrets found by a scan in `.cache_ggshield`, each hash once. A scan
+/// without secrets leaves the file unchanged, and a failed write is logged only.
+///
+/// A `.cache_ggshield` that an earlier scan wrote is added to `.gitignore`. A file
+/// written for the first time is not.
 #[derive(Default)]
 pub struct LastFoundSecretsOutputHandler {
     /// The secrets found so far.
@@ -36,6 +38,11 @@ impl OutputHandler for LastFoundSecretsOutputHandler {
     }
 
     fn process_scan(self, _summary: &Summary) -> Result<(), Error> {
+        if Path::new(LAST_FOUND_SECRETS_PATH).is_file()
+            && let Err(error) = add_to_gitignore()
+        {
+            warn!("the last found secrets could not be added to the .gitignore: {error}");
+        }
         let mut found_secrets = self.found_secrets;
         let mut ignore_shas = HashSet::new();
         found_secrets.retain(|found| ignore_shas.insert(found.value.clone()));
@@ -47,9 +54,7 @@ impl OutputHandler for LastFoundSecretsOutputHandler {
             durable: false,
             ..WriteOptions::private()
         };
-        let result = write_with(LAST_FOUND_SECRETS_PATH, content.to_string(), &options)
-            .and_then(|()| add_to_gitignore());
-        if let Err(error) = result {
+        if let Err(error) = write_with(LAST_FOUND_SECRETS_PATH, content.to_string(), &options) {
             warn!("the last found secrets could not be saved: {error}");
         }
         Ok(())
@@ -139,6 +144,31 @@ mod tests {
         }
 
         in_directory(root.path(), add_to_gitignore).expect("gitignore");
+
+        let content = read_file(root.path().join(".gitignore")).ok();
+        assert_eq!(content.as_deref(), expected);
+    }
+
+    /// GIVEN a repository, with or without a `.cache_ggshield` of an earlier scan
+    /// WHEN a scan with a secret finishes
+    /// THEN only an earlier file is added to the `.gitignore`.
+    #[parameterized(
+        earlier_file = { true, Some("\n# Added by ggshield\n.cache_ggshield\n") },
+        first_file = { false, None },
+    )]
+    fn only_an_earlier_file_is_added_to_the_gitignore(earlier: bool, expected: Option<&str>) {
+        let root = tempdir().expect("tempdir");
+        create_dir_all(root.path().join(".git")).expect("repository");
+        if earlier {
+            write_files(root.path(), &[(LAST_FOUND_SECRETS_PATH, "{}")]);
+        }
+        let mut handler = LastFoundSecretsOutputHandler::default();
+        let scanned = scanned("doc-1", vec![secret("AWS Keys", "a1")]);
+        handler
+            .on_event(&ScanEvent::Scanned(scanned))
+            .expect("event");
+
+        in_directory(root.path(), || handler.process_scan(&Summary::default())).expect("finished");
 
         let content = read_file(root.path().join(".gitignore")).ok();
         assert_eq!(content.as_deref(), expected);

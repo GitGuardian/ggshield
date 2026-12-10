@@ -16,13 +16,14 @@ use gitguardian_api::models::secret_incident::SecretIncident;
 use gitguardian_client::Error as ClientError;
 use gitguardian_client::ureq::Client;
 use pariter::IteratorExt;
+use serde_json::error::Category;
 use tracing::debug;
 
 use crate::error::{Cause, Error};
 use crate::scan_pipeline::{
-    CacheKey, Document, ExtendedMatch, IgnoreKind, IgnoreReason, InputItem, Origin, ScanCache,
-    ScanEvent, ScanInput, ScanLimits, Scanned, ScannerInfo, Secret, SecretScanConfig, SkipReason,
-    Skipped, Vault,
+    CacheKey, ContentKind, Document, ExtendedMatch, IgnoreKind, IgnoreReason, InputItem, Origin,
+    ScanCache, ScanEvent, ScanInput, ScanLimits, Scanned, ScannerInfo, Secret, SecretScanConfig,
+    SkipReason, Skipped, Vault, patch_line_numbers,
 };
 use crate::services::ApiClient;
 use crate::telemetry::to_headers;
@@ -249,7 +250,11 @@ impl ApiScanner {
             InputItem::Scannable(scannable) => scannable,
             InputItem::Skipped(skipped) => return Err(Box::new(ScanEvent::Skipped(skipped))),
         };
-        let Document { origin, content } = scannable
+        let Document {
+            origin,
+            content,
+            kind,
+        } = scannable
             .read(self.limits.maximum_document_size)
             .map_err(|skipped| Box::new(ScanEvent::Skipped(skipped)))?;
         let filename = self.filename(&origin);
@@ -282,6 +287,7 @@ impl ApiScanner {
             payload,
             key,
             size,
+            kind,
         })
     }
 
@@ -313,7 +319,11 @@ impl ApiScanner {
         let mut entries = Vec::with_capacity(documents.len());
         let mut payloads = Vec::with_capacity(documents.len());
         for document in documents {
-            entries.push((document.origin, document.key));
+            entries.push(SentDocument {
+                origin: document.origin,
+                kind: document.kind,
+                key: document.key,
+            });
             payloads.push(document.payload);
         }
         let (response, payloads) = match secret_config.source_uuid {
@@ -334,8 +344,22 @@ impl ApiScanner {
 
     /// Returns the secrets that `result` reports for `content`, with their ignore
     /// reasons.
-    fn secrets(content: &str, result: ScanResult, secret_config: &SecretScanConfig) -> Vec<Secret> {
-        let lines: Vec<&str> = content.split('\n').collect();
+    fn secrets(
+        content: &str,
+        kind: ContentKind,
+        result: ScanResult,
+        secret_config: &SecretScanConfig,
+    ) -> Vec<Secret> {
+        let mut lines: Vec<&str> = content.split('\n').collect();
+        if kind == ContentKind::Patch && lines.len() > 1 && lines.last() == Some(&"") {
+            // A patch has no line after its last newline
+            lines.pop();
+        }
+        let numbers = if kind == ContentKind::Patch {
+            Some(patch_line_numbers(&lines))
+        } else {
+            None
+        };
         result
             .policy_breaks
             .into_iter()
@@ -362,7 +386,16 @@ impl ApiScanner {
                                 .index_start
                                 .zip(found.index_end)
                                 .map(|(start, end)| (start as usize, end as usize));
-                            ExtendedMatch::new(found.match_type, found.r#match, &lines, indices)
+                            let found = ExtendedMatch::new(
+                                found.match_type,
+                                found.r#match,
+                                &lines,
+                                indices,
+                            );
+                            match &numbers {
+                                Some(numbers) => found.with_patch_line_numbers(numbers),
+                                None => found,
+                            }
                         })
                         .collect(),
                     known_secret: policy_break.known_secret,
@@ -392,9 +425,12 @@ impl ApiScanner {
     /// Returns the events of the documents of one request, from its response. The
     /// ignored secrets of a document are left out of its secrets, unless
     /// `secret_config` keeps all secrets.
+    ///
+    /// A request that GitGuardian rejects with status 400 skips all its documents.
+    /// Each document gets the whole message of the API, which is not parsed.
     fn scan_events_from_response(
         response: Result<Vec<ScanResult>, ClientError>,
-        entries: Vec<(Origin, Option<CacheKey>)>,
+        entries: Vec<SentDocument>,
         payloads: Vec<gitguardian_api::models::document::Document>,
         secret_config: &SecretScanConfig,
     ) -> Vec<ScanEvent> {
@@ -403,8 +439,8 @@ impl ApiScanner {
                 .into_iter()
                 .zip(payloads)
                 .zip(results)
-                .map(|(((origin, key), payload), result)| {
-                    let secrets = Self::secrets(&payload.document, result, secret_config);
+                .map(|((SentDocument { origin, kind, key }, payload), result)| {
+                    let secrets = Self::secrets(&payload.document, kind, result, secret_config);
                     let (ignored_secrets, secrets) = match secret_config.all_secrets {
                         true => (Vec::new(), secrets),
                         false => secrets
@@ -428,17 +464,20 @@ impl ApiScanner {
                 .detail()
                 .is_some_and(|detail| detail.contains("not found")) =>
             {
-                let message = error.detail().unwrap_or_default().into_owned();
+                let detail = error.detail().unwrap_or_default().into_owned();
                 entries
                     .into_iter()
-                    .map(|(origin, _)| {
-                        let reason = SkipReason::Rejected(message.clone());
+                    .map(|SentDocument { origin, .. }| {
+                        let reason = SkipReason::Rejected(detail.clone());
                         ScanEvent::Skipped(Skipped { origin, reason })
                     })
                     .collect()
             }
             Err(error) => {
-                let files: Vec<Origin> = entries.into_iter().map(|(origin, _)| origin).collect();
+                let files: Vec<Origin> = entries
+                    .into_iter()
+                    .map(|SentDocument { origin, .. }| origin)
+                    .collect();
                 let error = Self::scan_failure(error, &files);
                 vec![ScanEvent::Error { files, error }]
             }
@@ -449,11 +488,20 @@ impl ApiScanner {
     /// unreachable server or an error status means that GitGuardian did not scan
     /// the content, except for a rejected token, a used-up quota or a missing source.
     /// The error shows the status and the message of the API, unless it is a page.
+    /// An answer that is not JSON, such as the page of a proxy, also means that
+    /// GitGuardian did not scan the content. JSON that is not a scan result cannot
+    /// be read, and fails the scan.
     fn scan_failure(error: ClientError, files: &[Origin]) -> Error {
         let (status, detail) = match &error {
             ClientError::Ureq(_) => return Cause::NotScanned(error.to_string()).into(),
             ClientError::Api(api_error @ ApiError::Status { status, .. }) => {
                 (*status, api_error.detail().unwrap_or_default().into_owned())
+            }
+            ClientError::Api(ApiError::Deserialize { status, source, .. }) => {
+                return match source.classify() {
+                    Category::Data => Cause::UnreadableScanResult.into(),
+                    _ => Cause::NotScanned(format!("HTTP {}", status.as_u16())).into(),
+                };
             }
             _ => return error.into(),
         };
@@ -465,12 +513,16 @@ impl ApiScanner {
         }
         let not_scanned = Error::from(Cause::NotScanned(description));
         match status {
-            StatusCode::BAD_REQUEST if detail.contains("Source") => Cause::SourceNotFound.into(),
-            StatusCode::BAD_REQUEST => error.into(),
             StatusCode::UNAUTHORIZED if detail.is_empty() => Cause::Unauthorized.into(),
             StatusCode::UNAUTHORIZED => Error::from(Cause::Unauthorized).context(detail),
             StatusCode::FORBIDDEN if detail == "Quota limit reached." => {
                 Cause::QuotaLimitReached.into()
+            }
+            // Before the missing source: a 400 fails with the message of the API,
+            // even one that names a source.
+            StatusCode::BAD_REQUEST => error.into(),
+            _ if detail.contains("Source") && detail.contains("not found") => {
+                Cause::SourceNotFound.into()
             }
             StatusCode::FORBIDDEN => not_scanned.context(
                 "If this machine is behind a proxy, a firewall or an IP allowlist, check that \
@@ -495,6 +547,16 @@ struct ApiDocument {
     key: Option<CacheKey>,
     /// The size in bytes of the document in the request body.
     size: usize,
+    /// What the content of the document is.
+    kind: ContentKind,
+}
+
+/// What the scanner keeps of a document it sent, to read the response.
+struct SentDocument {
+    origin: Origin,
+    kind: ContentKind,
+    /// The key under which a result without secrets is stored, if a cache is used.
+    key: Option<CacheKey>,
 }
 
 /// An item of the batched input of a scan.
@@ -640,7 +702,11 @@ mod tests {
 
         let events = ApiScanner::scan_events_from_response(
             Ok(vec![result]),
-            vec![(origin, None)],
+            vec![SentDocument {
+                origin,
+                kind: ContentKind::File,
+                key: None,
+            }],
             vec![payload],
             &config,
         );
@@ -704,7 +770,11 @@ mod tests {
 
         let events = ApiScanner::scan_events_from_response(
             Err(error),
-            vec![(origin, None)],
+            vec![SentDocument {
+                origin,
+                kind: ContentKind::File,
+                key: None,
+            }],
             vec![],
             &config,
         );

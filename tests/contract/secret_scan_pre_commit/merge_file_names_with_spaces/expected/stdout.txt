@@ -10,9 +10,10 @@
    Secret found in vault: No
    Detector documentation: https://docs.gitguardian.com/secrets-detection/secrets-detection-engine/detectors/generics/generic_high_entropy_secret
 
-    | @@ -0,0 +1 @@
-  1 | +GITHUB_CLIENT_SECRET=7dfc7a8**************************99def9a
-                            |________________apikey________________|
+ |
+ |     | @@ -0,0 +1 @@
+ |   1 | +GITHUB_CLIENT_SECRET=7dfc7a8**************************99def9a
+ |                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ apikey
 
 > commit://staged/two words.env: 1 secret detected
 
@@ -25,7 +26,8 @@
    Secret found in vault: No
    Detector documentation: https://docs.gitguardian.com/secrets-detection/secrets-detection-engine/detectors/generics/generic_high_entropy_secret
 
-    | @@ -0,0 +1 @@
-  1 | +GITHUB_CLIENT_SECRET=7dfc7a8**************************99def9a
-                            |________________apikey________________|
+ |
+ |     | @@ -0,0 +1 @@
+ |   1 | +GITHUB_CLIENT_SECRET=7dfc7a8**************************99def9a
+ |                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ apikey
 

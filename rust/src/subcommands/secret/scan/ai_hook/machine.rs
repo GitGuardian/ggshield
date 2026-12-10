@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 
 use ureq::http::HeaderValue;
 
+use crate::telemetry::CI_VARIABLES;
 use crate::utils::latin1_header_value;
 
 /// Bounds the system-id subprocesses, so a hung WMI service cannot freeze the hook.
@@ -18,24 +19,6 @@ const SUBPROCESS_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// A legitimate fallback cache holds one UUID line.
 const CACHE_READ_MAX: u64 = 65536;
-
-/// `running_on_ci()` and `SupportedCI.from_ci_env()`.
-const CI_ENV_VARS: [&str; 14] = [
-    "CI",
-    "CODEBUILD_BUILD_ID",
-    "TEAMCITY_VERSION",
-    "bamboo_buildNumber",
-    "GITLAB_CI",
-    "GITHUB_ACTIONS",
-    "TRAVIS",
-    "JENKINS_HOME",
-    "JENKINS_URL",
-    "CIRCLECI",
-    "BITBUCKET_COMMIT",
-    "HARNESS_BUILD_ID",
-    "DRONE",
-    "BUILD_BUILDID",
-];
 
 /// Placeholder SMBIOS UUIDs from unconfigured or cloned firmware: they identify
 /// an image, not a machine. Same list as Python's `_SENTINEL_UUID_HEX`.
@@ -84,7 +67,7 @@ fn env_is_set(name: &str) -> bool {
 fn sends_hostname(config_opt_out: bool, is_set: impl Fn(&str) -> bool) -> bool {
     !config_opt_out
         && !is_set("GGSHIELD_NO_ENDPOINT_REGISTRATION")
-        && !CI_ENV_VARS.iter().any(|name| is_set(name))
+        && !CI_VARIABLES.iter().any(|name| is_set(name))
 }
 
 /// `getpass.getuser()`.
@@ -522,7 +505,7 @@ mod tests {
         assert!(sends_hostname(false, |_| false));
         assert!(!sends_hostname(true, |_| false));
         assert!(!sends_hostname(false, |name| name == "GGSHIELD_NO_ENDPOINT_REGISTRATION"));
-        for ci in CI_ENV_VARS {
+        for ci in CI_VARIABLES {
             assert!(!sends_hostname(false, |name| name == ci), "{ci}");
         }
     }

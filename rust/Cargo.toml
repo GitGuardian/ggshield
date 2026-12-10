@@ -72,6 +72,8 @@ rpassword = "7.5"
 getrandom = "0.2"
 # The PKCE challenge of a login. Already in the tree through ureq.
 base64 = "0.23"
+# The timeout of git commands.
+wait-timeout = "0.2.1"
 
 # O_NOFOLLOW and getuid for the cache files' ownership checks, flock for the
 # keyring lock. Already in the tree transitively; std exposes none of them.

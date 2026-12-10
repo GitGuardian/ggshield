@@ -11,6 +11,7 @@ mod config;
 mod dispatch;
 mod error;
 mod exit_code;
+mod git;
 mod log_output;
 mod output;
 mod scan_pipeline;

@@ -1,7 +1,9 @@
 use std::fmt;
+use std::sync::LazyLock;
 
 use gitguardian_api::models::secret_incident::SecretIncident;
 use gitguardian_api::models::validity::Validity;
+use regex::Regex;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
@@ -12,6 +14,12 @@ const NB_CONTEXT_LINES: usize = 3;
 
 /// The largest number of characters that censoring reveals at each end of a value.
 const MAXIMUM_CENSOR_LENGTH: usize = 60;
+
+/// The header of a hunk of a patch, with the first line numbers of the hunk.
+static HUNK_HEADER: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^@@ -(?P<pre_index>\d+),?\d* \+(?P<post_index>\d+),?\d* @@(?P<trailing> .+)?")
+        .expect("valid hunk header pattern")
+});
 
 /// A secret found in a document.
 pub struct Secret {
@@ -60,6 +68,18 @@ pub struct ExtendedMatch {
     pub lines_with_secret: Vec<String>,
     /// The lines after the last line of the match.
     pub lines_after_secret: Vec<String>,
+    /// The numbers of the lines before, with and after the match, if the
+    /// document is a patch. Empty otherwise.
+    pub patch_line_numbers: Vec<PatchLineNumbers>,
+}
+
+/// The numbers of a line of a patch in the file before the change, `pre_index`,
+/// and after it, `post_index`. An added line has no `pre_index`, a removed line no
+/// `post_index`, and a hunk header neither, unless git wrote text after it.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct PatchLineNumbers {
+    pub pre_index: Option<usize>,
+    pub post_index: Option<usize>,
 }
 
 /// The position of a match, as 0-based line indices and character columns.
@@ -197,8 +217,77 @@ impl ExtendedMatch {
             lines_before_secret: before,
             lines_with_secret: with,
             lines_after_secret: after,
+            patch_line_numbers: Vec::new(),
         }
     }
+
+    /// Returns the match with the numbers of its lines, taken from `numbers`,
+    /// the numbers of each line of the patch it was found in.
+    pub fn with_patch_line_numbers(mut self, numbers: &[PatchLineNumbers]) -> Self {
+        if let Some(span) = self.span {
+            let first = span.line_start - self.lines_before_secret.len();
+            let last = span.line_end + self.lines_after_secret.len();
+            self.patch_line_numbers = numbers
+                .get(first..=last)
+                .map(<[PatchLineNumbers]>::to_vec)
+                .unwrap_or_default();
+        }
+        self
+    }
+}
+
+/// Returns the numbers of each of `lines`, the lines of a patch whose hunks
+/// start with their `@@` header.
+///
+/// The text that git writes after a hunk header gets the `pre_index` of the
+/// hunk as both numbers. A line that is not part of a hunk has no number.
+pub fn patch_line_numbers(lines: &[&str]) -> Vec<PatchLineNumbers> {
+    let (mut pre_index, mut post_index) = (0, 0);
+    let mut numbers = Vec::with_capacity(lines.len());
+    for line in lines {
+        let line_numbers = match line.chars().next() {
+            Some(' ') => {
+                pre_index += 1;
+                post_index += 1;
+                PatchLineNumbers {
+                    pre_index: Some(pre_index),
+                    post_index: Some(post_index),
+                }
+            }
+            Some('+') => {
+                post_index += 1;
+                PatchLineNumbers {
+                    pre_index: None,
+                    post_index: Some(post_index),
+                }
+            }
+            Some('-') => {
+                pre_index += 1;
+                PatchLineNumbers {
+                    pre_index: Some(pre_index),
+                    post_index: None,
+                }
+            }
+            Some('@') => match HUNK_HEADER.captures(line) {
+                Some(captures) => {
+                    let start = |name: &str| captures[name].parse::<usize>().unwrap_or_default();
+                    pre_index = start("pre_index").saturating_sub(1);
+                    post_index = start("post_index").saturating_sub(1);
+                    match captures.name("trailing") {
+                        Some(_) => PatchLineNumbers {
+                            pre_index: Some(pre_index),
+                            post_index: Some(pre_index),
+                        },
+                        None => PatchLineNumbers::default(),
+                    }
+                }
+                None => PatchLineNumbers::default(),
+            },
+            _ => PatchLineNumbers::default(),
+        };
+        numbers.push(line_numbers);
+    }
+    numbers
 }
 
 impl MatchSpan {

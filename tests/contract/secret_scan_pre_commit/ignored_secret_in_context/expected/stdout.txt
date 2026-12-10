@@ -11,8 +11,9 @@
    Secret found in vault: No
    Detector documentation: https://docs.gitguardian.com/secrets-detection/secrets-detection-engine/detectors/generics/generic_high_entropy_secret
 
- 8  8 |  OPTION_8=value8
- 9  9 |  GITHUB_CLIENT_SECRET=8304cba**************************95149f8
-   10 | +GITLAB_CLIENT_SECRET=d8e53cb**************************04954de
-                              |________________apikey________________|
+ |
+ |  8  8 |  OPTION_8=value8
+ |  9  9 |  GITHUB_CLIENT_SECRET=8304cba**************************95149f8
+ |    10 | +GITLAB_CLIENT_SECRET=d8e53cb**************************04954de
+ |                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ apikey
 

@@ -1,3 +1,4 @@
+Scanned commit://staged/config.env
 > How to remediate
 
   Since the secret was detected before the commit was made:

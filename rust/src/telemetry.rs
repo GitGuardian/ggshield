@@ -6,20 +6,39 @@
 //! What describes the input of one scan is not here: the scanner sends it from
 //! [`crate::scan_pipeline::ScanInput::metadata`], with [`to_headers`].
 
-use gg_machine_info::{MachineId, OperatingSystem, User};
+use gg_machine_info::{Hostname, MachineId, OperatingSystem, User};
 use gitguardian_api::http::{HeaderMap, HeaderName};
 use serde::Serialize;
 use serde_json::Value;
 use uuid::Uuid;
 
 use crate::cli::CommandInfo;
-use crate::config::Config;
+use crate::config::{Config, Setting, Sources};
+use crate::error::Error;
 use crate::scan_pipeline::{AiHookFailurePolicy, SecretScanConfig};
 use crate::utils::latin1_header_value;
 
 /// The value reported for an operating system version or a user name that is not
 /// known.
 const UNKNOWN: &str = "unknown";
+
+/// The variables that tell that the command runs on a CI runner.
+pub const CI_VARIABLES: [&str; 14] = [
+    "CI",
+    "CODEBUILD_BUILD_ID",
+    "TEAMCITY_VERSION",
+    "bamboo_buildNumber",
+    "GITLAB_CI",
+    "GITHUB_ACTIONS",
+    "TRAVIS",
+    "JENKINS_HOME",
+    "JENKINS_URL",
+    "CIRCLECI",
+    "BITBUCKET_COMMIT",
+    "HARNESS_BUILD_ID",
+    "DRONE",
+    "BUILD_BUILDID",
+];
 
 /// What a command reports with each of its API requests. Each field is one header,
 /// and its `serde` name is the name of the header.
@@ -96,6 +115,31 @@ impl Telemetry {
     pub fn headers(&self) -> HeaderMap {
         to_headers(self)
     }
+}
+
+/// Returns the hostname of the machine, which hook commands send with their scan
+/// requests so that GitGuardian registers their users. `None` if the
+/// `endpoint_registration` setting is false, if `GGSHIELD_NO_ENDPOINT_REGISTRATION`
+/// is set, or on a CI runner. The error is an invalid setting.
+pub fn machine_hostname(sources: &Sources) -> Result<Option<String>, Error> {
+    let registration = sources.flag(
+        Setting::new()
+            .key("endpoint_registration")
+            .default_value(true),
+    );
+    let is_set = |name: &'static str| -> Result<bool, Error> {
+        let value = sources.setting::<String, _>(Setting::new().variable(name))?;
+        Ok(value.value().is_some_and(|value| !value.is_empty()))
+    };
+    let mut on_ci = false;
+    for name in CI_VARIABLES {
+        on_ci = on_ci || is_set(name)?;
+    }
+    if !*registration.value() || is_set("GGSHIELD_NO_ENDPOINT_REGISTRATION")? || on_ci {
+        return Ok(None);
+    }
+    let hostname = Hostname::current().map_or_else(|| UNKNOWN.to_owned(), |name| name.to_string());
+    Ok(Some(hostname))
 }
 
 /// Returns the fields of `data` as request headers, named after the fields. A string

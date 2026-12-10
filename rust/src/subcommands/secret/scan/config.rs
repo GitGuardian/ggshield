@@ -1,16 +1,65 @@
 use std::num::NonZeroUsize;
 use std::path::PathBuf;
+use std::str::FromStr;
 use std::thread::available_parallelism;
 
 use clap::Args;
 use uuid::Uuid;
 
 use crate::config::ConfigParameterValue::CommandArg;
-use crate::config::{Config, Setting, Sources};
+use crate::config::{Boolish, Config, Setting, Sources};
 use crate::error::Error;
+use crate::exit_code::ExitCodePolicy;
 use crate::scan_pipeline::{
     AiHookFailurePolicy, DEFAULT_IGNORED_PATHS, IgnoredMatch, OutputFormat, SecretScanConfig,
 };
+
+/// The `--fail-on-server-error` option of the git hook and CI scan commands.
+#[derive(Debug, Default, Args)]
+pub struct FailOnServerErrorArgs {
+    /// Whether git hook and CI scan commands should fail when the GitGuardian server
+    /// is unreachable or does not scan the content (rate limit, 5xx response, or a
+    /// refusal from a proxy, gateway or firewall). When disabled, the command exits
+    /// with code 0 and a warning is displayed instead of blocking the git operation.
+    /// Defaults to enabled. Can also be set with the
+    /// `GITGUARDIAN_FAIL_ON_SERVER_ERROR` environment variable.
+    #[arg(long, overrides_with = "no_fail_on_server_error")]
+    fail_on_server_error: bool,
+    #[arg(long, overrides_with = "fail_on_server_error", hide = true)]
+    no_fail_on_server_error: bool,
+}
+
+impl FailOnServerErrorArgs {
+    /// Returns the exit code policy of scans, with `fail_on_server_error` from the
+    /// options, `GITGUARDIAN_FAIL_ON_SERVER_ERROR` or `secret.fail_on_server_error`.
+    pub fn exit_code_policy(&self, sources: &Sources) -> Result<ExitCodePolicy, Error> {
+        Ok(ExitCodePolicy {
+            fail_on_server_error: self.fail_on_server_error(sources)?,
+            ..ExitCodePolicy::new(sources)?
+        })
+    }
+
+    /// Whether an unavailable server fails the command. Fails if
+    /// `GITGUARDIAN_FAIL_ON_SERVER_ERROR` is not a `Boolish`.
+    fn fail_on_server_error(&self, sources: &Sources) -> Result<bool, Error> {
+        if self.fail_on_server_error {
+            return Ok(true);
+        }
+        if self.no_fail_on_server_error {
+            return Ok(false);
+        }
+        let fail_on_server_error = sources
+            .setting(
+                Setting::new()
+                    .variable("GITGUARDIAN_FAIL_ON_SERVER_ERROR")
+                    .ignore_empty_variable()
+                    .key("secret.fail_on_server_error")
+                    .default_value(Boolish(true)),
+            )
+            .map_err(|error| error.context("option --fail-on-server-error"))?;
+        Ok(fail_on_server_error.value().0)
+    }
+}
 
 #[derive(Debug, Default, Args)]
 pub struct SecretScanArgs {
@@ -72,7 +121,7 @@ impl SecretScanArgs {
 
         let prereceive_remediation_message = sources
             .setting::<String, _>(Setting::new().key("secret.prereceive_remediation_message"))?;
-        let source_uuid = sources.setting::<Uuid, _>(
+        let source_uuid = sources.setting::<SourceUuid, _>(
             Setting::new()
                 .option("source_uuid")
                 .key("secret.source_uuid"),
@@ -122,7 +171,7 @@ impl SecretScanArgs {
                 .value()
                 .cloned()
                 .unwrap_or_default(),
-            source_uuid: source_uuid.value().copied(),
+            source_uuid: source_uuid.value().map(|uuid| uuid.0),
             filename_only: flag("filename_only", "secret.filename_only"),
             fail_on_server_error: *fail_on_server_error.value(),
             ai_hook_failure_policy: *ai_hook_failure_policy.value(),
@@ -132,6 +181,25 @@ impl SecretScanArgs {
         })
     }
 }
+
+/// The UUID of a custom source.
+#[derive(Debug, Clone, Copy)]
+struct SourceUuid(Uuid);
+
+impl FromStr for SourceUuid {
+    type Err = InvalidSourceUuid;
+
+    fn from_str(text: &str) -> Result<Self, InvalidSourceUuid> {
+        Uuid::parse_str(text)
+            .map(Self)
+            .map_err(|_| InvalidSourceUuid)
+    }
+}
+
+/// A source UUID that is not a UUID.
+#[derive(Debug, thiserror::Error)]
+#[error("source-uuid must be a valid UUID")]
+struct InvalidSourceUuid;
 
 #[cfg(test)]
 mod tests {

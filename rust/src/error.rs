@@ -11,6 +11,7 @@ use gg_url::DashboardUrl;
 use gitguardian_api::models::api_token::scope::ApiTokenScope;
 
 use crate::config::ConfigError;
+use crate::git::GitError;
 use crate::subcommands::auth::login::LoginError;
 use crate::subcommands::secret::scan::ai_hook::config::CredentialStoreError;
 use crate::subcommands::secret::scan::ai_hook::{ApiError, HookInputError};
@@ -52,6 +53,8 @@ pub enum Cause {
     NotScanned(String),
     #[error("the custom source was not found in GitGuardian")]
     SourceNotFound,
+    #[error("Could not read the scan result sent by GitGuardian")]
+    UnreadableScanResult,
     #[error("the GitGuardian quota is used up: no more API calls available")]
     QuotaLimitReached,
     #[error("ggshield could not load its configuration")]
@@ -85,6 +88,8 @@ pub enum Cause {
     ServerUnavailable(#[from] ApiError),
     #[error("bad API response")]
     UnexpectedResponse(#[source] serde_json::Error),
+    #[error(transparent)]
+    Git(#[from] GitError),
     #[error("internal error")]
     Internal,
     #[error("machine access tokens are not available on this workspace")]

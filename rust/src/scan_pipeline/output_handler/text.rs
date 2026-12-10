@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
-use std::iter;
+use std::iter::{self, repeat};
+use std::ops::RangeInclusive;
 
 use annotate_snippets::renderer::DecorStyle;
 use annotate_snippets::{Annotation, AnnotationKind, Group, Level, Renderer, Snippet};
@@ -11,8 +12,8 @@ use crate::error::Error;
 use crate::output::{Output, pluralize, styled, terminal_width};
 use crate::scan_pipeline::output_handler::group_by_ignore_sha;
 use crate::scan_pipeline::{
-    ExtendedMatch, IgnoreKind, MatchSpan, OutputHandler, ScanEvent, Scanned, Secret,
-    SecretScanConfig, Summary, Vault, censor_string,
+    ExtendedMatch, IgnoreKind, MatchSpan, OutputHandler, PatchLineNumbers, ScanEvent, Scanned,
+    Secret, SecretScanConfig, Summary, Vault, censor_string,
 };
 
 const HIGHLIGHT: Style = AnsiColor::BrightYellow.on_default().bold();
@@ -23,7 +24,7 @@ const LINE_NUMBER: Style = AnsiColor::White.on_default().dimmed();
 /// The indent of the details of a secret.
 const INDENT: &str = "   ";
 
-/// The width of a verbose report, which no line reaches. It is far below
+/// The width of a verbose report and of a patch, which no line reaches. It is far below
 /// `usize::MAX` because the renderer multiplies the width.
 const UNLIMITED_WIDTH: usize = usize::MAX / 4;
 
@@ -34,6 +35,9 @@ pub struct TextOutputHandler {
     show_secrets: bool,
     ignore_known_secrets: bool,
     renderer: Renderer,
+    /// The width that the lines of a document are cut to. A patch is never cut,
+    /// so that the numbers at the start of its lines stay.
+    width: usize,
     /// Whether the report starts with the version of the secrets engine.
     verbose: bool,
     /// The version of the secrets engine, if the scanner reported it.
@@ -53,16 +57,17 @@ impl TextOutputHandler {
         } else {
             terminal_width()
         };
+        let renderer = Renderer::styled()
+            .decor_style(DecorStyle::Ascii)
+            .error(HIGHLIGHT)
+            .context(SECRET_VALUE)
+            .line_num(LINE_NUMBER);
         Self {
             output: Output::new(secret_config.output.clone()),
             show_secrets: secret_config.show_secrets,
             ignore_known_secrets: secret_config.ignore_known_secrets,
-            renderer: Renderer::styled()
-                .decor_style(DecorStyle::Ascii)
-                .error(HIGHLIGHT)
-                .context(SECRET_VALUE)
-                .line_num(LINE_NUMBER)
-                .term_width(width),
+            renderer,
+            width,
             verbose,
             secrets_engine_version: None,
             report: String::new(),
@@ -95,11 +100,18 @@ impl TextOutputHandler {
         }
 
         let lines = self.document_lines(scanned);
+        let numbers = patch_line_numbers(scanned);
+        let width = if numbers.is_empty() {
+            self.width
+        } else {
+            UNLIMITED_WIDTH
+        };
+        let renderer = self.renderer.clone().term_width(width);
         for (ignore_sha, secrets) in &groups {
             self.report.push_str(&secret_header(ignore_sha, secrets));
-            if let Some(snippet) = snippet(&lines, secrets) {
+            if let Some(snippet) = snippet(&lines, &numbers, secrets) {
                 let group = Group::with_level(Level::ERROR).element(snippet);
-                self.report.push_str(&self.renderer.render(&[group]));
+                self.report.push_str(&renderer.render(&[group]));
                 self.report.push('\n');
             }
         }
@@ -177,6 +189,24 @@ impl OutputHandler for TextOutputHandler {
         }
         self.output.text(&report)
     }
+}
+
+/// Returns the numbers of the lines around the secrets of `scanned`, by index, if
+/// the document is a patch. Empty otherwise.
+fn patch_line_numbers(scanned: &Scanned) -> BTreeMap<usize, PatchLineNumbers> {
+    let mut numbers = BTreeMap::new();
+    let matches = scanned.secrets.iter().flat_map(|secret| &secret.matches);
+    for found in matches {
+        let Some(span) = found.span else {
+            continue;
+        };
+        let first = span.line_start - found.lines_before_secret.len();
+        let indexed_numbers = (first..).zip(&found.patch_line_numbers);
+        for (index, line_numbers) in indexed_numbers {
+            numbers.insert(index, *line_numbers);
+        }
+    }
+    numbers
 }
 
 /// Replaces the value of `found` in `lines` with its censored value.
@@ -276,8 +306,12 @@ fn secret_header(ignore_sha: &str, secrets: &[&Secret]) -> String {
 /// each match underlined and labeled with its type. A match on one line also gets
 /// the color of a secret value. Lines between two blocks of consecutive lines fold
 /// into `...`. Returns `None` if no match has a position.
+///
+/// The lines of a patch, which have `numbers`, start with their numbers in the
+/// file before and after the change, in place of their index in the document.
 fn snippet<'a>(
     lines: &BTreeMap<usize, String>,
+    numbers: &BTreeMap<usize, PatchLineNumbers>,
     secrets: &[&'a Secret],
 ) -> Option<Snippet<'a, Annotation<'a>>> {
     let matches: Vec<(&'a str, MatchSpan, usize, usize)> = secrets
@@ -296,9 +330,13 @@ fn snippet<'a>(
         .collect();
     let first = *indices.first()?;
     let last = *indices.last()?;
-    let source: Vec<&str> = (first..=last)
-        .map(|index| lines.get(&index).map_or("", String::as_str))
+    let prefixes = patch_line_prefixes(numbers, first..=last);
+    let prefix_length = prefixes.first().map_or(0, |prefix| prefix.chars().count());
+    let source: Vec<String> = (first..=last)
+        .zip(prefixes.iter().map(String::as_str).chain(repeat("")))
+        .map(|(index, prefix)| format!("{prefix}{}", lines.get(&index).map_or("", String::as_str)))
         .collect();
+    let source: Vec<&str> = source.iter().map(String::as_str).collect();
 
     let mut blocks: Vec<(usize, usize)> = Vec::new();
     for index in indices {
@@ -313,8 +351,16 @@ fn snippet<'a>(
         AnnotationKind::Visible.span(start..end)
     });
     let underlined = matches.iter().flat_map(|(match_type, span, _, _)| {
-        let start = byte_offset(&source, span.line_start - first, span.column_start);
-        let end = byte_offset(&source, span.line_end - first, span.column_end);
+        let start = byte_offset(
+            &source,
+            span.line_start - first,
+            prefix_length + span.column_start,
+        );
+        let end = byte_offset(
+            &source,
+            span.line_end - first,
+            prefix_length + span.column_end,
+        );
         let underline = AnnotationKind::Primary.span(start..end).label(*match_type);
         let value = (span.line_start == span.line_end).then(|| {
             AnnotationKind::Context
@@ -327,9 +373,42 @@ fn snippet<'a>(
     Some(
         Snippet::source(source)
             .line_start(first + 1)
+            .line_numbering(prefixes.is_empty())
             .annotations(shown)
             .annotations(underlined),
     )
+}
+
+/// Returns the numbers of the lines of `indices`, one prefix per line, padded to
+/// the width of the largest number. Empty if `numbers` is empty.
+fn patch_line_prefixes(
+    numbers: &BTreeMap<usize, PatchLineNumbers>,
+    indices: RangeInclusive<usize>,
+) -> Vec<String> {
+    if numbers.is_empty() {
+        return Vec::new();
+    }
+    let shown: Vec<PatchLineNumbers> = indices
+        .map(|index| numbers.get(&index).copied().unwrap_or_default())
+        .collect();
+    let width = shown
+        .iter()
+        .flat_map(|line| [line.pre_index, line.post_index])
+        .flatten()
+        .max()
+        .map_or(1, |number| number.to_string().len());
+    let number =
+        |number: Option<usize>| number.map_or_else(String::new, |number| number.to_string());
+    shown
+        .iter()
+        .map(|line| {
+            format!(
+                "{:>width$} {:>width$} | ",
+                number(line.pre_index),
+                number(line.post_index)
+            )
+        })
+        .collect()
 }
 
 /// Returns the byte offset of the character at `column` of line `line` in the
@@ -423,6 +502,7 @@ mod tests {
             show_secrets,
             ignore_known_secrets: false,
             renderer: Renderer::plain(),
+            width: UNLIMITED_WIDTH,
             verbose: false,
             secrets_engine_version: None,
             report: String::new(),
@@ -482,6 +562,7 @@ mod tests {
             show_secrets: true,
             ignore_known_secrets: false,
             renderer: Renderer::plain().decor_style(DecorStyle::Ascii),
+            width: UNLIMITED_WIDTH,
             verbose: false,
             secrets_engine_version: None,
             report: String::new(),
