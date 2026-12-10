@@ -1,7 +1,7 @@
-# During a merge, a file whose name starts with a space is added.
-# Python drops the space from the name, git does not find the file and the
-# command exits with 128: probably a bug.
-# stdout is blank: Python prints two blank lines before the error, Rust nothing.
+# During a merge, a file whose name starts with a space is added: it is
+# scanned and its secret is found. Python drops the space from the name, git
+# does not find the file and the command exits with 128, so this case fails
+# with Python.
 setup:
   - [git, init]
   - [git, add, notes.txt]
@@ -13,3 +13,5 @@ setup:
   - [git, merge, --no-commit, --no-ff, feature]
   - [git, apply, --index, add_files.patch]
 command: [secret, scan, pre-commit]
+# The scan request of api_calls.yaml is hand-written: Python never sends it.
+record_api: false

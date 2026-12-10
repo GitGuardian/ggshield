@@ -150,10 +150,8 @@ impl Repository<'_> {
     /// The SHA of each of `paths` in `tree`. A path that `tree` does not hold
     /// has no entry.
     ///
-    /// The paths are read from the output of git as whitespace-separated
-    /// fields, so a path loses its leading whitespace. For the index, the paths
-    /// are passed without `--`, so a path that starts with `-` is read as an
-    /// option.
+    /// For the index, the paths are passed without `--`, so a path that starts
+    /// with `-` is read as an option.
     pub fn file_shas(
         &self,
         tree: Tree<'_>,
@@ -170,11 +168,10 @@ impl Repository<'_> {
             arguments.extend(batch.iter().map(String::as_str));
             let output = self.run(&arguments)?;
             for line in nul_terminated(&output) {
-                let fields = split_fields(line, 3);
-                let [_, _, _, path] = fields[..] else {
+                let Some((path, sha)) = path_and_field(line, sha_field) else {
                     return Err(GitError::UnexpectedOutput(arguments.join(" ")));
                 };
-                shas.insert(path.to_string(), fields[sha_field].to_string());
+                shas.insert(path.to_string(), sha.to_string());
             }
         }
         Ok(shas)
@@ -307,21 +304,12 @@ fn nul_terminated(output: &str) -> impl Iterator<Item = &str> {
     items.into_iter()
 }
 
-/// Splits `line` at runs of whitespace, at most `splits` times. The last field
-/// keeps its trailing whitespace and loses its leading whitespace.
-fn split_fields(line: &str, splits: usize) -> Vec<&str> {
-    let mut fields = Vec::new();
-    let mut rest = line.trim_start();
-    while !rest.is_empty() {
-        if fields.len() == splits {
-            fields.push(rest);
-            break;
-        }
-        let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
-        fields.push(&rest[..end]);
-        rest = rest[end..].trim_start();
-    }
-    fields
+/// Returns the path of a line of `git ls-files --stage -z` or `git ls-tree -z`,
+/// which follows the first tab as it is, and the field at `index` of the
+/// whitespace-separated fields before the tab.
+fn path_and_field(line: &str, index: usize) -> Option<(&str, &str)> {
+    let (fields, path) = line.split_once('\t')?;
+    Some((path, fields.split_whitespace().nth(index)?))
 }
 
 /// Returns the git executable of the PATH. The current directory is searched
@@ -403,15 +391,22 @@ mod tests {
 
     use super::*;
 
-    /// GIVEN a line of `git ls-files --stage -z`
-    /// WHEN it is split into four fields
-    /// THEN the path loses its leading whitespace and keeps its trailing one.
+    /// GIVEN a line of `git ls-files --stage -z` or `git ls-tree -z`
+    /// WHEN its path and a field before the path are read
+    /// THEN the path is kept as it is, whitespace included.
     #[parameterized(
-        plain = { "100644 abc 0\tconfig.env", &["100644", "abc", "0", "config.env"] },
-        spaces_in_name = { "100644 abc 0\ta b.env", &["100644", "abc", "0", "a b.env"] },
-        leading_space = { "100644 abc 0\t lead.env ", &["100644", "abc", "0", "lead.env "] },
+        plain = { "100644 abc 0\tconfig.env", 1, Some(("config.env", "abc")) },
+        spaces_in_name = { "100644 abc 0\ta b.env", 1, Some(("a b.env", "abc")) },
+        leading_space = { "100644 abc 0\t lead.env ", 1, Some((" lead.env ", "abc")) },
+        tree_entry = { "100644 blob abc\tconfig.env", 2, Some(("config.env", "abc")) },
+        no_tab = { "100644 abc 0 config.env", 1, None },
+        missing_field = { "100644\tconfig.env", 1, None },
     )]
-    fn a_line_is_split_into_fields(line: &str, expected: &[&str]) {
-        assert_eq!(split_fields(line, 3), expected);
+    fn the_path_and_a_field_of_a_line_are_read(
+        line: &str,
+        index: usize,
+        expected: Option<(&str, &str)>,
+    ) {
+        assert_eq!(path_and_field(line, index), expected);
     }
 }

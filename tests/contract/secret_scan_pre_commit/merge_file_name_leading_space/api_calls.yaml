@@ -58,3 +58,35 @@ calls:
       hook:\n    https://docs.gitguardian.com/ggshield-docs/integrations/git-hooks/pre-commit\n\n> [Apply
       with caution] If you want to bypass ggshield (false positive or other reason), run:\n\n    git push
       -o breakglass"}}'
+- request:
+    method: POST
+    uri: /v1/multiscan?all_secrets=True
+    headers:
+      Authorization: Token {{api_key}}
+      Content-Type: application/json
+      GGShield-Command-Id: '*'
+      GGShield-Command-Path: ggshield secret scan pre-commit
+      GGShield-Machine-Hostname: '*'
+      GGShield-Machine-Id: '*'
+      GGShield-Machine-Username: '*'
+      GGShield-OS-Name: '*'
+      GGShield-OS-Version: '*'
+      GGShield-Repository-URL: null
+      GGShield-Version: '*'
+      User-Agent: '*'
+      mode: pre_commit
+    body: '[{"filename": "commit://staged/ lead.env", "document": "@@ -0,0 +1 @@\n+GITHUB_CLIENT_SECRET=7dfc7a8b97409e216c35b21e4008938d599def9a",
+      "location": null}]'
+  response:
+    status: 200
+    headers:
+      Content-Type: application/json
+      x-app-version: v0.0.0-test
+      x-secrets-engine-version: 0.0.0-test
+    body: '[{"policy_break_count": 1, "policies": ["Secrets detection"], "policy_breaks": [{"type": "Generic
+      High Entropy Secret", "detector_name": "generic_high_entropy_secret", "detector_group_name": "generic_high_entropy_secret",
+      "documentation_url": "https://docs.gitguardian.com/secrets-detection/secrets-detection-engine/detectors/generics/generic_high_entropy_secret",
+      "policy": "Secrets detection", "matches": [{"type": "apikey", "match": "7dfc7a8b97409e216c35b21e4008938d599def9a",
+      "index_start": 36, "index_end": 75, "line_start": 2, "line_end": 2}], "is_excluded": false, "exclude_reason":
+      null, "diff_kind": "addition", "is_vaulted": false, "known_secret": false, "incident_url": "", "validity":
+      "no_checker"}], "is_diff": true}]'
