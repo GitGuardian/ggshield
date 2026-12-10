@@ -1,0 +1,2 @@
+# Installs the global pre-commit hook in the data folder and points git's global core.hooksPath at it. No repository needed.
+command: [install, -m, global]

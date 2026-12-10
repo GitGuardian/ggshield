@@ -1,0 +1,2 @@
+# A relative global core.hooksPath is resolved against the current directory (git resolves it in each repository).
+command: [install, -m, global]

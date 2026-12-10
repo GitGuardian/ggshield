@@ -221,7 +221,8 @@ codes, such as `exit_code: [128, 3]`. Give the reason in the comment of
 
 On Windows, `\` and `/` are compared as the same character, in outputs and
 written files: Windows prints paths with `\` (`.git\hooks\pre-commit`), and
-recordings come from Linux or macOS. In JSON output and files compared as
+recordings come from Linux or macOS. An escaped `\\` reads as `/` too: git
+writes a path into its config files that way. In JSON output and files compared as
 `data`, this applies to the parsed strings, so JSON escapes are left alone. A `\`
 printed instead of a `/` is only caught on Linux and macOS.
 

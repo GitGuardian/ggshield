@@ -1,0 +1,5 @@
+# An empty core.hooksPath writes the hook into the current directory (looks like a bug: git falls back to .git/hooks).
+setup:
+  - [git, init]
+  - [git, config, core.hooksPath, '']
+command: [install, -m, local]

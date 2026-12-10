@@ -1,0 +1,2 @@
+# Installs the global pre-push hook, which replays the pushed refs to the repository's own hook and to ggshield.
+command: [install, -m, global, -t, pre-push]
