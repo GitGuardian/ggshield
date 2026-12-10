@@ -64,7 +64,8 @@ program: git # optional: runs `git <command>` instead of ggshield, see "Git hook
 Placeholders, replaced as plain text in the command, env, stdin and text files
 of `work/`, and turned back into placeholders in the outputs: `{{work}}`,
 `{{home}}`, `{{config}}`, `{{cache}}`, `{{data}}` (ggshield's folders),
-`{{tmp}}` (the test's temporary root, also `TMPDIR`) and `{{mock_url}}`. The
+`{{tmp}}` (the test's temporary root, also `TMPDIR`), `{{mock_url}}` and
+`{{ggshield_version}}` (`__version__`, which reports such as SARIF name). The
 most specific placeholder wins: a file in the cache shows as `{{cache}}/...`,
 not `{{tmp}}/cache/...`. A value URL-encoded (a URL inside a query) is turned
 back into its own placeholder, `{{mock_url:urlencoded}}` for example, so the

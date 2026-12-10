@@ -8,6 +8,8 @@ from pathlib import Path
 from typing import Iterable, List, Mapping, Optional, Sequence, Tuple
 from urllib.parse import quote
 
+from ggshield import __version__
+
 from . import machine_identity
 from .environment import FAKE_API_KEY
 from .sandbox import Sandbox
@@ -81,6 +83,8 @@ class Placeholders:
                 "mock_url": mock_url,
                 # The fake key: api_calls.yaml checks `Authorization: Token {{api_key}}`
                 "api_key": FAKE_API_KEY,
+                # Reports name it (SARIF): each release changes it
+                "ggshield_version": __version__,
                 # What honeytoken plant sends in machine_info
                 **machine_identity.placeholders(),
             },

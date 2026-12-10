@@ -100,7 +100,7 @@
           "informationUri": "https://github.com/GitGuardian/ggshield",
           "name": "ggshield",
           "organization": "GitGuardian",
-          "version": "1.57.0"
+          "version": "{{ggshield_version}}"
         },
         "extensions": [
           {
