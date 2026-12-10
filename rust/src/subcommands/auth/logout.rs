@@ -23,8 +23,6 @@ use crate::telemetry::Telemetry;
 use gitguardian_api::api::v1::token::RevokeToken;
 use gitguardian_api::error::ApiError;
 
-/// The cached auth checks, in the cache directory.
-const AUTH_CHECK_CACHE: &str = "auth_check.yaml";
 /// The HasMySecretLeaked token, in the cache directory.
 const HMSL_TOKEN: &str = "hmsl_token";
 
@@ -127,7 +125,7 @@ fn logout(
         )),
     }
     if revocation == Revocation::Keep {
-        remove_cached(AUTH_CHECK_CACHE);
+        services.invalidate_auth_check();
     }
     let action = if revoked { " revoked and" } else { "" };
     output.text(&format!(
@@ -154,11 +152,11 @@ fn revoke_token(
         return Err(not_logged_in(instance));
     }
     // Removed before the request, so that a failed logout leaves no cached check.
-    remove_cached(AUTH_CHECK_CACHE);
+    services.invalidate_auth_check();
     let token = match read {
         Ok(credential) => credential.token,
         Err(error) if matches!(error.cause(), StoreCause::Expired(_)) => {
-            remove_cached(HMSL_TOKEN);
+            remove_hmsl_token();
             return Ok(false);
         }
         Err(error) => {
@@ -188,7 +186,7 @@ fn revoke_token(
         }
         Err(error) => return Err(connection_error(error, instance)),
     }
-    remove_cached(HMSL_TOKEN);
+    remove_hmsl_token();
     Ok(true)
 }
 
@@ -212,13 +210,13 @@ fn not_logged_in(instance: &DashboardUrl) -> Error {
         ))
 }
 
-/// Removes `file` from the cache directory. A missing file is not an error. A
-/// file that cannot be removed is logged, and the logout goes on.
-fn remove_cached(file: &str) {
+/// Removes the HasMySecretLeaked token from the cache directory. A missing file is
+/// not an error. A file that cannot be removed is logged, and the logout goes on.
+fn remove_hmsl_token() {
     let Ok(directory) = Locations::current().dir(Dir::Cache) else {
         return;
     };
-    let path = directory.join(file);
+    let path = directory.join(HMSL_TOKEN);
     if let Err(error) = remove_file(&path)
         && error.kind() != ErrorKind::NotFound
     {
