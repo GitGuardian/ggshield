@@ -128,8 +128,7 @@ fn run_command(
     command: &CommandInfo,
 ) -> Result<ExitCode, Error> {
     let (config, services) = build_config_and_services(sources)?;
-    let (config, services) = (&config, &services);
-    let telemetry = &Telemetry::new(command, config);
+    let telemetry = &Telemetry::new(command, &config);
     let output = Output::new(None);
     match args.method {
         Method::Token => {
@@ -151,11 +150,11 @@ fn run_command(
                 cmdline_instance,
                 login_path: String::new(),
             };
-            token_login(services, config, telemetry, &target, &output)
+            token_login(&services, &config, telemetry, &target, &output)
         }
         Method::Web | Method::Oob => {
-            let target = oauth_target(sources, config, args.sso_url.as_deref())?;
-            oauth::login(services, config, telemetry, args, &target, &output)
+            let target = oauth_target(sources, &config, args.sso_url.as_deref())?;
+            oauth::login(&services, &config, telemetry, args, &target, &output)
         }
     }
 }

@@ -70,8 +70,7 @@ fn run_command(
     command: &CommandInfo,
 ) -> Result<ExitCode, Error> {
     let (config, services) = build_config_and_services(sources)?;
-    let (config, services) = (&config, &services);
-    let telemetry = &Telemetry::new(command, config);
+    let telemetry = &Telemetry::new(command, &config);
     let output = Output::new(None);
     // The two flags override each other: at most one is set.
     let revocation = if args.revoke || !args.no_revoke {
@@ -80,10 +79,10 @@ fn run_command(
         Revocation::Skip
     };
     if args.all {
-        for token in user_tokens(services)? {
+        for token in user_tokens(&services)? {
             logout(
-                config,
-                services,
+                &config,
+                &services,
                 telemetry,
                 &token.instance,
                 revocation,
@@ -92,8 +91,8 @@ fn run_command(
         }
     } else {
         logout(
-            config,
-            services,
+            &config,
+            &services,
             telemetry,
             config.instance.value(),
             revocation,
