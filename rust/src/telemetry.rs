@@ -138,25 +138,8 @@ pub fn machine_hostname(sources: &Sources) -> Result<Option<String>, Error> {
     if !*registration.value() || is_set("GGSHIELD_NO_ENDPOINT_REGISTRATION")? || on_ci {
         return Ok(None);
     }
-    Ok(Some(hostname(sources)?))
-}
-
-/// Returns the hostname of the machine: on
-/// Windows, `COMPUTERNAME` if it is not blank, and otherwise the hostname of the
-/// system, or `unknown`.
-fn hostname(sources: &Sources) -> Result<String, Error> {
-    if cfg!(windows) {
-        let computer_name =
-            sources.setting::<String, _>(Setting::new().variable("COMPUTERNAME"))?;
-        if let Some(name) = computer_name
-            .value()
-            .map(|name| name.trim())
-            .filter(|name| !name.is_empty())
-        {
-            return Ok(name.to_owned());
-        }
-    }
-    Ok(Hostname::current().map_or_else(|| UNKNOWN.to_owned(), |name| name.to_string()))
+    let hostname = Hostname::current().map_or_else(|| UNKNOWN.to_owned(), |name| name.to_string());
+    Ok(Some(hostname))
 }
 
 /// Returns the fields of `data` as request headers, named after the fields. A string
