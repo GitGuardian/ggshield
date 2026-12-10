@@ -48,12 +48,12 @@ chrono = { version = "0.4", default-features = false, features = ["std", "clock"
 thiserror = "2.0.21"
 gg_url = "0.2.0"
 form_urlencoded = "1"
-gg_fs = "0.4.0"
+gg_fs = "0.5.0"
 dotenv = { package = "dotenv-ng", version = "1.0.0" }
 clap = { version = "4.6.10", features = ["derive"] }
 uuid = { version = "1.24.0", features = ["v4"] }
-gg_credential_store = { git = "https://github.com/GitGuardian/rust-libraries", tag = "gg_credential_store-v0.2.0" }
-gg_machine_info = { git = "https://github.com/GitGuardian/rust-libraries", tag = "gg_machine_info-v0.1.0" }
+gg_credential_store = { git = "https://github.com/GitGuardian/rust-libraries", tag = "gg_credential_store-v0.2.4" }
+gg_machine_info = { git = "https://github.com/GitGuardian/rust-libraries", tag = "gg_machine_info-v0.2.0" }
 gitguardian-client = { version = "0.5.0", default-features = false, features = ["ureq"] }
 gitguardian-api = "0.5.0"
 pariter = "0.6.0"
@@ -97,7 +97,7 @@ secret-service = { version = "5", default-features = false, features = ["rt-asyn
 # to the child, which needs SetConsoleCtrlHandler. The machine identity reads
 # the hostname and username as Python does (SystemInformation, WindowsProgramming).
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = [
+windows-sys = { version = "0.101", features = [
   "Win32_Foundation",
   "Win32_Security_Credentials",
   "Win32_Storage_FileSystem",

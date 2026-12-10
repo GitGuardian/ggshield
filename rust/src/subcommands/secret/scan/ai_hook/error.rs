@@ -48,7 +48,6 @@ pub fn reason(error: &Error) -> String {
         | Cause::EnrollmentRefused(_)
         | Cause::EnrollmentInProgress
         | Cause::PrivilegesRequired
-        | Cause::MachineId(_)
         | Cause::Unsupported(_)
         | Cause::SourceNotFound
         | Cause::QuotaLimitReached
@@ -83,7 +82,6 @@ fn remediation(cause: &Cause) -> Option<String> {
         | Cause::EnrollmentRefused(_)
         | Cause::EnrollmentInProgress
         | Cause::PrivilegesRequired
-        | Cause::MachineId(_)
         | Cause::Unsupported(_)
         | Cause::SourceNotFound
         | Cause::QuotaLimitReached
