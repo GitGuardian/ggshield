@@ -1,0 +1,16 @@
+#!/bin/sh
+
+# ggshield-hook-version: 2
+
+_ggshield_local_hook=$(git rev-parse --git-common-dir)/hooks/pre-push
+if [ -f "$_ggshield_local_hook" ]; then
+    _ggshield_stdin=$(cat; printf x)
+    _ggshield_stdin=${_ggshield_stdin%x}
+    if ! printf '%s' "$_ggshield_stdin" | "$_ggshield_local_hook" "$@"; then
+        echo 'Local pre-push hook failed, please see output above'
+        exit 1
+    fi
+    printf '%s' "$_ggshield_stdin" | ggshield secret scan pre-push "$@"
+else
+    ggshield secret scan pre-push "$@"
+fi

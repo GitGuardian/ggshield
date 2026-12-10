@@ -1,0 +1,4 @@
+Git hooks
+  global pre-commit hook already configured
+pre-push successfully added in {{data}}/git-hooks/pre-push
+Endpoints: skipped (disabled by GGSHIELD_NO_ENDPOINT_REGISTRATION)

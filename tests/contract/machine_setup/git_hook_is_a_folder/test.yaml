@@ -1,0 +1,5 @@
+# pre-commit is a folder: the installer fails for it, with a warning, and the
+# run fails. pre-push is still installed.
+command: [machine, setup, --no-ai-hooks, --no-plugins, --no-honeytokens]
+env:
+  GGSHIELD_NO_ENDPOINT_REGISTRATION: '1'

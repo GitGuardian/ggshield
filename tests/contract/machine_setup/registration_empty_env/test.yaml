@@ -1,0 +1,14 @@
+# An empty GGSHIELD_NO_ENDPOINT_REGISTRATION does not turn registration off:
+# CI is what skips it here.
+command:
+  [
+    machine,
+    setup,
+    --no-ai-hooks,
+    --no-git-hooks,
+    --no-plugins,
+    --no-honeytokens,
+  ]
+env:
+  GGSHIELD_NO_ENDPOINT_REGISTRATION: ''
+  CI: 'true'

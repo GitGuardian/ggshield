@@ -1,0 +1,29 @@
+calls:
+- request:
+    method: GET
+    uri: /v1/honeytokens/endpoint-deployments?machine_id={{machine_id}}&username=contract-user
+    headers:
+      Authorization: Token {{api_key}}
+      User-Agent: '*'
+    body: null
+  response:
+    status: 200
+    headers:
+      Content-Type: application/json
+    body: '{"deployments": [{"id": "dep-old", "action": "delete", "method": "aws_credentials", "config":
+      {"filename": "credentials", "profile_name": "prod-backup"}, "token": {"access_token_id": "contract-test-access-key-id",
+      "secret_key": "contract-test-secret-access-key"}}, {"id": "dep-new", "action": "write", "method":
+      "aws_credentials", "config": {"filename": "credentials", "profile_name": "prod-backup"}, "token":
+      {"access_token_id": "contract-test-access-key-id-2", "secret_key": "contract-test-secret-access-key-2"}}]}'
+- request:
+    method: PATCH
+    uri: /v1/honeytokens/endpoint-deployments/dep-old
+    headers:
+      Authorization: Token {{api_key}}
+      User-Agent: '*'
+      Content-Type: application/json
+    body: '{"status": "removed"}'
+  response:
+    status: 204
+    headers: {}
+    body: ''

@@ -1,0 +1,4 @@
+# A confirm the API refuses is reported, but does not fail the run: the next
+# reconcile syncs again.
+command: [honeytoken, plant]
+record_api: false

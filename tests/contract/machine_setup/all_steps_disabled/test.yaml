@@ -1,0 +1,12 @@
+# Every step turned off: only the endpoint registration line is printed.
+command:
+  [
+    machine,
+    setup,
+    --no-ai-hooks,
+    --no-git-hooks,
+    --no-plugins,
+    --no-honeytokens,
+  ]
+env:
+  GGSHIELD_NO_ENDPOINT_REGISTRATION: '1'

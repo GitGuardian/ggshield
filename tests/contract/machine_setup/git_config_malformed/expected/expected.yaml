@@ -1,0 +1,7 @@
+exit_code: 1
+stdout: full
+stderr:
+  contains:
+  - 'could not point git at {{data}}/git-hooks:'
+  - 'could not install global pre-commit hook:'
+  - 'could not install global pre-push hook:'

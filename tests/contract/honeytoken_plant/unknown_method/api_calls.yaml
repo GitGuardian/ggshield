@@ -1,0 +1,29 @@
+calls:
+- request:
+    method: POST
+    uri: /v1/honeytokens/endpoint-deployments
+    headers:
+      Authorization: Token {{api_key}}
+      User-Agent: '*'
+      Content-Type: application/json
+    body: '{"machine_info": {"machine_id": "{{machine_id}}", "username": "contract-user", "hostname":
+      "{{hostname}}"}, "type": "aws"}'
+  response:
+    status: 200
+    headers:
+      Content-Type: application/json
+    body: '{"deployments": [{"id": "dep-aws", "action": "write", "method": "gcp_credentials", "config":
+      {"filename": "credentials", "profile_name": "prod-backup"}, "token": {"access_token_id": "contract-test-access-key-id",
+      "secret_key": "contract-test-secret-access-key"}}]}'
+- request:
+    method: PATCH
+    uri: /v1/honeytokens/endpoint-deployments/dep-aws
+    headers:
+      Authorization: Token {{api_key}}
+      User-Agent: '*'
+      Content-Type: application/json
+    body: '{"status": "failed"}'
+  response:
+    status: 204
+    headers: {}
+    body: ''

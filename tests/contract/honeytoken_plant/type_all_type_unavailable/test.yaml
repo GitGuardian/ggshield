@@ -1,0 +1,4 @@
+# --type all: a type the workspace does not offer (403) is skipped, the
+# other one is planted, and the run succeeds.
+command: [honeytoken, plant, --type, all]
+record_api: false

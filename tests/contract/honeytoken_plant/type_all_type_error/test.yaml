@@ -1,0 +1,4 @@
+# --type all: a type failing for another reason than being unavailable (500)
+# is reported and fails the run, the other type is still planted.
+command: [honeytoken, plant, --type, all]
+record_api: false

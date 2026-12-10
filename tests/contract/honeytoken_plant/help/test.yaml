@@ -1,0 +1,3 @@
+# --help lists the options.
+command: [honeytoken, plant, --help]
+record_api: false

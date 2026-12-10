@@ -1,0 +1,6 @@
+# The honeytokens step plants every type the workspace offers, as
+# `honeytoken plant --type all` does.
+command: [machine, setup, --no-ai-hooks, --no-git-hooks, --no-plugins]
+record_api: false
+env:
+  GGSHIELD_NO_ENDPOINT_REGISTRATION: '1'

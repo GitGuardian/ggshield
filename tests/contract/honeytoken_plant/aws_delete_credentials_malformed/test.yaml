@@ -1,0 +1,4 @@
+# The credentials file cannot be parsed on a delete: the deployment is
+# confirmed failed and the run fails.
+command: [honeytoken, plant]
+record_api: false

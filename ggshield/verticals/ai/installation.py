@@ -640,10 +640,16 @@ def install_all_agent_hooks(
     status read back from each configured one.
     """
     agents = select_agents(only, exclude)
+    if not agents and exclude and any(AGENTS[name].is_present() for name in exclude):
+        click.echo(
+            "No AI coding assistants to configure: every one detected on this "
+            "machine is excluded by --exclude-agent."
+        )
+        return SetupSummary()
     if not agents:
         click.echo(
             "No AI coding assistants detected on this machine. "
-            "Use --only <assistant> to configure one explicitly "
+            "Use --agent <assistant> to configure one explicitly "
             f"({', '.join(sorted(AGENTS))})."
         )
         return SetupSummary()

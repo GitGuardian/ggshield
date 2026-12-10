@@ -1,0 +1,3 @@
+AI hooks
+No AI coding assistants to configure: every one detected on this machine is excluded by --exclude-agent.
+Endpoints: skipped (disabled by GGSHIELD_NO_ENDPOINT_REGISTRATION)

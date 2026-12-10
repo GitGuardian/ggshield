@@ -1,0 +1,3 @@
+# The only profile of the file is revoked: the file is deleted.
+command: [honeytoken, plant]
+record_api: false

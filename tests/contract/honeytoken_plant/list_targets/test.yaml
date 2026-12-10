@@ -1,0 +1,3 @@
+# --list-targets prints the target user and its home, without any API call.
+command: [honeytoken, plant, --list-targets]
+record_api: false

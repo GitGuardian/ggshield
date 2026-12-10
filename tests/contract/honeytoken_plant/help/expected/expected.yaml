@@ -1,0 +1,13 @@
+exit_code: 0
+stdout:
+  contains:
+  - --type
+  - --method
+  - --filename
+  - --profile-name
+  - --user
+  - --user-dir
+  - --force
+  - --list-targets
+  - --remove-only
+stderr: full

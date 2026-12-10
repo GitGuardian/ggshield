@@ -1,0 +1,11 @@
+exit_code: 0
+stdout: full
+stderr: full
+files:
+  data/git-hooks/pre-commit: full
+  data/git-hooks/pre-push: full
+  home/.gitconfig: full
+file_modes:
+  data/git-hooks/pre-commit: '0700'
+  data/git-hooks/pre-push: '0700'
+  home/.gitconfig: '0644'

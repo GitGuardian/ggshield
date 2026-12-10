@@ -1,0 +1,4 @@
+# --remove-only lists the deployments (GET, nothing minted) and applies only
+# the deletes: the write is skipped and reported.
+command: [honeytoken, plant, --remove-only]
+record_api: false

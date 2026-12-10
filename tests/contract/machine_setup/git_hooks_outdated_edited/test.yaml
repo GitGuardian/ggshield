@@ -1,0 +1,5 @@
+# Unstamped ggshield hooks with no known generated block: left untouched,
+# with a warning, and the run fails.
+command: [machine, setup, --no-ai-hooks, --no-plugins, --no-honeytokens]
+env:
+  GGSHIELD_NO_ENDPOINT_REGISTRATION: '1'

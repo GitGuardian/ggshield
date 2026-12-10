@@ -46,7 +46,9 @@ def run(
     """Run `ggshield` + the test's arguments in a sandbox at `sandbox_root`."""
     sandbox = Sandbox.create(sandbox_root)
     with server as mock:
-        placeholders = Placeholders.for_run(sandbox, mock.url)
+        placeholders = Placeholders.for_run(sandbox, mock.url).with_value(
+            "ggshield", _hook_executable(ggshield)
+        )
         # Requests are matched and recorded with placeholders, as
         # api_calls.yaml stores them
         mock.normalize = placeholders.collapse
@@ -107,6 +109,18 @@ def run(
         written=WrittenFiles.from_changes(written, deleted, placeholders.collapse),
         browser=browser_result,
     )
+
+
+def _hook_executable(ggshield: List[str]) -> str:
+    """The path ggshield writes into the hooks it installs (the AI hook of
+    `machine setup`), shown as `{{ggshield}}`: argv[0] of the command under
+    test. Python run as `-m ggshield` sees its `__main__.py`; the Rust
+    dispatcher is found next to its canonical path."""
+    if ggshield[1:] == ["-m", "ggshield"]:
+        import ggshield as package
+
+        return str(Path(package.__file__).parent / "__main__.py")
+    return str(Path(ggshield[0]).resolve())
 
 
 def _run_command(

@@ -1,0 +1,3 @@
+# A revoked profile is removed, the other profiles of the file are kept.
+command: [honeytoken, plant]
+record_api: false

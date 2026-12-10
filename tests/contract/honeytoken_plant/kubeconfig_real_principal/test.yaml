@@ -1,0 +1,4 @@
+# The decoy's user is also used by a real context: it is never overwritten,
+# even with --force.
+command: [honeytoken, plant, --type, kubeconfig, --force]
+record_api: false

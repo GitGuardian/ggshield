@@ -1,0 +1,5 @@
+# Hooks written by ggshield 1.14.0 to 1.52.2 (no version stamp): their
+# generated block is replaced with the current one, the user's lines are kept.
+command: [machine, setup, --no-ai-hooks, --no-plugins, --no-honeytokens]
+env:
+  GGSHIELD_NO_ENDPOINT_REGISTRATION: '1'
