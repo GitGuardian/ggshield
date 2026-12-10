@@ -163,6 +163,15 @@ class TestDoctorVerify:
         with patch("ggshield.verticals.ai.verify.is_root", return_value=False):
             yield
 
+    @pytest.fixture(autouse=True)
+    def codex_app_server(self):
+        """The `codex app-server` command doctor runs; None means no codex installed."""
+        with patch(
+            "ggshield.verticals.ai.verify._codex_app_server_command",
+            return_value=None,
+        ) as command:
+            yield command
+
     @staticmethod
     def _hook_scans(make_payload) -> threading.Thread:
         """Once doctor's check is pending, scan `make_payload(code)` as the hook would."""
@@ -307,6 +316,215 @@ class TestDoctorVerify:
         assert result.exit_code == 1, result.output
         assert "Could not write" in result.output
         assert "Waiting for" not in result.output
+
+
+# Answers `initialize` and `hooks/list` like `codex app-server`, one JSON message per
+# line. argv[1] is the hooks/list reply, null to never answer it, or "launcher" to
+# never answer while a child process keeps stdout open, like an npm launcher.
+FAKE_CODEX_APP_SERVER = """
+import json, subprocess, sys
+reply = json.loads(sys.argv[1])
+if reply == "launcher":
+    subprocess.Popen([sys.executable, "-c", "import time; time.sleep(10)"])
+    reply = None
+for line in sys.stdin:
+    request = json.loads(line)
+    if request.get("id") == 1:
+        print(json.dumps({"id": 1, "result": {}}), flush=True)
+    elif request.get("id") == 2 and reply is not None:
+        print(json.dumps({"method": "configWarning", "params": {}}), flush=True)
+        # A server request may reuse the client's id: it is not the reply.
+        print(json.dumps({"id": 2, "method": "ping", "params": {}}), flush=True)
+        print(json.dumps(dict(reply, id=2)), flush=True)
+"""
+
+
+def _codex_hook(
+    event: str,
+    status: str,
+    command: str = "ggshield secret scan ai-hook",
+    enabled: bool = True,
+):
+    return {
+        "eventName": event,
+        "command": command,
+        "trustStatus": status,
+        "enabled": enabled,
+    }
+
+
+class TestDoctorVerifyCodexTrust:
+    """`machine doctor --verify codex` reports Codex's trust status of the ggshield hook."""
+
+    @pytest.fixture(autouse=True)
+    def not_root(self):
+        with patch("ggshield.verticals.ai.verify.is_root", return_value=False), patch(
+            "ggshield.verticals.ai.verify.POLL_INTERVAL_SECONDS", 0.05
+        ):
+            yield
+
+    @staticmethod
+    def _verify(cli_fs_runner: CliRunner, tmp_path: Path, reply) -> str:
+        """Run --verify codex against a fake app-server; no hook scan, so it times out."""
+        script = tmp_path / "fake_codex_app_server.py"
+        script.write_text(FAKE_CODEX_APP_SERVER)
+        with patch(
+            "ggshield.verticals.ai.verify._codex_app_server_command",
+            return_value=[sys.executable, str(script), json.dumps(reply)],
+        ), patch("ggshield.verticals.ai.verify.CODEX_TRUST_TIMEOUT_SECONDS", 2):
+            result = cli_fs_runner.invoke(
+                cli, ["machine", "doctor", "--verify", "codex", "--timeout", "1"]
+            )
+        # The trust report never replaces the verify result.
+        assert result.exit_code == 1, result.output
+        assert "No matching hook scan within 1 s." in result.output
+        return result.output
+
+    def test_untrusted_and_modified_handlers_point_to_hooks_review(
+        self, cli_fs_runner: CliRunner, tmp_path: Path
+    ):
+        """GIVEN Codex lists a ggshield handler it never trusted, one whose command
+        changed since it was trusted (a reinstall moved ggshield), and a trusted one
+        the user turned off
+        WHEN --verify codex starts
+        THEN doctor names them and points the user to /hooks."""
+        output = self._verify(
+            cli_fs_runner,
+            tmp_path,
+            {
+                "result": {
+                    "data": [
+                        {
+                            "hooks": [
+                                _codex_hook("userPromptSubmit", "modified"),
+                                _codex_hook("preToolUse", "untrusted"),
+                                _codex_hook("postToolUse", "trusted"),
+                                _codex_hook("stop", "someNewStatus"),
+                                _codex_hook("preCompact", "trusted", enabled=False),
+                                _codex_hook("sessionStart", "untrusted", "other.sh"),
+                            ]
+                        }
+                    ]
+                }
+            },
+        )
+
+        assert (
+            "Codex skips the ggshield hook: userPromptSubmit (modified), preToolUse"
+            " (untrusted), stop (someNewStatus), preCompact (disabled). Open Codex"
+            " and type /hooks"
+        ) in output
+        assert "sessionStart" not in output
+        assert output.index("/hooks") < output.index("Waiting for Codex")
+
+    def test_trusted_and_managed_handlers_need_nothing(
+        self, cli_fs_runner: CliRunner, tmp_path: Path
+    ):
+        output = self._verify(
+            cli_fs_runner,
+            tmp_path,
+            {
+                "result": {
+                    "data": [
+                        {"hooks": [_codex_hook("userPromptSubmit", "trusted")]},
+                        {"hooks": [_codex_hook("preToolUse", "managed")]},
+                    ]
+                }
+            },
+        )
+
+        assert "Codex trusts the ggshield hook" in output
+        assert "/hooks" not in output
+
+    def test_no_ggshield_handler_is_reported_with_codex_load_problems(
+        self, cli_fs_runner: CliRunner, tmp_path: Path
+    ):
+        """GIVEN Codex cannot parse hooks.json, so it lists no ggshield handler
+        WHEN --verify codex starts
+        THEN doctor shows the warnings and errors Codex gives as the cause."""
+        output = self._verify(
+            cli_fs_runner,
+            tmp_path,
+            {
+                "result": {
+                    "data": [
+                        {
+                            "hooks": [_codex_hook("stop", "trusted", "x.sh")],
+                            "warnings": ["failed to parse hooks config hooks.json"],
+                            "errors": [{"path": "config.toml", "message": "bad key"}],
+                        }
+                    ]
+                }
+            },
+        )
+
+        assert "Codex lists no ggshield hook for" in output
+        assert "    failed to parse hooks config hooks.json\n    bad key\n" in output
+
+    @pytest.mark.parametrize(
+        ("reply", "reason"),
+        [
+            pytest.param(None, "`codex app-server` did not answer", id="no-answer"),
+            pytest.param(
+                "launcher", "`codex app-server` did not answer", id="launcher-child"
+            ),
+            pytest.param(
+                {"result": {"data": [{"hooks": ["ggshield"]}]}},
+                "unexpected answer",
+                id="hook-not-an-object",
+            ),
+            pytest.param(
+                {"error": {"code": -32601, "message": "unknown method hooks/list"}},
+                "unknown method hooks/list",
+                id="error",
+            ),
+            pytest.param(
+                {"result": {"data": "oops"}}, "unexpected answer", id="bad-shape"
+            ),
+        ],
+    )
+    def test_a_failed_call_is_reported_and_verify_goes_on(
+        self, cli_fs_runner: CliRunner, tmp_path: Path, reply, reason: str
+    ):
+        start = time.monotonic()
+        output = self._verify(cli_fs_runner, tmp_path, reply)
+
+        # 2 s trust timeout plus 1 s verify, never the launcher child's 10 s.
+        assert time.monotonic() - start < 7
+        assert f"Could not ask Codex whether it trusts the ggshield hook: {reason}" in (
+            output
+        )
+        assert "Waiting for Codex" in output
+
+    def test_trust_is_checked_before_the_code_is_pending(
+        self, cli_fs_runner: CliRunner
+    ):
+        """The Codex call can take seconds: it must not run down the hook's window."""
+
+        def trust():
+            assert load_pending() is None
+            return [("userPromptSubmit", "trusted")], []
+
+        with patch(
+            "ggshield.verticals.ai.verify.codex_hook_trust", side_effect=trust
+        ) as m_trust:
+            result = cli_fs_runner.invoke(
+                cli, ["machine", "doctor", "--verify", "codex", "--timeout", "1"]
+            )
+
+        m_trust.assert_called_once()
+        assert "Codex trusts the ggshield hook" in result.output
+
+    def test_codex_missing_is_reported(self, cli_fs_runner: CliRunner):
+        with patch(
+            "ggshield.verticals.ai.verify._codex_app_server_command", return_value=None
+        ):
+            result = cli_fs_runner.invoke(
+                cli, ["machine", "doctor", "--verify", "codex", "--timeout", "1"]
+            )
+
+        assert "codex is not on the PATH" in result.output
+        assert "No matching hook scan within 1 s." in result.output
 
 
 class TestCheckAuthAndScopes:
