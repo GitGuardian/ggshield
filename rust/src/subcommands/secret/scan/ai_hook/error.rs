@@ -61,7 +61,6 @@ pub fn reason(error: &Error) -> String {
         | Cause::NotScanned(_)
         | Cause::UnexpectedResponse(_)
         | Cause::Git(_)
-        | Cause::InvalidGitTimeout { .. }
         | Cause::Internal => format!("ggshield could not scan ({summary})"),
     }
 }
@@ -114,7 +113,6 @@ fn remediation(cause: &Cause) -> Option<String> {
         | Cause::NotScanned(_)
         | Cause::UnexpectedResponse(_)
         | Cause::Git(_)
-        | Cause::InvalidGitTimeout { .. }
         | Cause::Internal => Some("Run 'ggshield api-status' to diagnose.".into()),
     }
 }

@@ -8,8 +8,8 @@ use std::time::Duration;
 
 use tracing::debug;
 
-use crate::config::{Config, Setting, Sources};
-use crate::error::{Cause, Error};
+use crate::config::{Config, ConfigError, Setting, Sources};
+use crate::error::Error;
 use crate::git::{Git, GitOptions};
 use crate::log_output::write_log_lines;
 use crate::services::Services;
@@ -44,7 +44,7 @@ pub fn build_config_and_services(sources: &Sources) -> Result<(Config, Services)
 
 /// Returns the git of `GG_GIT_TIMEOUT` (seconds, default 45) and `GG_GIT_CONFIG`.
 ///
-/// Fails with `Cause::InvalidGitTimeout` if the timeout is not an integer from 1
+/// Fails with `ConfigError::InvalidValue` if the timeout is not an integer from 1
 /// to `MAX_TIMEOUT_SECONDS`.
 pub fn git(sources: &Sources) -> Result<Git, Error> {
     let timeout = sources.setting::<String, _>(Setting::new().variable("GG_GIT_TIMEOUT"))?;
@@ -53,9 +53,10 @@ pub fn git(sources: &Sources) -> Result<Git, Error> {
         Some(text) => match text.parse::<i64>() {
             Ok(seconds @ 1..=MAX_TIMEOUT_SECONDS) => seconds.unsigned_abs(),
             _ => {
-                return Err(Cause::InvalidGitTimeout {
-                    text: text.clone(),
-                    max: MAX_TIMEOUT_SECONDS,
+                return Err(ConfigError::InvalidValue {
+                    name: "GG_GIT_TIMEOUT",
+                    value: text.clone(),
+                    expected: format!("a number of seconds from 1 to {MAX_TIMEOUT_SECONDS}"),
                 }
                 .into());
             }

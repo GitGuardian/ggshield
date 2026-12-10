@@ -57,6 +57,13 @@ pub enum ConfigError {
         column: usize,
         reason: String,
     },
+    /// A setting has a value that ggshield cannot use.
+    #[error("{name} must be {expected}, not '{value}'")]
+    InvalidValue {
+        name: &'static str,
+        value: String,
+        expected: String,
+    },
 }
 
 /// The configuration of ggshield, consolidated from various sources.

@@ -17,18 +17,13 @@ pub enum ExitCode {
     NoUsableMachineToken,
     GenericFailure,
     Aborted,
-    /// An invalid `GG_GIT_TIMEOUT`.
-    InvalidGitTimeout,
 }
 
 impl From<ExitCode> for i32 {
     fn from(code: ExitCode) -> Self {
         match code {
             ExitCode::Success => 0,
-            ExitCode::ScanFoundProblems
-            | ExitCode::HookInputFailure
-            | ExitCode::Aborted
-            | ExitCode::InvalidGitTimeout => 1,
+            ExitCode::ScanFoundProblems | ExitCode::HookInputFailure | ExitCode::Aborted => 1,
             ExitCode::UsageFailure | ExitCode::HookBlock => 2,
             ExitCode::AuthenticationFailure => 3,
             ExitCode::ServerUnavailable => 4,
@@ -121,7 +116,6 @@ impl ExitCodePolicy {
                 .find(|code| *code != ExitCode::ServerUnavailable)
                 .unwrap_or(ExitCode::ServerUnavailable),
             Cause::HookInput(_) => ExitCode::HookInputFailure,
-            Cause::InvalidGitTimeout { .. } => ExitCode::InvalidGitTimeout,
             Cause::Unauthorized
             | Cause::MissingApiKey
             | Cause::AuthenticationExpired(_)
