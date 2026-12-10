@@ -1,2 +1,3 @@
 [contract-user] kubeconfig entry [kubernetes-admin-decoy111] in {{home}}/.kube/config already exists with different content (a real or foreign cluster/user/context reusing our name) — refusing to overwrite without --force
 [contract-user] reconciled with 1 failure(s) (0 written, 0 skipped, 0 removed)
+Error: the honeytokens could not all be synchronized

@@ -74,6 +74,9 @@ getrandom = "0.2"
 base64 = "0.23"
 # The timeout of git commands.
 wait-timeout = "0.2.1"
+# Edits the kubeconfig of `honeytoken plant` and keeps the comments and the layout
+# of the file.
+yaml-edit = { version = "0.3.6", default-features = false }
 
 # O_NOFOLLOW and getuid for the cache files' ownership checks, flock for the
 # keyring lock. Already in the tree transitively; std exposes none of them.

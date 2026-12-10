@@ -1,17 +1,18 @@
-//! `ggshield`: `secret scan ai-hook`, `api-status` and `auth login` in Rust, everything
-//! else in Python.
+//! `ggshield`: `secret scan ai-hook`, `api-status`, `auth login` and `honeytoken plant`
+//! in Rust, everything else in Python.
 //!
 //! This is the `ggshield` the standalone bundle puts on the PATH, so a bug in
 //! `dispatch` breaks every ggshield command, not just the hook. See
 //! `doc/dev/os-packages.md`.
 
-mod auth_check_cache;
+mod cache;
 mod cli;
 mod config;
 mod dispatch;
 mod error;
 mod exit_code;
 mod git;
+mod honeytoken;
 mod log_output;
 mod output;
 mod scan_pipeline;

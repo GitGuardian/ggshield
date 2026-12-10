@@ -14,11 +14,11 @@ use clap::ArgMatches;
 use gg_url::{ApiUrl, DashboardUrl};
 use serde::{Deserialize, Serialize};
 
+use crate::cache::CacheKey;
 use crate::config::ConfigParameterValue::DotEnv;
 use crate::config::{ConfigError, Setting, Sources};
 use crate::error::{Cause, Error};
 use crate::subcommands::secret::scan::ai_hook::api::timeout_secs;
-use crate::subcommands::secret::scan::ai_hook::hash::sha256_hex;
 use crate::subcommands::secret::scan::ai_hook::secure_file;
 use crate::subcommands::secret::scan::ai_hook::user_config::{self, UserConfig};
 use crate::tls::{self, TlsError};
@@ -176,7 +176,8 @@ struct CachedScanPreferences {
 pub fn cached_limits(api_url: &str, token: &str) -> Option<CachedLimits> {
     let raw = std::fs::read_to_string(cache_dir()?.join("auth_check.yaml")).ok()?;
     let cache: AuthCheckCache = serde_yaml_ng::from_str(&raw).ok()?;
-    if cache.key_hash != cache_key(api_url, token) || cache.expires_at < now_unix() {
+    if cache.key_hash != CacheKey::new(&[api_url, token]).as_str() || cache.expires_at < now_unix()
+    {
         return None;
     }
     let preferences = cache.secret_scan_preferences.unwrap_or_default();
@@ -206,13 +207,6 @@ struct LimitsCacheEntry {
     limits: Limits,
 }
 
-/// Python's `auth_check.yaml` key derivation: per instance *and* token, so
-/// switching either cannot reuse the other's limits. NUL separates the parts, so
-/// no part can be shifted across the separator to forge another key.
-fn cache_key(api_url: &str, token: &str) -> String {
-    sha256_hex(&format!("{api_url}\0{token}"))
-}
-
 /// The limits this hook last fetched for (`api_url`, `token`), or `None` when
 /// there is no entry we can trust. Every failure is a miss, which costs one
 /// `/v1/metadata` fetch and never a wrong limit.
@@ -220,7 +214,8 @@ pub fn cached_instance_limits(api_url: &str, token: &str) -> Option<Limits> {
     let raw = secure_file::read_if_trusted(&cache_dir()?.join(LIMITS_FILENAME))?;
     let entry: LimitsCacheEntry = serde_json::from_str(&raw).ok()?;
     let age = now_unix().checked_sub(entry.stored_at)?;
-    if entry.key != cache_key(api_url, token) || !(0..LIMITS_TTL_SECONDS).contains(&age) {
+    let key = CacheKey::new(&[api_url, token]);
+    if entry.key != key.as_str() || !(0..LIMITS_TTL_SECONDS).contains(&age) {
         return None;
     }
     // A zero is not a limit: `max_documents_per_scan` drives the chunking loop.
@@ -245,7 +240,7 @@ pub fn store_instance_limits(api_url: &str, token: &str, limits: Limits) {
         return;
     }
     let Ok(json) = serde_json::to_string(&LimitsCacheEntry {
-        key: cache_key(api_url, token),
+        key: CacheKey::new(&[api_url, token]).as_str().to_owned(),
         stored_at: now_unix(),
         limits,
     }) else {
@@ -868,10 +863,10 @@ fn read_credential_store(_instance_url: &str) -> Result<String, TokenReadError> 
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-
     use std::sync::Mutex;
 
+    use super::*;
+    use crate::subcommands::secret::scan::ai_hook::hash::sha256_hex;
     use crate::utils::test_utils::exclusive;
 
     /// GIVEN a variable set both in the real environment and in a `.env`
@@ -1173,7 +1168,7 @@ mod tests {
     /// the future.
     fn seed_entry(dir: &tempfile::TempDir, api_url: &str, token: &str, age_seconds: i64) {
         let entry = LimitsCacheEntry {
-            key: cache_key(api_url, token),
+            key: CacheKey::new(&[api_url, token]).as_str().to_owned(),
             stored_at: now_unix() - age_seconds,
             limits: SEEDED,
         };
@@ -1234,7 +1229,9 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         with_cache_dir(&dir);
 
-        let key = cache_key("https://api.example.com", "token");
+        let key = CacheKey::new(&["https://api.example.com", "token"])
+            .as_str()
+            .to_owned();
         let stored_at = now_unix();
         let truncated = {
             let mut raw = serde_json::to_string(&LimitsCacheEntry {

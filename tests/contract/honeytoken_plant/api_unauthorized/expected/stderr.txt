@@ -1,1 +1,2 @@
 [contract-user] endpoint-deployments API error (401): {"detail": "Invalid API key."}
+Error: the honeytokens could not all be synchronized

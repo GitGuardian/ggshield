@@ -100,6 +100,13 @@ pub enum Cause {
     NoUsableMachineToken,
     #[error("root or administrator rights are required")]
     PrivilegesRequired,
+    #[error("no target users to plant honeytokens for")]
+    NoTargetUsers,
+    /// A failure that no other cause describes. Its source tells what failed.
+    #[error("the operation failed")]
+    Failed(#[source] Box<dyn StdError + Send + Sync>),
+    #[error("the honeytokens could not all be synchronized")]
+    DeploymentFailures(Vec<Error>),
     #[error("the native hook does not support {0}")]
     #[cfg_attr(
         any(target_os = "macos", target_os = "linux", windows),

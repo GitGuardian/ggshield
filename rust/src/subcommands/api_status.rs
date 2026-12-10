@@ -11,7 +11,8 @@ use gitguardian_api::bytes::Bytes;
 use gitguardian_api::error::{ApiError, BuildError};
 use gitguardian_api::http::header::CONTENT_TYPE;
 use gitguardian_api::http::{Request, Response, StatusCode};
-use gitguardian_api::versions::Versions;
+use gitguardian_api::models::health_status::HealthStatus;
+use gitguardian_api::versions::{Versions, WithVersions};
 use gitguardian_api::{ApiCall, ApiConfig};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -131,7 +132,8 @@ fn run_command(
         .token(&api_key)
         .build()?;
 
-    let health = client.send(&CheckHealthAnyStatus)?;
+    let (answer, versions) = client.send(&WithVersions(CheckHealth))?;
+    let health = Health::new(answer, versions);
     let token = if is_unavailable(health.status) {
         None
     } else {
@@ -187,24 +189,25 @@ struct Health {
     versions: Versions,
 }
 
-/// `GET /v1/health`. Unlike `CheckHealth`, an answer with any status or content
-/// type is a result: a rejected key, an unavailable API or the HTML page of a
-/// proxy is a status to show, not an error.
-struct CheckHealthAnyStatus;
-
-impl ApiCall for CheckHealthAnyStatus {
-    type Output = Health;
-
-    fn build(&self, config: &ApiConfig) -> Result<Request<Bytes>, BuildError> {
-        CheckHealth.build(config)
-    }
-
-    fn parse(&self, response: Response<Bytes>) -> Result<Self::Output, ApiError> {
-        Ok(Health {
-            status: response.status(),
-            detail: detail(&response),
-            versions: Versions::from_headers(response.headers()),
-        })
+impl Health {
+    /// Returns the health that `answer` and `versions` describe. An answer with any
+    /// status or content type is a result: a rejected key, an unavailable API or
+    /// the HTML page of a proxy is a status to show, not an error.
+    fn new(answer: Result<HealthStatus, ApiError>, versions: Versions) -> Self {
+        let (status, detail) = match answer {
+            Ok(health) => (StatusCode::OK, health.detail),
+            Err(error @ ApiError::Status { status, .. }) => {
+                (status, error.detail().unwrap_or_default().into_owned())
+            }
+            Err(ApiError::Deserialize { status, body, .. }) => {
+                (status, String::from_utf8_lossy(&body).into_owned())
+            }
+        };
+        Self {
+            status,
+            detail,
+            versions,
+        }
     }
 }
 
@@ -249,21 +252,6 @@ fn is_json(response: &Response<Bytes>) -> bool {
         .and_then(|value| value.to_str().ok())
         .and_then(|value| value.split(';').next())
         .is_some_and(|media_type| media_type.trim().eq_ignore_ascii_case("application/json"))
-}
-
-/// The message of a response: the `error` or `detail` string of a JSON object, or
-/// else the whole body, for example the HTML page of a proxy.
-fn detail(response: &Response<Bytes>) -> String {
-    if is_json(response)
-        && let Ok(Value::Object(fields)) = serde_json::from_slice(response.body())
-    {
-        for key in ["error", "detail"] {
-            if let Some(Value::String(message)) = fields.get(key) {
-                return message.clone();
-            }
-        }
-    }
-    String::from_utf8_lossy(response.body()).into_owned()
 }
 
 fn json_output(
@@ -356,25 +344,27 @@ mod tests {
             .expect("response")
     }
 
-    /// GIVEN a response of the API
-    /// WHEN its detail is read
-    /// THEN it is the `error` string, else the `detail` string, of a JSON object,
-    /// or else the whole body.
+    /// GIVEN an answer of the health check
+    /// WHEN the health is read from it
+    /// THEN its status is the status of the answer, and its detail is the message
+    /// of the API, or else the whole body.
     #[parameterized(
-        error_before_detail = { "application/json", r#"{"detail": "d", "error": "e"}"#, "e" },
-        detail_only = { "application/json", r#"{"detail": "d"}"#, "d" },
-        error_not_a_string = { "application/json", r#"{"error": 1, "detail": "d"}"#, "d" },
-        no_message = { "application/json", r#"{"other": "o"}"#, r#"{"other": "o"}"# },
-        not_an_object = { "application/json", r#"["d"]"#, r#"["d"]"# },
-        with_charset = { "application/json; charset=utf-8", r#"{"detail": "d"}"#, "d" },
-        uppercase = { "Application/JSON", r#"{"detail": "d"}"#, "d" },
-        html = { "text/html", "<html>Bad gateway</html>", "<html>Bad gateway</html>" },
-        json_body_of_another_type = { "text/plain", r#"{"detail": "d"}"#, r#"{"detail": "d"}"# },
+        healthy = { StatusCode::OK, "application/json", r#"{"detail": "Valid API key."}"#, "Valid API key." },
+        rejected = { StatusCode::UNAUTHORIZED, "application/json", r#"{"detail": "Invalid API key."}"#, "Invalid API key." },
+        proxy_error = { StatusCode::BAD_GATEWAY, "text/html", "<html>Bad gateway</html>", "<html>Bad gateway</html>" },
+        proxy_page = { StatusCode::OK, "text/html", "<html>Login</html>", "<html>Login</html>" },
     )]
-    fn the_detail_of_a_response(content_type: &str, body: &'static str, expected: &str) {
-        let response = response(StatusCode::BAD_GATEWAY, content_type, body);
+    fn the_health_of_an_answer(
+        status: StatusCode,
+        content_type: &str,
+        body: &'static str,
+        expected: &str,
+    ) {
+        let answer = CheckHealth.parse(response(status, content_type, body));
 
-        assert_eq!(detail(&response), expected);
+        let health = Health::new(answer, Versions::default());
+
+        assert_eq!((health.status, health.detail.as_str()), (status, expected));
     }
 
     /// GIVEN a healthy and an unhealthy instance

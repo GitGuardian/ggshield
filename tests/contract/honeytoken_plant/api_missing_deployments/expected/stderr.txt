@@ -1,1 +1,2 @@
-[contract-user] endpoint-deployments API parse error: 'deployments'
+[contract-user] endpoint-deployments API parse error: missing field `deployments` at line 1 column 18
+Error: the honeytokens could not all be synchronized

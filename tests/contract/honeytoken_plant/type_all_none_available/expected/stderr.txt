@@ -1,2 +1,3 @@
 [contract-user] aws: endpoint-deployments API error (403): {"detail": "Honeytokens of this type are not available."}
 [contract-user] kubeconfig: endpoint-deployments API error (403): {"detail": "Honeytokens of this type are not available."}
+Error: the honeytokens could not all be synchronized

@@ -19,11 +19,12 @@ use pariter::IteratorExt;
 use serde_json::error::Category;
 use tracing::debug;
 
+use crate::cache::CacheKey;
 use crate::error::{Cause, Error};
 use crate::scan_pipeline::{
-    CacheKey, ContentKind, Document, ExtendedMatch, IgnoreKind, IgnoreReason, InputItem, Origin,
-    ScanCache, ScanEvent, ScanInput, ScanLimits, Scanned, ScannerInfo, Secret, SecretScanConfig,
-    SkipReason, Skipped, Vault, patch_line_numbers,
+    ContentKind, Document, ExtendedMatch, IgnoreKind, IgnoreReason, InputItem, Origin, ScanCache,
+    ScanEvent, ScanInput, ScanLimits, Scanned, ScannerInfo, Secret, SecretScanConfig, SkipReason,
+    Skipped, Vault, patch_line_numbers,
 };
 use crate::services::ApiClient;
 use crate::telemetry::to_headers;

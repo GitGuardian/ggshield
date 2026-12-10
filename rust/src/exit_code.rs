@@ -115,15 +115,26 @@ impl ExitCodePolicy {
                 })
                 .find(|code| *code != ExitCode::ServerUnavailable)
                 .unwrap_or(ExitCode::ServerUnavailable),
+            Cause::DeploymentFailures(failures) => {
+                if failures
+                    .iter()
+                    .any(|failure| Self::exit_code_of(failure) == ExitCode::AuthenticationFailure)
+                {
+                    ExitCode::AuthenticationFailure
+                } else {
+                    ExitCode::GenericFailure
+                }
+            }
             Cause::HookInput(_) => ExitCode::HookInputFailure,
             Cause::Unauthorized
             | Cause::MissingApiKey
             | Cause::AuthenticationExpired(_)
             | Cause::CredentialStore(_)
             | Cause::TokenStore(_) => ExitCode::AuthenticationFailure,
-            Cause::InvalidUrlScheme { .. } | Cause::Usage(_) | Cause::InvalidSetting(_) => {
-                ExitCode::UsageFailure
-            }
+            Cause::InvalidUrlScheme { .. }
+            | Cause::Usage(_)
+            | Cause::InvalidSetting(_)
+            | Cause::NoTargetUsers => ExitCode::UsageFailure,
             Cause::ServerUnavailable(_) | Cause::NotScanned(_) => ExitCode::ServerUnavailable,
             Cause::Aborted => ExitCode::Aborted,
             Cause::MachineTokensUnavailable => ExitCode::MachineTokensUnavailable,
@@ -146,7 +157,8 @@ impl ExitCodePolicy {
             | Cause::SourceNotFound
             | Cause::QuotaLimitReached
             | Cause::UnreadableScanResult
-            | Cause::Login(_) => ExitCode::GenericFailure,
+            | Cause::Login(_)
+            | Cause::Failed(_) => ExitCode::GenericFailure,
         }
     }
 }

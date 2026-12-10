@@ -5,9 +5,9 @@ use std::path::{Path, PathBuf};
 use gg_fs::{WriteOptions, create_dir_all, read_to_string, write_with};
 use gitguardian_api::models::server_metadata::ServerMetadata;
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use tracing::warn;
 
+use crate::cache::CacheKey;
 use crate::utils::now;
 
 /// The name of the cache file, which the Python ggshield reads and writes too.
@@ -129,9 +129,9 @@ impl AuthCheckCache {
         }
     }
 
-    /// Returns the check stored for the instance at `api_url` and `token`, or `None`
-    /// if there is none or it is no longer valid.
-    pub fn load(&self, api_url: &str, token: &str) -> Option<AuthCheck> {
+    /// Returns the check stored under `key`, the key of an instance and a token, or
+    /// `None` if there is none or it is no longer valid.
+    pub fn load(&self, key: &CacheKey) -> Option<AuthCheck> {
         let raw = match read_to_string(&self.path) {
             Ok(raw) => raw,
             Err(error) => {
@@ -146,18 +146,18 @@ impl AuthCheckCache {
                 warn!("{}: invalid auth check cache: {error}", self.path.display())
             })
             .ok()?;
-        if entry.key_hash == key_hash(api_url, token) && entry.expires_at as f64 >= now() {
+        if entry.key_hash == key.as_str() && entry.expires_at as f64 >= now() {
             Some(entry.check)
         } else {
             None
         }
     }
 
-    /// Records `check` for the instance at `api_url` and `token`, in place of the
-    /// check stored before. The file is readable by its owner only.
-    pub fn store(&self, api_url: &str, token: &str, check: &AuthCheck) {
+    /// Records `check` under `key`, the key of an instance and a token, in place of
+    /// the check stored before. The file is readable by its owner only.
+    pub fn store(&self, key: &CacheKey, check: &AuthCheck) {
         let entry = Entry {
-            key_hash: key_hash(api_url, token),
+            key_hash: key.as_str().to_owned(),
             expires_at: now() as u64 + TTL_SECONDS,
             check: check.clone(),
         };
@@ -186,12 +186,6 @@ impl AuthCheckCache {
             warn!("the auth check cache could not be removed: {error}");
         }
     }
-}
-
-/// Returns the hash that identifies the instance at `api_url` and `token` in the
-/// cache file.
-fn key_hash(api_url: &str, token: &str) -> String {
-    format!("{:x}", Sha256::digest(format!("{api_url}\0{token}")))
 }
 
 #[cfg(test)]
@@ -238,11 +232,11 @@ mod tests {
              \x20 maximum_documents_per_scan: 4\n\
              secrets_engine_version: 2.99.0\n",
             (now() + offset) as u64,
-            key_hash(API_URL, TOKEN),
+            CacheKey::new(&[API_URL, TOKEN]).as_str(),
         );
         write(directory.path().join(FILE_NAME), yaml).expect("write");
 
-        let check = AuthCheckCache::new(directory.path()).load(api_url, token);
+        let check = AuthCheckCache::new(directory.path()).load(&CacheKey::new(&[api_url, token]));
 
         assert_eq!(check.is_some(), found);
         if let Some(check) = check {
@@ -280,11 +274,13 @@ mod tests {
             remediation_messages: None,
         };
 
-        cache.store(API_URL, TOKEN, &check);
-        let stored = cache.load(API_URL, TOKEN);
+        let key = CacheKey::new(&[API_URL, TOKEN]);
+
+        cache.store(&key, &check);
+        let stored = cache.load(&key);
         cache.invalidate();
 
         assert_eq!(stored, Some(check));
-        assert_eq!(cache.load(API_URL, TOKEN), None);
+        assert_eq!(cache.load(&key), None);
     }
 }

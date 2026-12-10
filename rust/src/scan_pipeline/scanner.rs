@@ -1,9 +1,10 @@
 use serde::{Deserialize, Serialize};
 
-use crate::auth_check_cache::AuthCheck;
+use crate::cache::CacheKey;
+use crate::cache::auth_check::AuthCheck;
 use crate::error::Error;
 pub use crate::scan_pipeline::scanner::api_scanner::ApiScanner;
-use crate::scan_pipeline::{CacheKey, Origin, ScanCache, ScanInput, Secret, Skipped};
+use crate::scan_pipeline::{Origin, ScanCache, ScanInput, Secret, Skipped};
 
 mod api_scanner;
 
@@ -118,7 +119,7 @@ mod tests {
     use yare::parameterized;
 
     use super::*;
-    use crate::auth_check_cache::ScanPreferences;
+    use crate::cache::auth_check::ScanPreferences;
 
     /// GIVEN a check with or without the limits of the instance
     /// WHEN the scan limits are read from it

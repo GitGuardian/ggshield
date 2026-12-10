@@ -140,7 +140,7 @@ mod tests {
     use yare::parameterized;
 
     use super::*;
-    use crate::scan_pipeline::CacheKey;
+    use crate::cache::CacheKey;
     use crate::subcommands::secret::scan::ai_hook::ApiError;
     use crate::utils::test_utils::{ignored_secret, scanned, secret, status_error};
 

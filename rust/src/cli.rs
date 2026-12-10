@@ -8,6 +8,7 @@ use crate::exit_code::{ExitCode, Failure};
 use crate::subcommands::api_status::{self, ApiStatusArgs};
 use crate::subcommands::auth::{AuthCommand, AuthSubcommand};
 use crate::subcommands::auth::{login, logout};
+use crate::subcommands::honeytoken::{HoneytokenCommand, HoneytokenSubcommand, plant};
 use crate::subcommands::machine::{self, MachineCommand};
 use crate::subcommands::secret::scan;
 use crate::subcommands::secret::{SecretCommand, SecretSubcommand};
@@ -71,6 +72,8 @@ pub enum Subcommand {
     Secret(SecretCommand),
     /// Commands to manage authentication.
     Auth(AuthCommand),
+    /// Commands to work with honeytokens.
+    Honeytoken(HoneytokenCommand),
 }
 
 impl Subcommand {
@@ -90,6 +93,9 @@ impl Subcommand {
             Subcommand::Auth(AuthCommand {
                 command: AuthSubcommand::Logout(args),
             }) => logout::run(args, matches, command_info),
+            Subcommand::Honeytoken(HoneytokenCommand {
+                command: HoneytokenSubcommand::Plant(args),
+            }) => plant::run(args, matches, command_info),
         }
     }
 }
@@ -168,6 +174,7 @@ mod tests {
         nested_group = { &["ggshield", "secret", "scan", "-h"] },
         nested_group_before_a_native_command = { &["ggshield", "secret", "scan", "--help", "docset"] },
         auth_group = { &["ggshield", "auth", "--help"] },
+        honeytoken_group = { &["ggshield", "honeytoken", "--help"] },
         machine_group = { &["ggshield", "machine", "--help"] },
     )]
     fn the_help_of_ggshield_and_of_groups_is_not_native(arguments: &[&str]) {
