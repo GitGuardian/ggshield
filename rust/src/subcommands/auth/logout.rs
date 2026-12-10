@@ -47,7 +47,7 @@ pub struct LogoutArgs {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Revocation {
     Revoke,
-    Keep,
+    Skip,
 }
 
 pub fn run(
@@ -77,7 +77,7 @@ fn run_command(
     let revocation = if args.revoke || !args.no_revoke {
         Revocation::Revoke
     } else {
-        Revocation::Keep
+        Revocation::Skip
     };
     if args.all {
         for token in user_tokens(services)? {
@@ -114,7 +114,7 @@ fn logout(
 ) -> Result<(), Error> {
     let revoked = match revocation {
         Revocation::Revoke => revoke_token(config, services, telemetry, instance)?,
-        Revocation::Keep => {
+        Revocation::Skip => {
             // Removed before the token, so that a failed removal leaves no cached check.
             services.invalidate_auth_check();
             false
@@ -122,7 +122,7 @@ fn logout(
     };
     match services.credential_store.delete(instance)? {
         DeleteOutcome::Removed => {}
-        DeleteOutcome::NotStored => return Err(not_logged_in(instance)),
+        DeleteOutcome::NotStored => return Err(not_logged_in_error(instance)),
         DeleteOutcome::KeptInOsStore(reason) => services.ui.warning(format!(
             "The token of {instance} may still be in the {OS_STORE} ({}).",
             os_store_detail(reason)
@@ -150,7 +150,7 @@ fn revoke_token(
     if let Err(error) = &read
         && matches!(error.cause(), StoreCause::NoToken)
     {
-        return Err(not_logged_in(instance));
+        return Err(not_logged_in_error(instance));
     }
     // Removed before the request, so that a failed logout leaves no cached check.
     services.invalidate_auth_check();
@@ -216,7 +216,7 @@ fn os_store_detail(reason: OsStoreErrorReason) -> String {
 }
 
 /// The error for an instance without a stored token.
-fn not_logged_in(instance: &DashboardUrl) -> Error {
+fn not_logged_in_error(instance: &DashboardUrl) -> Error {
     Error::from(Cause::MissingApiKey)
         .context(format!("No token found for instance {instance}."))
         .context(format!(
