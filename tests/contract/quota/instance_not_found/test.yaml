@@ -1,0 +1,4 @@
+# The URL answers 404 (not a GitGuardian instance): error on stderr, nothing on stdout.
+command: [quota]
+# api_calls.yaml is hand-written: the real API never gives this answer to a valid key.
+record_api: false

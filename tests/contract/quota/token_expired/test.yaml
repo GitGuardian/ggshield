@@ -1,0 +1,4 @@
+# The token of the instance in auth_config.yaml has expired: authentication error, no API call.
+command: [quota]
+env:
+  GITGUARDIAN_API_KEY: null

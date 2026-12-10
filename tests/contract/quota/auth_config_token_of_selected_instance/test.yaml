@@ -1,0 +1,7 @@
+# With two instances in auth_config.yaml, --instance selects the instance and its token.
+command: [quota, --json, --instance, '{{mock_url}}']
+env:
+  GITGUARDIAN_API_KEY: null
+  GITGUARDIAN_API_URL: null
+# api_calls.yaml is hand-written: a recorded answer would hold the usage of a workspace.
+record_api: false
