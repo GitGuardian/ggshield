@@ -1,7 +1,7 @@
-# During a merge, a file whose name starts with - is added.
-# Python passes the name to git without --, git reads it as an option and
-# the command fails with exit code 128: probably a bug.
-# stdout is blank: Python prints two blank lines before the error, Rust nothing.
+# During a merge, a file whose name starts with - is added: it is scanned and
+# its secret is found. Rust passes the name to git after --. Python passes it
+# without --, git reads it as an option, and the command fails with exit code
+# 128, so this case fails with Python.
 setup:
   - [git, init]
   - [git, add, notes.txt]
@@ -13,3 +13,6 @@ setup:
   - [git, merge, --no-commit, --no-ff, feature]
   - [git, apply, --index, add_files.patch]
 command: [secret, scan, pre-commit]
+# api_calls.yaml is hand-written from merge_file_names_with_spaces: Python never
+# sends this request.
+record_api: false

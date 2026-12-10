@@ -149,9 +149,6 @@ impl Repository<'_> {
 
     /// The SHA of each of `paths` in `tree`. A path that `tree` does not hold
     /// has no entry.
-    ///
-    /// For the index, the paths are passed without `--`, so a path that starts
-    /// with `-` is read as an option.
     pub fn file_shas(
         &self,
         tree: Tree<'_>,
@@ -160,7 +157,7 @@ impl Repository<'_> {
         let mut shas = HashMap::new();
         for batch in paths.chunks(MAX_FILES_PER_GIT_COMMAND) {
             let (mut arguments, sha_field) = match tree {
-                Tree::Index => (vec!["ls-files", "--stage", "-z"], 1),
+                Tree::Index => (vec!["ls-files", "--stage", "-z", "--"], 1),
                 Tree::Commit(reference) => {
                     (vec!["ls-tree", "-z", "--end-of-options", reference], 2)
                 }
@@ -179,13 +176,12 @@ impl Repository<'_> {
 
     /// The patch of the staged changes, in the format that `parse_patch`
     /// reads. With `paths`, the patch covers these paths only. Without paths, it
-    /// covers all the staged changes, as `git diff` does. The paths are passed
-    /// without `--`. `paths` holds at most `MAX_FILES_PER_GIT_COMMAND` paths. The
-    /// caller splits longer lists. As for every git command, the whitespace at the
-    /// end of the output is removed, so the last line of the patch loses its
-    /// trailing whitespace.
+    /// covers all the staged changes, as `git diff` does. `paths` holds at most
+    /// `MAX_FILES_PER_GIT_COMMAND` paths. The caller splits longer lists. As for
+    /// every git command, the whitespace at the end of the output is removed, so
+    /// the last line of the patch loses its trailing whitespace.
     pub fn staged_patch(&self, paths: &[String]) -> Result<String, GitError> {
-        let mut arguments = vec!["diff", "--staged", "--raw", "-z", "--patch"];
+        let mut arguments = vec!["diff", "--staged", "--raw", "-z", "--patch", "--"];
         arguments.extend(paths.iter().map(String::as_str));
         self.run(&arguments)
     }
