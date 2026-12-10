@@ -2,6 +2,7 @@ pub mod api_status;
 pub mod auth;
 pub mod honeytoken;
 pub mod machine;
+pub mod quota;
 pub mod secret;
 
 use std::env::args_os;

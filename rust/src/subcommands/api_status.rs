@@ -3,7 +3,7 @@
 
 use anstyle::{AnsiColor, Style};
 use clap::{ArgAction, ArgMatches, Args};
-use gg_credential_store::{ReadRequest, Source};
+use gg_credential_store::Source;
 use gg_url::DashboardUrl;
 use gitguardian_api::api::v1::api_token::RetrieveCurrentApiToken;
 use gitguardian_api::api::v1::health::CheckHealth;
@@ -173,12 +173,12 @@ fn is_unavailable(status: StatusCode) -> bool {
 /// Returns the API key and its source: `GITGUARDIAN_API_KEY`, or else the token of
 /// the user for the instance. The machine token is not read.
 fn api_key(services: &Services, config: &Config) -> Result<(String, ConfigSource), Error> {
-    if let Some(value) = config.api_key.values().first() {
-        return Ok((value.get().expose().to_owned(), ConfigSource::from(value)));
-    }
-    let request = ReadRequest::default().with_skip_machine_token(true);
-    let credential = services.read_token(config.instance.value(), &request)?;
-    Ok((credential.token, ConfigSource::from(credential.source)))
+    let credential = services.read_user_token(config)?;
+    let source = match config.api_key.values().first() {
+        Some(value) => ConfigSource::from(value),
+        None => ConfigSource::from(credential.source),
+    };
+    Ok((credential.token, source))
 }
 
 /// What `GET /v1/health` answered, whatever its status.
