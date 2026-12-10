@@ -443,8 +443,14 @@ fn dashboard_url(url: &str) -> Result<DashboardUrl, Error> {
 
 /// The instance the scan should talk to, as a *dashboard* URL.
 /// `Config.get_instance_name_and_source()`, in its priority order, minus the
-/// `--instance` flag (the hook is always invoked without arguments).
-fn instance_name(user: &UserConfig, sources: &Sources) -> Result<DashboardUrl, Error> {
+/// `--instance` flag (the hook is always invoked without arguments). The
+/// instance that the machine is enrolled with, `enrolled`, replaces the built-in
+/// default.
+fn instance_name(
+    user: &UserConfig,
+    sources: &Sources,
+    enrolled: Option<DashboardUrl>,
+) -> Result<DashboardUrl, Error> {
     if let Some(url) = variable(sources, "GITGUARDIAN_INSTANCE") {
         return dashboard_url(&url);
     }
@@ -457,7 +463,7 @@ fn instance_name(user: &UserConfig, sources: &Sources) -> Result<DashboardUrl, E
     if let Some(url) = &user.instance {
         return dashboard_url(url);
     }
-    Ok(DashboardUrl::default())
+    Ok(enrolled.unwrap_or_default())
 }
 
 /// One variable, `.env` first like everywhere else here. Sources that cannot be
@@ -478,7 +484,12 @@ pub fn resolve() -> Result<Config, Error> {
         eprintln!("Warning: {warning}");
     }
 
-    let instance = instance_name(&user, &sources)?;
+    let store = CredentialStore::new();
+    let enrolled = store
+        .as_ref()
+        .ok()
+        .and_then(|store| store.managed_instance().ok().flatten());
+    let instance = instance_name(&user, &sources, enrolled)?;
     let api_url = ApiUrl::from(instance.clone()).to_string();
     let ca_bundle = ca_bundle(&sources);
     let api_timeout = variable(&sources, "GITGUARDIAN_API_TIMEOUT");
@@ -491,7 +502,7 @@ pub fn resolve() -> Result<Config, Error> {
             (None, OnceCell::from(Ok(Credential { token, source })))
         }
         None => {
-            let store = CredentialStore::new().map_err(TokenReadError::from)?;
+            let store = store.map_err(TokenReadError::from)?;
             (Some(store), OnceCell::new())
         }
     };
@@ -632,7 +643,7 @@ mod tests {
             }
         }
         let resolved = Sources::load(ArgMatches::default())
-            .and_then(|sources| instance_name(&UserConfig::default(), &sources))
+            .and_then(|sources| instance_name(&UserConfig::default(), &sources, None))
             .map(|instance| instance.to_string())
             .map_err(|error| crate::subcommands::secret::scan::ai_hook::error::warning(&error));
         unsafe {
@@ -694,11 +705,37 @@ mod tests {
             instance: Some("http://gg.example.com".to_string()),
             ..UserConfig::default()
         };
-        let resolved =
-            Sources::load(ArgMatches::default()).and_then(|sources| instance_name(&user, &sources));
+        let resolved = Sources::load(ArgMatches::default())
+            .and_then(|sources| instance_name(&user, &sources, None));
 
         std::env::set_current_dir(original).expect("chdir back");
         assert!(resolved.is_err());
+    }
+
+    /// GIVEN a machine that is enrolled with an instance
+    /// WHEN the instance is resolved
+    /// THEN it replaces the built-in default, and the instance of the user config
+    /// wins over it.
+    #[test]
+    fn the_enrolled_instance_replaces_the_default_only() {
+        let _guard = exclusive();
+        let (_dir, original) = in_a_checkout(&[]);
+        let enrolled: DashboardUrl = "https://enrolled.example.com".parse().expect("instance");
+        let configured = UserConfig {
+            instance: Some("https://gg.example.com".to_string()),
+            ..UserConfig::default()
+        };
+        let sources = Sources::load(ArgMatches::default()).expect("sources");
+
+        let by_default = instance_name(&UserConfig::default(), &sources, Some(enrolled.clone()));
+        let by_user_config = instance_name(&configured, &sources, Some(enrolled.clone()));
+
+        std::env::set_current_dir(original).expect("chdir back");
+        assert_eq!(by_default.expect("instance"), enrolled);
+        assert_eq!(
+            by_user_config.expect("instance").to_string(),
+            "https://gg.example.com"
+        );
     }
 
     /// GIVEN a `.env` in the cwd, at the repository root, or named by

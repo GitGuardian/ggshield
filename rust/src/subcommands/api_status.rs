@@ -50,6 +50,7 @@ enum ConfigSource {
     EnvVar,
     Keyring,
     UserConfig,
+    MachineEnrollment,
     Default,
 }
 
@@ -62,6 +63,7 @@ impl ConfigSource {
             Self::EnvVar => "ENV_VAR",
             Self::Keyring => "KEYRING",
             Self::UserConfig => "USER_CONFIG",
+            Self::MachineEnrollment => "MACHINE_ENROLLMENT",
             Self::Default => "DEFAULT",
         }
     }
@@ -74,6 +76,7 @@ impl ConfigSource {
             Self::EnvVar => "environment variable",
             Self::Keyring => "keyring",
             Self::UserConfig => "user config",
+            Self::MachineEnrollment => "machine enrollment",
             Self::Default => "default",
         }
     }
@@ -88,6 +91,7 @@ impl<T> From<&ConfigParameterValue<T>> for ConfigSource {
             ConfigParameterValue::LocalConfig(_) | ConfigParameterValue::GlobalConfig(_) => {
                 Self::UserConfig
             }
+            ConfigParameterValue::Enrollment(_) => Self::MachineEnrollment,
         }
     }
 }

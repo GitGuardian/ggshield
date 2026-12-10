@@ -39,7 +39,7 @@ pub fn secret_config(yaml: &str, arguments: &[&str]) -> SecretScanConfig {
         .expect("arguments");
     let args = SecretScanArgs::from_arg_matches(&matches).expect("secret scan arguments");
     let sources = Sources::load(matches).expect("sources");
-    let (global, _) = Config::load(&sources).expect("global config");
+    let (global, _) = Config::load(&sources, None).expect("global config");
     args.into_config(&sources, global).expect("secret config")
 }
 
