@@ -1,2 +1,0 @@
-Error: Could not connect to GitGuardian.
-Please check your internet connection and if the specified URL is correct.

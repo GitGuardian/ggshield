@@ -6,8 +6,8 @@ use uuid::Uuid;
 
 use crate::exit_code::{ExitCode, Failure};
 use crate::subcommands::api_status::{self, ApiStatusArgs};
-use crate::subcommands::auth::login;
 use crate::subcommands::auth::{AuthCommand, AuthSubcommand};
+use crate::subcommands::auth::{login, logout};
 use crate::subcommands::machine::{self, MachineCommand};
 use crate::subcommands::secret::scan;
 use crate::subcommands::secret::{SecretCommand, SecretSubcommand};
@@ -87,6 +87,9 @@ impl Subcommand {
             Subcommand::Auth(AuthCommand {
                 command: AuthSubcommand::Login(args),
             }) => login::run(args, matches, command_info),
+            Subcommand::Auth(AuthCommand {
+                command: AuthSubcommand::Logout(args),
+            }) => logout::run(args, matches, command_info),
         }
     }
 }
@@ -143,6 +146,7 @@ mod tests {
         login_long = { &["ggshield", "auth", "login", "--help"] },
         login_short = { &["ggshield", "auth", "login", "-h"] },
         login_with_options = { &["ggshield", "auth", "login", "--method", "token", "--help"] },
+        logout = { &["ggshield", "auth", "logout", "--help"] },
         machine_enroll = { &["ggshield", "machine", "enroll", "--help"] },
         machine_renew = { &["ggshield", "machine", "renew", "--help"] },
     )]
@@ -208,15 +212,13 @@ mod tests {
         );
     }
 
-    /// GIVEN a command line of `ggshield auth` that the native command does not
+    /// GIVEN a command line of `ggshield auth` that the native commands do not
     /// handle
     /// WHEN the command line is parsed
     /// THEN it fails, which hands it to Python.
     #[parameterized(
         group_alone = { &["ggshield", "auth"] },
-        other_subcommand = { &["ggshield", "auth", "logout"] },
         unknown_method = { &["ggshield", "auth", "login", "--method", "password"] },
-        python_subcommand_help = { &["ggshield", "auth", "logout", "--help"] },
         negative_lifetime = { &["ggshield", "auth", "login", "--lifetime", "-1"] },
     )]
     fn auth_command_lines_for_python_do_not_parse(arguments: &[&str]) {

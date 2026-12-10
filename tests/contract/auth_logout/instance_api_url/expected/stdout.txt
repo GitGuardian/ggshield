@@ -1,0 +1,3 @@
+Successfully logged out for instance https://dashboard.gitguardian.com
+
+Your personal access token has been removed from your configuration.

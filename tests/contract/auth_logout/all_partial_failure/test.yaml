@@ -1,5 +1,6 @@
 # --all stops at the first failure: the mock instance is revoked and removed,
-# then nothing answers on the second one, which keeps its token.
+# then nothing answers on the second one, which keeps its token. stderr is
+# checked with `contains`: the error of the OS differs between platforms.
 command: [auth, logout, --all]
 env: { GITGUARDIAN_API_KEY: null }
 # api_calls.yaml is hand-written: revoking a token on the real API cannot be
