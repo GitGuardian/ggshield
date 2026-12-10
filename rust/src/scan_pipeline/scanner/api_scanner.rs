@@ -427,8 +427,7 @@ impl ApiScanner {
     /// `secret_config` keeps all secrets.
     ///
     /// A request that GitGuardian rejects with status 400 skips all its documents.
-    /// If the message of the API is a list, its items give the reason for each
-    /// document, in order, and a document with an empty item has no reason.
+    /// Each document gets the whole message of the API, which is not parsed.
     fn scan_events_from_response(
         response: Result<Vec<ScanResult>, ClientError>,
         entries: Vec<SentDocument>,
