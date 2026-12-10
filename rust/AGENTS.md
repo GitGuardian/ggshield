@@ -141,7 +141,7 @@ The scan commands share the pipeline. The pipeline does not deal with exit codes
 
 `pre_commit` scans the changes staged in the repository of the current directory, one patch per file, from `git diff --staged`. Before the API checks the token, it reads the remote URL and, during a merge, the paths to scan. It runs `git diff --staged` only when the pipeline asks for scannables, after the token check, as in the Python ggshield. During a merge it scans only the files that differ from both merged commits, unless `--scan-all-merge-files` is set.
 
-`ai_hook` has its own config loading, error messages and mapping from errors to exit codes. It will be moved to the structure above last. Until then, do not change it. It already takes `AiHookFailurePolicy` and `DEFAULT_IGNORED_PATHS` from `scan_pipeline`, `CI_VARIABLES` from `telemetry` and `latin1_header_value` from `utils`, so that each exists once. When a new `Cause` is added, add the match arms that its matches require, and nothing else.
+`ai_hook` has its own config loading, error messages and mapping from errors to exit codes. It reads its token from the credential store directly, not through `Services`, and sends the machine ID of a machine token itself. It will be moved to the structure above last. Until then, do not change it. It already takes `AiHookFailurePolicy` and `DEFAULT_IGNORED_PATHS` from `scan_pipeline`, `CI_VARIABLES` from `telemetry` and `latin1_header_value` from `utils`, so that each exists once. When a new `Cause` is added, add the match arms that its matches require, and nothing else.
 
 ### `utils/`
 

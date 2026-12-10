@@ -1,58 +1,35 @@
 //! API token and instance URL resolution.
 //!
-//! Mirrors `Config.get_api_key_and_source()`, `AuthConfig.load()` and
-//! `token_store.py`. The `.gitguardian.yaml` half of `Config` lives in
+//! The token is `GITGUARDIAN_API_KEY`, or else the token that `gg_credential_store`
+//! returns for the instance. The `.gitguardian.yaml` half of `Config` lives in
 //! `user_config.rs`.
 
 use std::cell::OnceCell;
 use std::env::var;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use chrono::{DateTime, Utc};
+use chrono::Utc;
 use clap::ArgMatches;
+use gg_credential_store::{
+    Cause as StoreCause, Credential, CredentialStore, CredentialStoreError as StoreError, Location,
+    ReadRequest, SkipReason, Source,
+};
 use gg_url::{ApiUrl, DashboardUrl};
+use gitguardian_api::models::api_token::scope::ApiTokenScope;
 use serde::{Deserialize, Serialize};
 
 use crate::cache::CacheKey;
 use crate::config::ConfigParameterValue::DotEnv;
-use crate::config::{ConfigError, Setting, Sources};
+use crate::config::{Setting, Sources};
 use crate::error::{Cause, Error};
 use crate::subcommands::secret::scan::ai_hook::api::timeout_secs;
 use crate::subcommands::secret::scan::ai_hook::secure_file;
 use crate::subcommands::secret::scan::ai_hook::user_config::{self, UserConfig};
 use crate::tls::{self, TlsError};
 
-#[cfg(target_os = "linux")]
-use secret_service::{EncryptionType, blocking::SecretService};
-#[cfg(target_os = "linux")]
-use std::collections::HashMap;
-
-#[cfg(windows)]
-use std::os::windows::ffi::OsStrExt;
-#[cfg(windows)]
-use windows_sys::Win32::Foundation::{ERROR_NOT_FOUND, GetLastError};
-#[cfg(windows)]
-use windows_sys::Win32::Security::Credentials::{
-    CRED_TYPE_GENERIC, CREDENTIALW, CredFree, CredReadW,
-};
-#[cfg(windows)]
-use windows_sys::Win32::Storage::FileSystem::{
-    LOCKFILE_EXCLUSIVE_LOCK, LOCKFILE_FAIL_IMMEDIATELY, LockFileEx,
-};
-#[cfg(windows)]
-use windows_sys::Win32::System::IO::OVERLAPPED;
-
-// The service name every keyring backend stores under
-// (`keyring.set_password("ggshield", instance_url, token)`, token_store.py).
-#[cfg_attr(
-    not(any(target_os = "macos", target_os = "linux", windows)),
-    allow(dead_code)
-)]
-pub const KEYRING_SERVICE: &str = "ggshield";
-pub const KEYRING_SENTINEL: &str = "__KEYRING__";
-#[cfg(target_os = "macos")]
 const ALLOW_KEYCHAIN_DIALOG_ENV_VAR: &str = "GGSHIELD_ALLOW_KEYCHAIN_DIALOG";
+const NO_KEYRING_ENV_VAR: &str = "GGSHIELD_NO_KEYRING";
 
 #[cfg(target_os = "macos")]
 const CREDENTIAL_STORE: &str = "macOS Keychain";
@@ -63,7 +40,7 @@ const CREDENTIAL_STORE: &str = "Secret Service";
 #[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
 const CREDENTIAL_STORE: &str = "OS credential store";
 
-#[derive(Debug, Clone, Copy, thiserror::Error)]
+#[derive(Debug, Clone, thiserror::Error)]
 pub enum CredentialStoreError {
     #[error("ggshield could not read its token from the {}", CREDENTIAL_STORE)]
     Denied,
@@ -72,34 +49,55 @@ pub enum CredentialStoreError {
         CREDENTIAL_STORE
     )]
     Missing,
+    #[error("ggshield could not read its token: {0}")]
+    Unusable(String),
+    #[error("ggshield could not load its configuration: {0}")]
+    ConfigFile(String),
 }
 
-#[derive(Debug, Clone, Copy)]
+/// Why the token could not be read. The config keeps it, so that each use of the
+/// token fails the same way.
+#[derive(Debug, Clone)]
 enum TokenReadError {
+    /// No usable token is stored. Holds why the machine token was not used, if the
+    /// machine has one.
+    NoToken(Option<SkipReason>),
     CredentialStore(CredentialStoreError),
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
-    NotText,
-    #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
-    NoCredentialStore,
 }
 
-impl From<CredentialStoreError> for TokenReadError {
-    fn from(error: CredentialStoreError) -> Self {
-        TokenReadError::CredentialStore(error)
+impl From<StoreError> for TokenReadError {
+    fn from(error: StoreError) -> Self {
+        match error.cause() {
+            StoreCause::NoToken | StoreCause::Expired(_) => TokenReadError::NoToken(None),
+            StoreCause::MachineTokenSkipped(reason) => {
+                TokenReadError::NoToken(Some(reason.clone()))
+            }
+            StoreCause::OsStoreItemMissing => {
+                TokenReadError::CredentialStore(CredentialStoreError::Missing)
+            }
+            StoreCause::OsStoreUnavailable(_) if getenv_bool(NO_KEYRING_ENV_VAR) => {
+                TokenReadError::NoToken(None)
+            }
+            StoreCause::OsStoreDenied
+            | StoreCause::OsStoreLocked(_)
+            | StoreCause::OsStoreUnavailable(_) => {
+                TokenReadError::CredentialStore(CredentialStoreError::Denied)
+            }
+            StoreCause::Read(_) | StoreCause::Malformed(_) => {
+                TokenReadError::CredentialStore(CredentialStoreError::ConfigFile(error.to_string()))
+            }
+            _ => TokenReadError::CredentialStore(CredentialStoreError::Unusable(error.to_string())),
+        }
     }
 }
 
 impl From<TokenReadError> for Error {
     fn from(error: TokenReadError) -> Self {
         match error {
+            TokenReadError::NoToken(None) => Cause::Unauthorized.into(),
+            TokenReadError::NoToken(Some(reason)) => Error::from(Cause::Unauthorized)
+                .context(format!("The machine token was not used: {reason}.")),
             TokenReadError::CredentialStore(error) => error.into(),
-            #[cfg(any(target_os = "macos", target_os = "linux"))]
-            TokenReadError::NotText => Cause::Unauthorized.into(),
-            #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
-            TokenReadError::NoCredentialStore => Error::from(Cause::Unsupported(
-                "reading the token from this platform's credential store".into(),
-            ))
-            .context("Set GITGUARDIAN_API_KEY in the environment."),
         }
     }
 }
@@ -260,11 +258,13 @@ pub fn store_instance_limits(api_url: &str, token: &str, limits: Limits) {
 #[derive(Debug)]
 pub struct Config {
     pub api_url: String,
-    /// Where the token comes from, decided at resolve time.
-    token_source: TokenSource,
-    /// Read from the credential store on first use, failure included: see
-    /// [`Config::token`].
-    token: OnceCell<Result<String, TokenReadError>>,
+    instance: DashboardUrl,
+    /// Whether a `.env` set `GITGUARDIAN_API_KEY`.
+    api_key_from_dotenv: bool,
+    /// The store of the token, unless `GITGUARDIAN_API_KEY` gives the token.
+    credential_store: Option<CredentialStore>,
+    /// The token and where it comes from, read at most once: see [`Config::token`].
+    credential: OnceCell<Result<Credential, TokenReadError>>,
     pub user: UserConfig,
     pub ca_bundle: Option<String>,
     pub api_timeout: Option<String>,
@@ -274,36 +274,74 @@ pub struct Config {
     pub agent: OnceCell<Result<ureq::Agent, TlsError>>,
 }
 
-#[derive(Debug)]
-enum TokenSource {
-    /// `GITGUARDIAN_API_KEY`, and whether a `.env` set it.
-    Env(String, bool),
-    /// A plain token in the YAML.
-    Plain(String),
-    /// The YAML held the sentinel, so the token is in the OS credential store,
-    /// keyed by this instance URL. Reading it pops the macOS Keychain dialog, so
-    /// it is deferred until something needs the token.
-    Keyring(String),
-}
-
 impl Config {
-    /// The API token, resolved on first use and memoised for the rest of the
-    /// process, failure included: two call sites need it and re-reading would take
-    /// the keyring lock twice. Lazy because on macOS an unsigned or newly rebuilt
-    /// binary is not in the Keychain item's ACL, so the read prompts.
-    ///
-    /// One intentional divergence: Python hydrates the keyring while loading the
-    /// config, so an unreadable credential store fails open with a warning even
-    /// for an invocation that would not have scanned anything; here it stays
-    /// silent. Every non-keyring failure is still raised eagerly by `resolve()`.
+    /// The API token, read at most once and kept for the rest of the process,
+    /// failure included.
     pub fn token(&self) -> Result<&str, Error> {
-        self.token
-            .get_or_init(|| match &self.token_source {
-                TokenSource::Env(token, _) | TokenSource::Plain(token) => Ok(token.clone()),
-                TokenSource::Keyring(instance_url) => keyring_token(instance_url),
+        Ok(&self.credential()?.token)
+    }
+
+    /// Whether a read of the token of the instance goes to the OS credential store.
+    /// It can wait for a lock there and, on macOS, ask the keychain, so that read
+    /// waits for the first use of the token. A user token that is expired, or that
+    /// `GGSHIELD_NO_KEYRING` keeps out of the OS store, is not read there. Tokens
+    /// that cannot be listed are read at once, and that read reports the failure.
+    fn token_is_in_os_store(&self) -> bool {
+        let Some(Ok(stored)) = self.credential_store.as_ref().map(CredentialStore::list) else {
+            return false;
+        };
+        let user_store_is_off = getenv_bool(NO_KEYRING_ENV_VAR);
+        let now = Utc::now();
+        stored.tokens.iter().any(|token| {
+            token.instance == self.instance
+                && match token.location {
+                    Location::MachineOsStore { .. } => true,
+                    Location::UserOsStore => {
+                        !user_store_is_off && token.info.expire_at.is_none_or(|date| date > now)
+                    }
+                    _ => false,
+                }
+        })
+    }
+
+    /// The ID of the machine that a machine token is bound to. The API requires it
+    /// with each request of such a token.
+    pub fn bound_machine_id(&self) -> Option<&str> {
+        match &self.credential().ok()?.source {
+            Source::MachineOsStore { machine_id } | Source::MachineFile { machine_id } => {
+                Some(machine_id)
+            }
+            _ => None,
+        }
+    }
+
+    /// Where the token comes from, for `machine doctor --probe`.
+    pub fn token_source(&self) -> Result<&'static str, Error> {
+        Ok(match &self.credential()?.source {
+            Source::Explicit if self.api_key_from_dotenv => ".env file",
+            Source::Explicit => "environment variable",
+            Source::MachineOsStore { .. } | Source::MachineFile { .. } => "machine token",
+            Source::UserOsStore { .. } => "keyring",
+            Source::UserFile { .. } => "user config",
+        })
+    }
+
+    /// The token of the instance from the credential store, with its origin. The
+    /// machine token is used if it grants the `scan` scope, else the user token.
+    fn credential(&self) -> Result<&Credential, Error> {
+        self.credential
+            .get_or_init(|| {
+                let store = self
+                    .credential_store
+                    .as_ref()
+                    .ok_or(TokenReadError::NoToken(None))?;
+                let request = ReadRequest::default()
+                    .with_required_scopes([ApiTokenScope::Scan.to_string()])
+                    .with_interactive(getenv_bool(ALLOW_KEYCHAIN_DIALOG_ENV_VAR));
+                Ok(store.read(&self.instance, &request)?)
             })
-            .as_deref()
-            .map_err(|error| Error::from(*error))
+            .as_ref()
+            .map_err(|error| error.clone().into())
     }
 
     /// The agent for the API, built on first use and kept for the rest of the
@@ -320,23 +358,16 @@ impl Config {
             .clone()
     }
 
-    /// Where the token comes from, in `ConfigSource` values.
-    pub fn token_source(&self) -> &'static str {
-        match self.token_source {
-            TokenSource::Env(_, true) => ".env file",
-            TokenSource::Env(_, false) => "environment variable",
-            TokenSource::Plain(_) => "user config",
-            TokenSource::Keyring(_) => "keyring",
-        }
-    }
-
-    /// A config with a token already in hand, for tests and for callers that
-    /// never touch the credential store.
+    /// A config with a token already in hand.
+    #[cfg(test)]
     pub fn with_token(api_url: String, token: String, user: UserConfig) -> Self {
+        let source = Source::Explicit;
         Config {
             api_url,
-            token_source: TokenSource::Plain(token),
-            token: OnceCell::new(),
+            instance: DashboardUrl::default(),
+            api_key_from_dotenv: false,
+            credential_store: None,
+            credential: OnceCell::from(Ok(Credential { token, source })),
             user,
             ca_bundle: None,
             api_timeout: None,
@@ -344,46 +375,19 @@ impl Config {
             agent: OnceCell::new(),
         }
     }
-}
 
-#[derive(Debug, Deserialize)]
-struct AuthConfig {
-    #[serde(default)]
-    instances: Vec<InstanceConfig>,
-}
-
-#[derive(Debug, Deserialize)]
-struct InstanceConfig {
-    #[serde(default)]
-    url: String,
-    #[serde(default)]
-    name: Option<String>,
-    #[serde(default)]
-    accounts: Vec<AccountConfig>,
-}
-
-#[derive(Debug, Deserialize)]
-struct AccountConfig {
-    #[serde(default)]
-    token: String,
-    /// RFC3339 in practice, parsed lazily by `is_expired`.
-    #[serde(default, alias = "expire-at")]
-    expire_at: Option<String>,
-}
-
-/// `get_config_dir()`, i.e. platformdirs' `user_config_dir("ggshield",
-/// "GitGuardian")`. Windows needs its own arm: platformdirs' `user_config_dir` is
-/// `user_data_dir`, i.e. `%LOCALAPPDATA%\GitGuardian\ggshield`, while
-/// `dirs::config_dir()` returns Roaming `%APPDATA%`.
-pub fn config_dir() -> Option<PathBuf> {
-    if let Ok(dir) = std::env::var("GG_CONFIG_DIR") {
-        return Some(PathBuf::from(dir));
+    /// A config with the machine token of the machine `machine_id`.
+    #[cfg(test)]
+    pub fn with_machine_token(api_url: String, machine_id: &str) -> Self {
+        let source = Source::MachineFile {
+            machine_id: machine_id.to_owned(),
+        };
+        let token = "gg_mat_token".to_owned();
+        Config {
+            credential: OnceCell::from(Ok(Credential { token, source })),
+            ..Config::with_token(api_url, String::new(), UserConfig::default())
+        }
     }
-    #[cfg(windows)]
-    let base = dirs::data_local_dir().map(|d| d.join("GitGuardian").join("ggshield"));
-    #[cfg(not(windows))]
-    let base = dirs::config_dir().map(|d| d.join("ggshield"));
-    base
 }
 
 /// `get_cache_dir()`, i.e. platformdirs' `user_cache_dir("ggshield",
@@ -479,30 +483,34 @@ pub fn resolve() -> Result<Config, Error> {
     let ca_bundle = ca_bundle(&sources);
     let api_timeout = variable(&sources, "GITGUARDIAN_API_TIMEOUT");
 
-    // Env var wins over everything, short-circuiting keychain access as
-    // `AuthConfig.load()` does.
-    if let Some(token) = variable(&sources, "GITGUARDIAN_API_KEY")
-        && !token.is_empty()
-    {
-        return Ok(Config {
-            token_source: TokenSource::Env(token, from_dotenv(&sources, "GITGUARDIAN_API_KEY")),
-            ca_bundle,
-            api_timeout,
-            ..Config::with_token(api_url, String::new(), user)
-        });
-    }
-
-    let token_source = token_source_for_instance(&instance)?;
-    Ok(Config {
+    let api_key = variable(&sources, "GITGUARDIAN_API_KEY").filter(|token| !token.is_empty());
+    let api_key_from_dotenv = api_key.is_some() && from_dotenv(&sources, "GITGUARDIAN_API_KEY");
+    let (credential_store, credential) = match api_key {
+        Some(token) => {
+            let source = Source::Explicit;
+            (None, OnceCell::from(Ok(Credential { token, source })))
+        }
+        None => {
+            let store = CredentialStore::new().map_err(TokenReadError::from)?;
+            (Some(store), OnceCell::new())
+        }
+    };
+    let config = Config {
         api_url,
-        token_source,
-        token: OnceCell::new(),
+        instance,
+        api_key_from_dotenv,
+        credential_store,
+        credential,
         user,
         ca_bundle,
         api_timeout,
         limits: OnceCell::new(),
         agent: OnceCell::new(),
-    })
+    };
+    if !config.token_is_in_os_store() {
+        config.token()?;
+    }
+    Ok(config)
 }
 
 fn ca_bundle(sources: &Sources) -> Option<String> {
@@ -524,346 +532,13 @@ pub fn getenv_bool(key: &str) -> bool {
     std::env::var(key).is_ok_and(|v| !matches!(v.to_lowercase().as_str(), "false" | "0"))
 }
 
-fn auth_config_path() -> Result<PathBuf, ConfigError> {
-    config_dir()
-        .map(|d| d.join("auth_config.yaml"))
-        .ok_or(ConfigError::DirectoryNotFound)
-}
-
-fn token_source_for_instance(instance: &DashboardUrl) -> Result<TokenSource, Error> {
-    let path = auth_config_path()?;
-    let raw = std::fs::read_to_string(&path).map_err(|_| Cause::Unauthorized)?;
-    let config: AuthConfig =
-        serde_yaml_ng::from_str(&raw).map_err(|source| ConfigError::Parse { path, source })?;
-
-    let name = instance.to_string();
-    let inst = config
-        .instances
-        .iter()
-        .find(|i| {
-            i.name.as_deref() == Some(name.as_str())
-                || i.url
-                    .parse::<DashboardUrl>()
-                    .is_ok_and(|url| url.to_string() == name)
-        })
-        .ok_or(Cause::Unauthorized)?;
-
-    let account = inst.accounts.first().ok_or(Cause::Unauthorized)?;
-    if is_expired(account.expire_at.as_deref()) {
-        return Err(Cause::Unauthorized.into());
-    }
-    if account.token.is_empty() {
-        return Err(Cause::Unauthorized.into());
-    }
-    // `_hydrate_from_keyring`: the sentinel means the real token lives in the OS
-    // credential store; any other value IS the token (auth_config.py:237).
-    if account.token == KEYRING_SENTINEL {
-        // `GGSHIELD_NO_KEYRING` makes Python pick the FileKeystore, which cannot
-        // hydrate the sentinel: the blank token fails auth at client creation,
-        // before the debounce, so it is eager here too.
-        if getenv_bool("GGSHIELD_NO_KEYRING") {
-            return Err(Cause::Unauthorized.into());
-        }
-        return Ok(TokenSource::Keyring(inst.url.clone()));
-    }
-    Ok(TokenSource::Plain(account.token.clone()))
-}
-
-/// `InstanceConfig.expired`. Python compares an offset-bearing ISO-8601 timestamp
-/// against an aware "now" and raises on anything else, so an unparseable value is
-/// treated as expired here rather than vouched for.
-fn is_expired(expire_at: Option<&str>) -> bool {
-    let Some(raw) = expire_at
-        .map(str::trim)
-        .filter(|raw| !raw.is_empty() && *raw != "null")
-    else {
-        return false;
-    };
-    match DateTime::parse_from_rfc3339(raw) {
-        Ok(expiry) => expiry.to_utc() <= Utc::now(),
-        Err(_) => true,
-    }
-}
-
 fn now_unix() -> i64 {
     Utc::now().timestamp()
 }
 
-/// `token_store.py`'s `keyring.lock`: the same file, so the two implementations
-/// exclude each other and not just their own kind.
-const KEYRING_LOCK_FILENAME: &str = "keyring.lock";
-
-/// `_KEYRING_LOCK_TIMEOUT`. Past it we read unlocked: a stuck holder must never
-/// hang the agent this hook runs inside.
-const KEYRING_LOCK_TIMEOUT: Duration = Duration::from_secs(10);
-
-/// filelock's default `poll_interval`, so both sides retry at the same cadence.
-const KEYRING_LOCK_POLL: Duration = Duration::from_millis(50);
-
-/// Take `token_store.py`'s keyring lock, held for as long as the returned file
-/// lives, or `None` when it could not be taken within `timeout` — no lock is a
-/// degraded read, no read is a missed scan.
-///
-/// Concurrent reads of the OS credential store can fail (macOS securityd rejects
-/// most simultaneous reads of the login Keychain), and overlapping reads are the
-/// normal case here: the hook fires on both `PreToolUse` and `PostToolUse`.
-///
-/// The primitive has to match `filelock`'s: `fcntl.flock(fd, LOCK_EX | LOCK_NB)`
-/// on unix — POSIX `fcntl(F_SETLK)` record locks would not exclude it on Linux —
-/// and `msvcrt.locking(fd, LK_NBLCK, 1)`, the first-byte exclusive range
-/// `LockFileEx` takes below, on Windows.
-#[must_use = "the lock is held only while the returned file is alive"]
-fn keyring_lock(timeout: Duration) -> Option<std::fs::File> {
-    let dir = cache_dir()?;
-    std::fs::create_dir_all(&dir).ok()?;
-    let path = dir.join(KEYRING_LOCK_FILENAME);
-    let deadline = Instant::now() + timeout;
-    loop {
-        if let Some(file) = try_keyring_lock(&path) {
-            return Some(file);
-        }
-        if Instant::now() >= deadline {
-            return None;
-        }
-        std::thread::sleep(KEYRING_LOCK_POLL);
-    }
-}
-
-/// One non-blocking attempt. `None` means "held by somebody else, or worth
-/// retrying"; the caller owns the deadline.
-fn try_keyring_lock(path: &Path) -> Option<std::fs::File> {
-    let mut options = std::fs::OpenOptions::new();
-    options.read(true).write(true).create(true);
-    #[cfg(unix)]
-    {
-        // A symlink is not a lock file we or filelock would have made (filelock
-        // passes O_NOFOLLOW too).
-        use std::os::unix::fs::OpenOptionsExt;
-        options.custom_flags(libc::O_NOFOLLOW);
-    }
-    let file = options.open(path).ok()?;
-    #[cfg(unix)]
-    {
-        use std::os::fd::AsRawFd;
-        use std::os::unix::fs::MetadataExt;
-        // SAFETY: `file` owns a live descriptor for the whole call, and flock
-        // only ever inspects it.
-        if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
-            return None;
-        }
-        // filelock unlinks the lock file as it releases it, so the inode we just
-        // locked may already be detached from the path, where it excludes nobody.
-        if file.metadata().ok()?.nlink() == 0 {
-            return None;
-        }
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::io::AsRawHandle;
-        let mut overlapped: OVERLAPPED = unsafe { std::mem::zeroed() };
-        // SAFETY: a live handle, and an OVERLAPPED that outlives the call.
-        // `LOCKFILE_FAIL_IMMEDIATELY` is the non-blocking form, and one byte at
-        // offset 0 is the region `msvcrt.locking(fd, LK_NBLCK, 1)` takes.
-        let locked = unsafe {
-            LockFileEx(
-                file.as_raw_handle() as _,
-                LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY,
-                0,
-                1,
-                0,
-                &mut overlapped,
-            )
-        };
-        if locked == 0 {
-            return None;
-        }
-    }
-    Some(file)
-}
-
-/// The token for `instance_url`, read from the OS credential store under
-/// `token_store.py`'s lock. The lock covers the credential-store call and nothing
-/// else; closing the file releases it, on every path out.
-fn keyring_token(instance_url: &str) -> Result<String, TokenReadError> {
-    // Bound to a name on purpose: `let _ = ` would release the lock before the
-    // read it is meant to serialise.
-    let _lock = keyring_lock(KEYRING_LOCK_TIMEOUT);
-    read_credential_store(instance_url)
-}
-
-#[cfg(target_os = "macos")]
-fn read_credential_store(instance_url: &str) -> Result<String, TokenReadError> {
-    use security_framework::os::macos::keychain::SecKeychain;
-
-    let _no_dialog = if getenv_bool(ALLOW_KEYCHAIN_DIALOG_ENV_VAR) {
-        None
-    } else {
-        SecKeychain::disable_user_interaction().ok()
-    };
-    // Read only: a write probe is what popped blocking Keychain modals in Python.
-    let raw = security_framework::passwords::get_generic_password(KEYRING_SERVICE, instance_url)
-        .map_err(|e| keychain_read_error(e.code()))?;
-    String::from_utf8(raw).map_err(|_| TokenReadError::NotText)
-}
-
-#[cfg(any(target_os = "macos", test))]
-const ERR_SEC_ITEM_NOT_FOUND: i32 = -25300;
-
-#[cfg(any(target_os = "macos", test))]
-fn keychain_read_error(code: i32) -> CredentialStoreError {
-    match code {
-        ERR_SEC_ITEM_NOT_FOUND => CredentialStoreError::Missing,
-        _ => CredentialStoreError::Denied,
-    }
-}
-
-#[cfg(target_os = "linux")]
-fn read_credential_store(instance_url: &str) -> Result<String, TokenReadError> {
-    // keyring's SecretService backend looks an item up by the default scheme's
-    // two attributes, `service` and `username` (backend.py:280-299,
-    // SecretService.py:get_password), and token_store.py stores the token under
-    // service == KEYRING_SERVICE, username == the instance URL. Query the same
-    // attributes so we read the item keyring wrote and no other.
-    let service =
-        SecretService::connect(EncryptionType::Dh).map_err(|_| CredentialStoreError::Denied)?;
-    let attributes = HashMap::from([("service", KEYRING_SERVICE), ("username", instance_url)]);
-    let found = service
-        .search_items(attributes)
-        .map_err(|_| CredentialStoreError::Denied)?;
-    // Prefer an already-unlocked item (keyring returns the first match); fall
-    // back to a locked one, letting the daemon decide whether reading it needs a
-    // prompt, mirroring keyring's own `unlock(); get_secret()`.
-    let item = found
-        .unlocked
-        .into_iter()
-        .chain(found.locked)
-        .next()
-        .ok_or(CredentialStoreError::Missing)?;
-    let secret = item
-        .get_secret()
-        .map_err(|_| CredentialStoreError::Denied)?;
-    String::from_utf8(secret).map_err(|_| TokenReadError::NotText)
-}
-
-#[cfg(windows)]
-fn read_credential_store(instance_url: &str) -> Result<String, TokenReadError> {
-    // keyring's WinVaultKeyring stores the token under TargetName == the service,
-    // and only moves it to the compound target (username, '@', service) when a
-    // second user collides on that service (Windows.py: _compound_name,
-    // _resolve_credential). So: the service target first, accepted only when its
-    // UserName matches, else the compound one. The blob is UTF-16.
-    let service = KEYRING_SERVICE;
-    if let Some((user, token)) = cred_read(service)?
-        && user == instance_url
-    {
-        return Ok(token);
-    }
-    let compound = compound_target(instance_url, service);
-    match cred_read(&compound)? {
-        Some((_, token)) => Ok(token),
-        None => Err(CredentialStoreError::Missing.into()),
-    }
-}
-
-/// WinVaultKeyring's `_compound_name(username, service)`: the username, a literal
-/// `@`, then the service.
-#[cfg(windows)]
-fn compound_target(username: &str, service: &str) -> String {
-    let mut target = String::with_capacity(username.len() + service.len() + 1);
-    target.push_str(username);
-    target.push('@');
-    target.push_str(service);
-    target
-}
-
-/// `CredReadW(CRED_TYPE_GENERIC)` for one target name, decoded exactly as
-/// keyring's `DecodingCredential` does. Returns `(UserName, secret)` or `None`
-/// when there is no such credential; any other failure is an auth fail-open.
-#[cfg(windows)]
-fn cred_read(target: &str) -> Result<Option<(String, String)>, CredentialStoreError> {
-    // NUL-terminated UTF-16, as CredReadW's PCWSTR expects.
-    let wide: Vec<u16> = std::ffi::OsStr::new(target)
-        .encode_wide()
-        .chain(std::iter::once(0))
-        .collect();
-
-    let mut cred: *mut CREDENTIALW = std::ptr::null_mut();
-    // SAFETY: `wide` is a valid NUL-terminated buffer that outlives the call, and
-    // `cred` is a valid out-pointer. On success CredReadW allocates a buffer we
-    // free with CredFree below; on failure it writes nothing.
-    let ok = unsafe { CredReadW(wide.as_ptr(), CRED_TYPE_GENERIC, 0, &mut cred) };
-    if ok == 0 {
-        // SAFETY: reading a thread-local error code, no invariants.
-        let err = unsafe { GetLastError() };
-        return if err == ERROR_NOT_FOUND {
-            Ok(None)
-        } else {
-            Err(CredentialStoreError::Denied)
-        };
-    }
-
-    // SAFETY: CredReadW reported success, so `cred` points at an initialized
-    // CREDENTIALW whose blob/username fields we only read, then free.
-    let result = unsafe {
-        let c = &*cred;
-        let blob = std::slice::from_raw_parts(c.CredentialBlob, c.CredentialBlobSize as usize);
-        let token = decode_utf16le(blob);
-        let user = if c.UserName.is_null() {
-            String::new()
-        } else {
-            wide_to_string(c.UserName)
-        };
-        (user, token)
-    };
-    // SAFETY: `cred` was allocated by CredReadW and has not been freed yet.
-    unsafe { CredFree(cred as *const _) };
-    Ok(Some(result))
-}
-
-/// keyring writes the blob as UTF-16 (`DecodingCredential.value` does
-/// `cred.decode('utf-16')`): honour an optional BOM, else little-endian.
-#[cfg(windows)]
-fn decode_utf16le(bytes: &[u8]) -> String {
-    let (bytes, big_endian) = match bytes {
-        [0xFF, 0xFE, rest @ ..] => (rest, false),
-        [0xFE, 0xFF, rest @ ..] => (rest, true),
-        _ => (bytes, false),
-    };
-    let units: Vec<u16> = bytes
-        .chunks_exact(2)
-        .map(|p| {
-            if big_endian {
-                u16::from_be_bytes([p[0], p[1]])
-            } else {
-                u16::from_le_bytes([p[0], p[1]])
-            }
-        })
-        .collect();
-    String::from_utf16_lossy(&units)
-}
-
-/// Read a NUL-terminated wide C string into a `String`.
-#[cfg(windows)]
-fn wide_to_string(ptr: *const u16) -> String {
-    // SAFETY: caller guarantees `ptr` is a valid NUL-terminated UTF-16 string.
-    unsafe {
-        let mut len = 0usize;
-        while *ptr.add(len) != 0 {
-            len += 1;
-        }
-        String::from_utf16_lossy(std::slice::from_raw_parts(ptr, len))
-    }
-}
-
-#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
-fn read_credential_store(_instance_url: &str) -> Result<String, TokenReadError> {
-    // No credential store implementation for this platform.
-    Err(TokenReadError::NoCredentialStore)
-}
-
 #[cfg(test)]
 mod tests {
-    use std::sync::Mutex;
+    use gg_fs::{WriteOptions, write_with};
 
     use super::*;
     use crate::subcommands::secret::scan::ai_hook::hash::sha256_hex;
@@ -1097,20 +772,6 @@ mod tests {
         std::env::set_current_dir(original).expect("chdir back");
     }
 
-    /// GIVEN a stored account expiry
-    /// WHEN it is compared against now
-    /// THEN an absent or empty value never expires, and a past or unparseable one
-    /// does.
-    #[test]
-    fn expiry_comparison() {
-        assert!(!is_expired(None));
-        assert!(!is_expired(Some("")));
-        assert!(!is_expired(Some("2999-01-01T00:00:00+00:00")));
-        assert!(!is_expired(Some("2999-01-01T00:00:00Z")));
-        assert!(is_expired(Some("2020-01-01T00:00:00+00:00")));
-        assert!(is_expired(Some("soon")));
-    }
-
     /// GIVEN ggshield's auth-check cache on disk
     /// WHEN the hook reads this instance's scan limits from it
     /// THEN a matching, unexpired entry answers, and anything else is a miss.
@@ -1341,93 +1002,60 @@ mod tests {
         unsafe { std::env::remove_var("GG_CACHE_DIR") };
     }
 
-    /// GIVEN an auth_config.yaml holding a plain token
-    /// WHEN the token source is resolved
-    /// THEN it is used as-is, without consulting the credential store.
-    #[test]
-    fn yaml_token_is_used_directly_when_it_is_not_the_sentinel() {
-        let _guard = exclusive();
-        let dir = tempfile::tempdir().expect("tempdir");
-        std::fs::write(
-            dir.path().join("auth_config.yaml"),
-            "instances:\n- url: https://dashboard.gitguardian.com\n  name: null\n  accounts:\n  \
-             - token: real-token-value\n    expire_at: null\n",
-        )
-        .expect("write");
-        // SAFETY: single-threaded test, restored immediately after.
-        unsafe { std::env::set_var("GG_CONFIG_DIR", dir.path()) };
-        let source = token_source_for_instance(&DashboardUrl::default()).expect("resolves");
-        unsafe { std::env::remove_var("GG_CONFIG_DIR") };
-        let TokenSource::Plain(token) = source else {
-            panic!("a plain YAML token must not be looked up in the credential store");
-        };
-        assert_eq!(token, "real-token-value");
-    }
-
-    /// GIVEN an auth_config.yaml holding the keyring sentinel
-    /// WHEN the token source is resolved
-    /// THEN it defers to the credential store instead of reading it now.
-    #[test]
-    fn sentinel_token_defers_to_the_credential_store() {
-        let _guard = exclusive();
-        let source = with_sentinel_config(|| token_source_for_instance(&example_instance()))
-            .expect("resolves");
-        match source {
-            TokenSource::Keyring(url) => assert_eq!(url, "https://example.invalid"),
-            TokenSource::Env(token, _) | TokenSource::Plain(token) => {
-                panic!("read the store eagerly, got {token:?}")
-            }
-        }
-    }
-
-    /// GIVEN `GGSHIELD_NO_KEYRING` is set
-    /// WHEN the sentinel token is resolved
-    /// THEN auth fails without touching the credential store, as Python's
-    /// FileKeystore does (it cannot hydrate the sentinel).
-    #[test]
-    fn no_keyring_env_var_fails_auth_without_touching_the_store() {
-        let _guard = exclusive();
-        for value in ["1", "true", "TRUE", "yes", ""] {
-            // SAFETY: single-threaded test section, guarded by `exclusive()`.
-            unsafe { std::env::set_var("GGSHIELD_NO_KEYRING", value) };
-            let result = with_sentinel_config(|| token_source_for_instance(&example_instance()));
-            unsafe { std::env::remove_var("GGSHIELD_NO_KEYRING") };
-            assert!(
-                matches!(&result, Err(error) if matches!(error.cause(), Cause::Unauthorized)),
-                "{value:?} must disable the keyring, got {result:?}"
-            );
-        }
-        for value in ["0", "false", "False"] {
-            unsafe { std::env::set_var("GGSHIELD_NO_KEYRING", value) };
-            let result = with_sentinel_config(|| token_source_for_instance(&example_instance()));
-            unsafe { std::env::remove_var("GGSHIELD_NO_KEYRING") };
-            assert!(
-                matches!(result, Ok(TokenSource::Keyring(_))),
-                "{value:?} must leave the keyring enabled, got {result:?}"
-            );
-        }
-    }
-
     fn example_instance() -> DashboardUrl {
         "https://example.invalid".parse().expect("valid URL")
     }
 
-    /// Run `body` against a throwaway config dir whose only instance stores its
-    /// token in the credential store.
-    fn with_sentinel_config<T>(body: impl FnOnce() -> T) -> T {
+    /// Returns a config for `example_instance()` whose credential store reads a new
+    /// config directory, where `auth_config.yaml` has one account with the fields
+    /// `token`.
+    fn config_with_account(token: &str) -> (tempfile::TempDir, Config) {
+        let auth_config = format!(
+            "instances:\n- url: https://example.invalid\n  accounts:\n  - {token}\n    \
+             token_name: test\n    type: PAT\n    workspace_id: 1\n"
+        );
+        config_with_auth_config(&auth_config, false)
+    }
+
+    fn config_with_auth_config(auth_config: &str, no_keyring: bool) -> (tempfile::TempDir, Config) {
         let dir = tempfile::tempdir().expect("tempdir");
-        std::fs::write(
-            dir.path().join("auth_config.yaml"),
-            format!(
-                "instances:\n- url: https://example.invalid\n  accounts:\n  - token: {KEYRING_SENTINEL}\n"
-            ),
-        )
-        .expect("write");
+        let path = dir.path().join("auth_config.yaml");
+        write_with(&path, auth_config, &WriteOptions::private()).expect("write");
         // SAFETY: callers hold `exclusive()`, so no other test reads the env.
-        unsafe { std::env::set_var("GG_CONFIG_DIR", dir.path()) };
-        let result = body();
-        unsafe { std::env::remove_var("GG_CONFIG_DIR") };
-        result
+        unsafe {
+            std::env::set_var("GG_CONFIG_DIR", dir.path());
+            std::env::set_var("GG_CACHE_DIR", dir.path());
+            match no_keyring {
+                true => std::env::set_var(NO_KEYRING_ENV_VAR, "1"),
+                false => std::env::remove_var(NO_KEYRING_ENV_VAR),
+            }
+        }
+        let store = CredentialStore::new().expect("store");
+        unsafe {
+            std::env::remove_var("GG_CONFIG_DIR");
+            std::env::remove_var("GG_CACHE_DIR");
+        }
+        let config = Config {
+            instance: example_instance(),
+            credential_store: Some(store),
+            credential: OnceCell::new(),
+            ..Config::with_token(String::new(), String::new(), UserConfig::default())
+        };
+        (dir, config)
+    }
+
+    /// GIVEN an auth_config.yaml with a clear-text token for the instance
+    /// WHEN the token is read
+    /// THEN it is the token of the file, reported as coming from the user config,
+    /// and its read does not wait for the first use.
+    #[test]
+    fn a_cleartext_token_of_the_user_is_read() {
+        let _guard = exclusive();
+        let (_dir, config) = config_with_account("token: real-token-value\n    expire_at: null");
+
+        assert!(!config.token_is_in_os_store());
+        assert_eq!(config.token().expect("token"), "real-token-value");
+        assert_eq!(config.token_source().expect("source"), "user config");
     }
 
     /// GIVEN an auth config whose only account expired in the past
@@ -1436,266 +1064,93 @@ mod tests {
     #[test]
     fn expired_account_fails_open_with_an_auth_warning() {
         let _guard = exclusive();
-        let dir = tempfile::tempdir().expect("tempdir");
-        std::fs::write(
-            dir.path().join("auth_config.yaml"),
-            "instances:\n- url: https://example.invalid\n  accounts:\n  - token: t\n    \
-             expire_at: '2020-01-01T00:00:00+00:00'\n",
-        )
-        .expect("write");
-        unsafe { std::env::set_var("GG_CONFIG_DIR", dir.path()) };
-        let result = token_source_for_instance(&example_instance());
-        unsafe { std::env::remove_var("GG_CONFIG_DIR") };
+        let (_dir, config) =
+            config_with_account("token: t\n    expire_at: '2020-01-01T00:00:00+00:00'");
+
+        let read = config.token();
+
         assert!(
-            matches!(&result, Err(error) if matches!(error.cause(), Cause::Unauthorized)),
-            "expected a fail-open auth warning, got {result:?}"
+            matches!(&read, Err(error) if matches!(error.cause(), Cause::Unauthorized)),
+            "expected a fail-open auth warning, got {read:?}"
         );
     }
 
-    /// GIVEN an instance with no item in the credential store
+    /// GIVEN an instance whose token should be in the OS credential store, and no
+    /// item for it there
     /// WHEN its token is read
-    /// THEN every platform fails open with an auth warning, never a panic. This is
-    /// the branch the cross-OS CI matrix exercises without seeding a real secret.
+    /// THEN the read waits for the first use, every platform fails open with a
+    /// credential store warning, never a panic, and the failed read is kept.
     #[test]
-    fn keyring_read_of_an_absent_item_fails_open() {
+    fn a_failed_credential_store_read_is_kept() {
         let _guard = exclusive();
-        // Own cache dir: the read takes the keyring lock.
-        let dir = tempfile::tempdir().expect("tempdir");
-        with_cache_dir(&dir);
-        let result = keyring_token("https://keyring-absent.invalid");
-        unsafe { std::env::remove_var("GG_CACHE_DIR") };
+        let (_dir, config) = config_with_account("token: __KEYRING__");
+
+        assert!(config.token_is_in_os_store());
+        assert!(config.credential.get().is_none());
+        let read = config.token();
+
         assert!(
-            matches!(result, Err(TokenReadError::CredentialStore(_))),
-            "an absent keyring item must fail open, got {result:?}"
+            matches!(&read, Err(error) if matches!(error.cause(), Cause::CredentialStore(_))),
+            "an absent item must fail open, got {read:?}"
         );
+        assert!(config.credential.get().is_some());
     }
 
-    /// GIVEN the Keychain status of a missing item, or of any other failed read
-    /// WHEN it becomes a hook error
-    /// THEN a missing item and a refused read get the warnings Python gives for
-    /// `NOT_FOUND` and `DENIED`
+    /// GIVEN a token that should be in the OS credential store, and that is expired
+    /// or kept out of the store by `GGSHIELD_NO_KEYRING`
+    /// WHEN its token is read
+    /// THEN the read does not wait for the first use and fails open with a "could
+    /// not authenticate" warning.
     #[test]
-    fn keychain_read_errors_match_the_python_keystore_failures() {
-        let message = |code| {
-            crate::subcommands::secret::scan::ai_hook::error::warning(
-                &keychain_read_error(code).into(),
+    fn a_keyring_token_that_is_not_read_from_the_store_is_an_auth_failure() {
+        let _guard = exclusive();
+        let account = "token: __KEYRING__";
+        let expired = "token: __KEYRING__\n    expire_at: '2020-01-01T00:00:00+00:00'";
+        let auth_config = |account: &str| {
+            format!(
+                "instances:\n- url: https://example.invalid\n  accounts:\n  - {account}\n    \
+                 token_name: test\n    type: PAT\n    workspace_id: 1\n"
             )
         };
-        for code in [-25308, -25293, -128, -1] {
+
+        for (account, no_keyring) in [(account, true), (expired, false)] {
+            let (_dir, config) = config_with_auth_config(&auth_config(account), no_keyring);
+            let deferred = config.token_is_in_os_store();
+            let read = config.token();
+            // SAFETY: the guard above is held.
+            unsafe { std::env::remove_var(NO_KEYRING_ENV_VAR) };
+
+            assert!(!deferred, "{account}");
             assert!(
-                message(code).starts_with("ggshield could not read its token from the "),
-                "{code}"
+                matches!(&read, Err(error) if matches!(error.cause(), Cause::Unauthorized)),
+                "expected a fail-open auth warning for {account}, got {read:?}"
             );
         }
-        assert!(message(ERR_SEC_ITEM_NOT_FOUND).contains("but it is not there"));
     }
 
-    /// GIVEN a token that lives in the credential store, and no item to find
-    /// WHEN both call sites that need it ask
-    /// THEN the store is read once: the failure is memoised too, so a lock
-    /// somebody else holds costs one timeout for the process, not one per call.
+    /// GIVEN an auth_config.yaml that cannot be parsed
+    /// WHEN the token is looked up
+    /// THEN the read does not wait for the first use, and its error is a config
+    /// file error, which the failure policy does not turn into an allowed or a
+    /// blocked event.
     #[test]
-    fn a_failed_credential_store_read_is_not_repeated() {
+    fn a_broken_auth_config_is_a_config_file_error() {
         let _guard = exclusive();
-        let dir = tempfile::tempdir().expect("tempdir");
-        with_cache_dir(&dir);
+        let (_dir, config) = config_with_auth_config("instances: [this is: not valid\n", false);
 
-        let config = Config {
-            api_url: String::new(),
-            token_source: TokenSource::Keyring("https://keyring-absent.invalid".into()),
-            token: OnceCell::new(),
-            user: UserConfig::default(),
-            ca_bundle: None,
-            api_timeout: None,
-            limits: OnceCell::new(),
-            agent: OnceCell::new(),
-        };
-        assert!(config.token().is_err());
+        let deferred = config.token_is_in_os_store();
+        let read = config.token();
+
+        assert!(!deferred);
         assert!(
-            config.token.get().is_some(),
-            "the failed read was not memoised, so the next caller repeats it"
-        );
-        assert!(config.token().is_err());
-
-        unsafe { std::env::remove_var("GG_CACHE_DIR") };
-    }
-
-    /// GIVEN two overlapping credential-store reads
-    /// WHEN both take the keyring lock
-    /// THEN their critical sections do not interleave, so securityd never sees the
-    /// simultaneous Keychain reads it rejects.
-    #[test]
-    fn concurrent_keyring_reads_are_serialised() {
-        let _guard = exclusive();
-        let dir = tempfile::tempdir().expect("tempdir");
-        with_cache_dir(&dir);
-
-        let spans = Mutex::new(Vec::new());
-        std::thread::scope(|scope| {
-            for _ in 0..2 {
-                scope.spawn(|| {
-                    let lock = keyring_lock(Duration::from_secs(5)).expect("lock");
-                    let entered = Instant::now();
-                    std::thread::sleep(Duration::from_millis(150));
-                    let left = Instant::now();
-                    drop(lock);
-                    spans.lock().expect("poisoned").push((entered, left));
-                });
-            }
-        });
-
-        let mut spans = spans.into_inner().expect("poisoned");
-        assert_eq!(spans.len(), 2);
-        spans.sort();
-        assert!(
-            spans[0].1 <= spans[1].0,
-            "the two reads overlapped: {spans:?}"
-        );
-        unsafe { std::env::remove_var("GG_CACHE_DIR") };
-    }
-
-    /// GIVEN a lock somebody else holds for longer than the timeout
-    /// WHEN a read waits for it
-    /// THEN the wait ends at the timeout and the read proceeds unlocked: a hook
-    /// that hangs blocks the agent.
-    #[test]
-    fn a_lock_held_past_the_timeout_does_not_hang_the_read() {
-        let _guard = exclusive();
-        let dir = tempfile::tempdir().expect("tempdir");
-        with_cache_dir(&dir);
-
-        // flock(2) is per open file description, so a second descriptor contends
-        // even in-process.
-        let held = keyring_lock(Duration::ZERO).expect("lock");
-        let timeout = Duration::from_millis(300);
-        let start = Instant::now();
-        assert!(keyring_lock(timeout).is_none(), "took a held lock");
-        let waited = start.elapsed();
-        assert!(waited >= timeout, "gave up early, after {waited:?}");
-        assert!(waited < timeout * 10, "waited past the timeout: {waited:?}");
-
-        let result = keyring_token("https://keyring-absent.invalid");
-        assert!(
-            matches!(result, Err(TokenReadError::CredentialStore(_))),
-            "{result:?}"
-        );
-
-        drop(held);
-        unsafe { std::env::remove_var("GG_CACHE_DIR") };
-    }
-
-    /// GIVEN a cache directory that cannot be created
-    /// WHEN the token is read
-    /// THEN it is read unlocked instead of failing, and without burning the
-    /// timeout first.
-    #[cfg(unix)]
-    #[test]
-    fn an_unwritable_cache_dir_reads_unlocked() {
-        use std::os::unix::fs::PermissionsExt;
-        let _guard = exclusive();
-        let parent = tempfile::tempdir().expect("tempdir");
-        std::fs::set_permissions(parent.path(), std::fs::Permissions::from_mode(0o500))
-            .expect("chmod");
-        // SAFETY: serialised by `exclusive()`, removed below.
-        unsafe { std::env::set_var("GG_CACHE_DIR", parent.path().join("cache")) };
-
-        let start = Instant::now();
-        let result = keyring_token("https://keyring-absent.invalid");
-        let elapsed = start.elapsed();
-
-        unsafe { std::env::remove_var("GG_CACHE_DIR") };
-        std::fs::set_permissions(parent.path(), std::fs::Permissions::from_mode(0o700))
-            .expect("chmod");
-        assert!(
-            matches!(result, Err(TokenReadError::CredentialStore(_))),
-            "{result:?}"
-        );
-        assert!(elapsed < KEYRING_LOCK_TIMEOUT, "it waited: {elapsed:?}");
-    }
-
-    /// GIVEN a credential-store read that fails — no item for this instance
-    /// WHEN it returns its error
-    /// THEN the lock has already been released, so the next read does not wait.
-    #[test]
-    fn the_lock_is_released_when_the_read_fails() {
-        let _guard = exclusive();
-        let dir = tempfile::tempdir().expect("tempdir");
-        with_cache_dir(&dir);
-
-        let result = keyring_token("https://keyring-absent.invalid");
-        assert!(
-            matches!(result, Err(TokenReadError::CredentialStore(_))),
-            "{result:?}"
-        );
-        assert!(
-            keyring_lock(Duration::ZERO).is_some(),
-            "the guard outlived the failed read"
-        );
-
-        unsafe { std::env::remove_var("GG_CACHE_DIR") };
-    }
-
-    /// GIVEN `filelock` holding `keyring.lock` from another process
-    /// WHEN the Rust side takes the same lock
-    /// THEN it waits for Python to release it: the two implementations exclude
-    /// each other, not merely their own kind.
-    ///
-    /// Skipped when no interpreter with `filelock` is available.
-    #[test]
-    fn a_lock_held_by_python_filelock_blocks_the_rust_read() {
-        let _guard = exclusive();
-        let dir = tempfile::tempdir().expect("tempdir");
-        with_cache_dir(&dir);
-        let path = dir.path().join(KEYRING_LOCK_FILENAME);
-        let hold = Duration::from_millis(1500);
-
-        let python =
-            std::env::var("GGSHIELD_VENV_PYTHON").unwrap_or_else(|_| "python3".to_string());
-        let child = std::process::Command::new(python)
-            .arg("-c")
-            .arg(
-                // Written to the binary buffer: on Windows the text layer would
-                // turn "\n" into "\r\n" and desync the handshake below.
-                "import sys, time, filelock\n\
-                 with filelock.FileLock(sys.argv[1], timeout=10):\n\
-                 \x20   sys.stdout.buffer.write(b'held\\n')\n\
-                 \x20   sys.stdout.buffer.flush()\n\
-                 \x20   time.sleep(float(sys.argv[2]))\n",
-            )
-            .arg(&path)
-            .arg(hold.as_secs_f64().to_string())
-            .stdout(std::process::Stdio::piped())
-            .spawn();
-        let Ok(mut child) = child else {
-            unsafe { std::env::remove_var("GG_CACHE_DIR") };
-            eprintln!("skipped: no python3");
-            return;
-        };
-        use std::io::Read;
-        let mut ready = [0u8; 5];
-        let held_by_python = child
-            .stdout
-            .as_mut()
-            .expect("piped")
-            .read_exact(&mut ready)
-            .is_ok();
-        let start = Instant::now();
-        let lock = keyring_lock(KEYRING_LOCK_TIMEOUT);
-        let waited = start.elapsed();
-        let acquired = lock.is_some();
-        let _ = child.wait();
-        drop(lock);
-        unsafe { std::env::remove_var("GG_CACHE_DIR") };
-
-        if !held_by_python {
-            eprintln!("skipped: python3 cannot import filelock");
-            return;
-        }
-        assert_eq!(&ready, b"held\n");
-        assert!(acquired, "the lock was never taken, after {waited:?}");
-        assert!(
-            waited > hold - Duration::from_millis(300),
-            "did not wait for python's lock, only {waited:?}"
+            matches!(
+                &read,
+                Err(error) if matches!(
+                    error.cause(),
+                    Cause::CredentialStore(CredentialStoreError::ConfigFile(_))
+                )
+            ),
+            "{read:?}"
         );
     }
 }

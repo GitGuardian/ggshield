@@ -34,8 +34,6 @@ const STDERR_LOG_FILE: &str = "-";
 
 #[derive(Debug, thiserror::Error)]
 pub enum ConfigError {
-    #[error("could not locate the ggshield config directory")]
-    DirectoryNotFound,
     #[error("{}", .path.display())]
     Read {
         path: PathBuf,

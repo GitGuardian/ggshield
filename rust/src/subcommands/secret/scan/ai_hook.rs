@@ -36,6 +36,7 @@ use crate::config::ConfigError;
 use crate::dispatch::delegate_hook;
 use crate::error::{Cause, Error};
 use crate::exit_code::ExitCode;
+use crate::subcommands::secret::scan::ai_hook::config::CredentialStoreError;
 use user_config::{AI_HOOK_FAILURE_POLICY_ENV_VAR, AiHookFailurePolicy};
 
 use std::io::Read;
@@ -178,7 +179,8 @@ fn exit_code(error: &Error, policy: AiHookFailurePolicy) -> ExitCode {
             | ConfigError::Parse { .. }
             | ConfigError::UnsupportedVersion(_)
             | ConfigError::DotEnvSyntax { .. },
-        ) => ExitCode::GenericFailure,
+        )
+        | Cause::CredentialStore(CredentialStoreError::ConfigFile(_)) => ExitCode::GenericFailure,
         _ => match policy {
             AiHookFailurePolicy::Allow => ExitCode::Success,
             AiHookFailurePolicy::Block => ExitCode::HookBlock,
@@ -262,8 +264,7 @@ fn run(stdin_content: &str) -> Result<i32, Error> {
         return Ok(0);
     }
     if probe::is_probing() {
-        config.token()?;
-        probe::report("token", &[("source", config.token_source())]);
+        probe::report("token", &[("source", config.token_source()?)]);
     }
     let exit_zero = config.user.exit_zero;
     let (emission, outcome) = scan(&config, stdin_content)?;
@@ -729,6 +730,8 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::{Arc, Mutex};
 
+    use gg_fs::{WriteOptions, write_with};
+
     /// GIVEN errors that leave a hook event unscanned
     /// WHEN the exit code is resolved under a failure policy
     /// THEN allow gives success and block gives the hook's blocking code.
@@ -742,7 +745,6 @@ mod tests {
             Error::from(Cause::Unauthorized),
             Error::from(Cause::Internal),
             Error::from(server_error),
-            Error::from(ConfigError::DirectoryNotFound),
         ] {
             assert_eq!(
                 exit_code(&error, AiHookFailurePolicy::Allow),
@@ -769,6 +771,11 @@ mod tests {
             );
             assert_eq!(
                 exit_code(&Error::from(ConfigError::UnsupportedVersion(3)), policy),
+                ExitCode::GenericFailure
+            );
+            let broken_auth_config = CredentialStoreError::ConfigFile("malformed".into());
+            assert_eq!(
+                exit_code(&Error::from(broken_auth_config), policy),
                 ExitCode::GenericFailure
             );
         }
@@ -1387,12 +1394,11 @@ mod tests {
     #[test]
     fn an_unrecognised_agent_is_rejected_without_resolving_the_token() {
         let (_guard, dir) = verdict_cache::with_cache_dir();
-        std::fs::write(
+        write_with(
             dir.path().join("auth_config.yaml"),
-            format!(
-                "instances:\n- url: https://keyring-absent.invalid\n  accounts:\n  - token: {}\n",
-                config::KEYRING_SENTINEL
-            ),
+            "instances:\n- url: https://keyring-absent.invalid\n  accounts:\n  - token: __KEYRING__\n    \
+             token_name: test\n    type: PAT\n    workspace_id: 1\n",
+            &WriteOptions::private(),
         )
         .expect("write");
         // SAFETY: serialised by the guard above; restored below.

@@ -114,6 +114,9 @@ fn remediation(cause: &Cause) -> Option<String> {
         Cause::CredentialStore(CredentialStoreError::Missing) => {
             Some("Run 'ggshield auth login' to store a new one.".into())
         }
+        Cause::CredentialStore(
+            CredentialStoreError::Unusable(_) | CredentialStoreError::ConfigFile(_),
+        ) => None,
         Cause::InvalidUrlScheme { .. }
         | Cause::Tls(_)
         | Cause::ServerUnavailable(_)

@@ -78,36 +78,18 @@ wait-timeout = "0.2.1"
 # of the file.
 yaml-edit = { version = "0.3.6", default-features = false }
 
-# O_NOFOLLOW and getuid for the cache files' ownership checks, flock for the
-# keyring lock. Already in the tree transitively; std exposes none of them.
+# O_NOFOLLOW and getuid for the cache files' ownership checks. Already in the
+# tree transitively; std exposes none of them.
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
-# Read-only keychain access, in-process: no fork+exec on the hot path, and the
-# only API we link is the read one, so a write is not expressible.
-[target.'cfg(target_os = "macos")'.dependencies]
-security-framework = "3"
-
-# Read-only Secret Service (libsecret/D-Bus) access, to read the same item
-# Python's `keyring` SecretService backend wrote. Pure-Rust zbus, no libdbus C
-# link; blocking API, like the HTTP client. Only `search_items` + `get_secret`.
-[target.'cfg(target_os = "linux")'.dependencies]
-secret-service = { version = "5", default-features = false, features = ["rt-async-io-crypto-rust"] }
-
-# Read-only Windows Credential Manager access (`CredReadW`), matching the
-# WinVaultKeyring target scheme Python's `keyring` writes; we link nothing but
-# the read entry point. `LockFileEx` (Storage_FileSystem + System_IO for
-# OVERLAPPED) is the byte-range lock `filelock` takes via `msvcrt.locking`, so
-# the credential read serialises against `ggshield`'s. Ctrl-C has to be handed
-# to the child, which needs SetConsoleCtrlHandler. The machine identity reads
-# the hostname and username as Python does (SystemInformation, WindowsProgramming).
+# Ctrl-C has to be handed to the child, which needs SetConsoleCtrlHandler. The
+# machine identity reads the hostname and username as Python does
+# (SystemInformation, WindowsProgramming).
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.101", features = [
   "Win32_Foundation",
-  "Win32_Security_Credentials",
-  "Win32_Storage_FileSystem",
   "Win32_System_Console",
-  "Win32_System_IO",
   "Win32_System_SystemInformation",
   "Win32_System_WindowsProgramming",
 ] }
