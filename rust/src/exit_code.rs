@@ -132,7 +132,6 @@ impl ExitCodePolicy {
             | Cause::Unsupported(_)
             | Cause::MissingScopes(_)
             | Cause::PrivilegesRequired
-            | Cause::MachineId(_)
             | Cause::ApiClient(_)
             | Cause::SourceNotFound
             | Cause::QuotaLimitReached

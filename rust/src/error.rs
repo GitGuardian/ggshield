@@ -7,7 +7,6 @@ use std::error::Error as StdError;
 use std::io;
 use std::path::PathBuf;
 
-use gg_machine_info::MachineIdError;
 use gg_url::DashboardUrl;
 use gitguardian_api::models::api_token::scope::ApiTokenScope;
 
@@ -96,8 +95,6 @@ pub enum Cause {
     EnrollmentInProgress,
     #[error("root or administrator rights are required")]
     PrivilegesRequired,
-    #[error("ggshield could not identify this machine")]
-    MachineId(#[from] MachineIdError),
     #[error("the native hook does not support {0}")]
     #[cfg_attr(
         any(target_os = "macos", target_os = "linux", windows),

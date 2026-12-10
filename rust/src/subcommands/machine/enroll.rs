@@ -79,7 +79,7 @@ pub fn run(
                 "Set {ENROLLMENT_TOKEN} to a service account token with the endpoints:enroll scope."
             ))
         })?;
-    let machine_id = MachineId::current()?;
+    let machine_id = MachineId::current();
     let hostname =
         Hostname::current().map_or_else(|| UNKNOWN_HOSTNAME.to_owned(), |name| name.to_string());
     let call = EnrollMachine::new(

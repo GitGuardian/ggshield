@@ -68,7 +68,7 @@ impl Telemetry {
                 id
             },
             os_version: version.unwrap_or_else(|| UNKNOWN.to_owned()),
-            machine_id: MachineId::current().ok().map(|id| id.to_string()),
+            machine_id: Some(MachineId::current().to_string()),
             machine_username: User::current().name.unwrap_or_else(|| UNKNOWN.to_owned()),
             scan_options: None,
         }
