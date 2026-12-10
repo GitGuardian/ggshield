@@ -161,7 +161,21 @@ fn revoke_token(
             return Ok(false);
         }
         Err(error) => {
-            return Err(Error::from(error).context(
+            let in_os_store = matches!(
+                error.cause(),
+                StoreCause::OsStoreDenied
+                    | StoreCause::OsStoreUnavailable(_)
+                    | StoreCause::OsStoreLocked(_)
+            );
+            let error = Error::from(error);
+            let error = if in_os_store {
+                error.context(format!(
+                    "The token of {instance} is in the {OS_STORE}, but it cannot be read."
+                ))
+            } else {
+                error
+            };
+            return Err(error.context(
                 "To log out without revoking the token, run: ggshield auth logout --no-revoke",
             ));
         }
