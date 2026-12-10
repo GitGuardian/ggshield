@@ -46,7 +46,8 @@ def load_yaml_dict(
     if not path.exists():
         return None
 
-    with path.open() as f:
+    # Without an encoding, Python would use the locale one, cp1252 on most Windows
+    with path.open(encoding="utf-8") as f:
         try:
             if strict_mapping:
                 # An empty file has no document, while explicit null is a value.
@@ -56,9 +57,10 @@ def load_yaml_dict(
                     raise ValueError(f"{path} should contain a single YAML document.")
             else:
                 data = yaml.safe_load(f) or {}
-        except yaml.YAMLError as e:
+        except (yaml.YAMLError, UnicodeDecodeError) as e:
             # Not only syntax errors: an undefined alias, several documents, a tag
-            # that safe_load() refuses or a forbidden character fail to load too.
+            # that safe_load() refuses, a forbidden character or bytes that are not
+            # UTF-8 fail to load too.
             message = f"{path} is not a valid YAML file:\n{str(e)}"
             raise ValueError(message)
 
