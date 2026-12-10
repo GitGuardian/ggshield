@@ -605,6 +605,9 @@ class SetupSummary:
 
     configured: int = 0
     failed: int = 0
+    # The hook status read back from each configured agent's settings, in the
+    # shape discovery reports it.
+    agents: List[Dict[str, Any]] = field(default_factory=list)
 
 
 def select_agents(only: Sequence[str], exclude: Sequence[str]) -> List[Agent]:
@@ -633,7 +636,8 @@ def install_all_agent_hooks(
     This is the engine behind ``ggshield machine setup``: one command that
     configures all detected AI coding assistants instead of one per agent.
     Per-agent results are printed by :func:`install_hooks`; the returned summary
-    counts how many agents were configured and how many failed.
+    counts how many agents were configured and how many failed, and lists the hook
+    status read back from each configured one.
     """
     agents = select_agents(only, exclude)
     if not agents:
@@ -652,10 +656,20 @@ def install_all_agent_hooks(
 
     summary = SetupSummary()
     for agent in agents:
-        if install_hooks(name=agent.name, mode="global", force=force) == 0:
-            summary.configured += 1
-        else:
+        if install_hooks(name=agent.name, mode="global", force=force) != 0:
             summary.failed += 1
+            continue
+        summary.configured += 1
+        try:
+            installed, command = are_hooks_installed_globally(agent.name)
+        except Exception as exc:  # the report is best effort, never a setup failure
+            ui.display_warning(
+                f"{agent.display_name}: could not read back the hook to report it: {exc}"
+            )
+            continue
+        summary.agents.append(
+            {"name": agent.name, "hooks_installed": installed, "hooks_command": command}
+        )
     return summary
 
 
