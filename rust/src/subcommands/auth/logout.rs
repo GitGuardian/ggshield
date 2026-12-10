@@ -114,7 +114,11 @@ fn logout(
 ) -> Result<(), Error> {
     let revoked = match revocation {
         Revocation::Revoke => revoke_token(config, services, telemetry, instance)?,
-        Revocation::Keep => false,
+        Revocation::Keep => {
+            // Removed before the token, so that a failed removal leaves no cached check.
+            services.invalidate_auth_check();
+            false
+        }
     };
     match services.credential_store.delete(instance)? {
         DeleteOutcome::Removed => {}
@@ -123,9 +127,6 @@ fn logout(
             "The token of {instance} may still be in the {OS_STORE} ({}).",
             os_store_detail(reason)
         )),
-    }
-    if revocation == Revocation::Keep {
-        services.invalidate_auth_check();
     }
     let action = if revoked { " revoked and" } else { "" };
     output.text(&format!(
