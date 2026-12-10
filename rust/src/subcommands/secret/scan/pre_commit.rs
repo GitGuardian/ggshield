@@ -13,7 +13,7 @@ use crate::git::{
 };
 use crate::scan_pipeline::{
     ApiScanner, Exclusions, InputItem, Origin, OutputFormat, Pipeline, ReportScan, ScanInput,
-    Scannable, Scanner, SkipReason, Skipped, Summary, has_binary_extension, output_handlers,
+    Scannable, Scanner, SkipReason, Skipped, Summary, output_handlers,
 };
 use crate::services::Services;
 use crate::subcommands;
@@ -256,7 +256,7 @@ fn input_item(entry: PatchEntry) -> InputItem {
             InputItem::Skipped(Skipped {
                 origin: origin(&path),
                 reason: SkipReason::Binary {
-                    known_format: has_binary_extension(&path),
+                    known_format: gg_fs::has_binary_extension(&path),
                 },
             })
         }

@@ -1041,7 +1041,6 @@ dependencies = [
  "uuid",
  "wait-timeout",
  "webpki-root-certs",
- "which",
  "windows-sys 0.101.0",
  "yare",
 ]
@@ -2678,15 +2677,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1c1c8e20c8a38fc7d65abfe74eb7280e4aa667e8eec8bc84996d2874810748d9"
 dependencies = [
  "rustls-pki-types",
-]
-
-[[package]]
-name = "which"
-version = "8.0.7"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "02dcfab1bfc27ac683a5d3575510a6790986484b7ff56ccfc0aece0ec490f7db"
-dependencies = [
- "libc",
 ]
 
 [[package]]

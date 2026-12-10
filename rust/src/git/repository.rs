@@ -3,7 +3,6 @@
 use std::collections::HashMap;
 use std::env::{current_dir, join_paths, split_paths, var_os};
 use std::ffi::{OsStr, OsString};
-use std::fs::File;
 use std::io::{self, ErrorKind, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
@@ -11,10 +10,10 @@ use std::sync::LazyLock;
 use std::thread::{JoinHandle, spawn};
 use std::time::Duration;
 
+use gg_fs::{FindOptions, ReadOptions, find_executable, find_executable_with, read_with};
 use regex::Regex;
 use tracing::debug;
 use wait_timeout::ChildExt;
-use which::{which, which_in};
 
 use crate::git::PatchParseError;
 
@@ -325,43 +324,27 @@ fn split_fields(line: &str, splits: usize) -> Vec<&str> {
     fields
 }
 
-/// Returns the git executable of the PATH.
+/// Returns the git executable of the PATH. The current directory is searched
+/// only when an entry of the PATH names it.
 fn look_up_git() -> Result<PathBuf, GitError> {
+    let git = find_executable("git")
+        .map_err(|_| GitError::NotFound("unable to find git executable in PATH/PATHEXT"))?;
+    if !is_macos_command_line_tools_stub(&git) {
+        return Ok(git);
+    }
+    let stub = GitError::NotFound(
+        "git is the Xcode Command Line Tools stub and the tools are not installed",
+    );
     let path = var_os("PATH").unwrap_or_default();
-    let mut found = which("git").ok();
-    if let Some(stub) = found
-        .as_ref()
-        .filter(|git| is_macos_command_line_tools_stub(git))
-    {
-        let stub_directory = absolute(stub).parent().map(Path::to_path_buf);
-        let entries: Vec<PathBuf> = split_paths(&path)
-            .filter(|entry| {
-                !entry.as_os_str().is_empty() && Some(absolute(entry)) != stub_directory
-            })
-            .collect();
-        found = match entries.is_empty() {
-            true => None,
-            false => join_paths(entries)
-                .ok()
-                .and_then(|other| which_in("git", Some(other), absolute(Path::new("."))).ok()),
-        };
-        if found.is_none() {
-            return Err(GitError::NotFound(
-                "git is the Xcode Command Line Tools stub and the tools are not installed",
-            ));
-        }
-    }
-    let git = absolute(&found.ok_or(GitError::NotFound(
-        "unable to find git executable in PATH/PATHEXT",
-    ))?);
-    let current_directory = current_dir().map_err(GitError::CurrentDirectory)?;
-    let on_path = split_paths(&path).any(|entry| absolute(&entry) == current_directory);
-    if git.parent() == Some(current_directory.as_path()) && !on_path {
-        return Err(GitError::NotFound(
-            "rejecting git executable in CWD not in PATH",
-        ));
-    }
-    Ok(git)
+    let entries: Vec<PathBuf> = split_paths(&path)
+        .filter(|entry| {
+            !entry.as_os_str().is_empty() && Some(absolute(entry).as_path()) != git.parent()
+        })
+        .collect();
+    let Ok(other) = join_paths(entries) else {
+        return Err(stub);
+    };
+    find_executable_with("git", &FindOptions { path: Some(other) }).map_err(|_| stub)
 }
 
 /// Returns `path` as an absolute path, without resolving links.
@@ -375,13 +358,16 @@ fn is_macos_command_line_tools_stub(git: &Path) -> bool {
     if !cfg!(target_os = "macos") || macos_developer_git_exists() {
         return false;
     }
-    let mut header = Vec::new();
-    match File::open(git).and_then(|file| file.take(256 * 1024).read_to_end(&mut header)) {
-        Ok(_) => header
+    let options = ReadOptions {
+        cap: 256 * 1024,
+        stop_at_cap: true,
+        ..ReadOptions::default()
+    };
+    read_with(git, &options).is_ok_and(|header| {
+        header
             .windows(b"libxcselect".len())
-            .any(|window| window == b"libxcselect"),
-        Err(_) => false,
-    }
+            .any(|window| window == b"libxcselect")
+    })
 }
 
 /// Whether a git is installed behind the macOS stub. A failure to tell counts

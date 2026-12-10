@@ -72,8 +72,7 @@ rpassword = "7.5"
 getrandom = "0.2"
 # The PKCE challenge of a login. Already in the tree through ureq.
 base64 = "0.23"
-# The git executable on the PATH, and the timeout of git commands.
-which = "8.0.7"
+# The timeout of git commands.
 wait-timeout = "0.2.1"
 
 # O_NOFOLLOW and getuid for the cache files' ownership checks, flock for the
