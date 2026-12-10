@@ -112,9 +112,10 @@ def _codex_app_server_command() -> Optional[List[str]]:
     return [codex, "app-server"] if codex else None
 
 
-def codex_hook_trust() -> List[Tuple[str, str]]:
-    """(event, trust status) of each ggshield hook handler Codex lists for this folder.
+def codex_hook_trust() -> Tuple[List[Tuple[str, str]], List[str]]:
+    """(event, status) of each ggshield hook handler Codex lists here, and its load problems.
 
+    The status is the trust status, or "disabled" for a handler turned off in /hooks.
     Asks the experimental `codex app-server` over JSON-RPC, which writes state
     files into CODEX_HOME. Raises RuntimeError when Codex gives no answer.
     """
@@ -186,19 +187,35 @@ def codex_hook_trust() -> List[Tuple[str, str]]:
             str(error.get("message") if isinstance(error, dict) else error)
         )
     try:
-        return [
-            (str(hook["eventName"]), str(hook["trustStatus"]))
-            for entry in reply["result"]["data"]
+        entries = reply["result"]["data"]
+        handlers = [
+            (
+                str(hook["eventName"]),
+                (
+                    str(hook["trustStatus"])
+                    if hook.get("enabled", True) is not False
+                    else "disabled"
+                ),
+            )
+            for entry in entries
             for hook in entry["hooks"]
             if "ggshield" in str(hook.get("command"))
         ]
+        problems = [
+            str(warning) for entry in entries for warning in entry.get("warnings", [])
+        ] + [
+            str(error.get("message", error) if isinstance(error, dict) else error)
+            for entry in entries
+            for error in entry.get("errors", [])
+        ]
+        return handlers, problems
     except (TypeError, KeyError, AttributeError) as exc:
         raise RuntimeError(f"unexpected answer from `codex app-server`: {exc}") from exc
 
 
 def _echo_codex_hook_trust() -> None:
     try:
-        handlers = codex_hook_trust()
+        handlers, problems = codex_hook_trust()
     except RuntimeError as exc:
         click.echo(
             f"{click.style('-', fg='yellow')} Could not ask Codex whether it trusts"
@@ -210,6 +227,8 @@ def _echo_codex_hook_trust() -> None:
             f"{click.style('-', fg='yellow')} Codex lists no ggshield hook for"
             f" {Path.cwd()}"
         )
+        for problem in problems:
+            click.echo(f"    {problem}")
         return
     untrusted = [
         f"{event} ({status})"
@@ -218,9 +237,8 @@ def _echo_codex_hook_trust() -> None:
     ]
     if untrusted:
         click.echo(
-            f"{click.style('✗', fg='red')} Codex skips the ggshield hook until you"
-            f" trust it: {', '.join(untrusted)}. Open Codex and type /hooks to"
-            " review it."
+            f"{click.style('✗', fg='red')} Codex skips the ggshield hook:"
+            f" {', '.join(untrusted)}. Open Codex and type /hooks to review it."
         )
     else:
         click.echo(f"{click.style('✓', fg='green')} Codex trusts the ggshield hook")

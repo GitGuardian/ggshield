@@ -283,8 +283,18 @@ for line in sys.stdin:
 """
 
 
-def _codex_hook(event: str, status: str, command: str = "ggshield secret scan ai-hook"):
-    return {"eventName": event, "command": command, "trustStatus": status}
+def _codex_hook(
+    event: str,
+    status: str,
+    command: str = "ggshield secret scan ai-hook",
+    enabled: bool = True,
+):
+    return {
+        "eventName": event,
+        "command": command,
+        "trustStatus": status,
+        "enabled": enabled,
+    }
 
 
 class TestDoctorVerifyCodexTrust:
@@ -317,10 +327,11 @@ class TestDoctorVerifyCodexTrust:
     def test_untrusted_and_modified_handlers_point_to_hooks_review(
         self, cli_fs_runner: CliRunner, tmp_path: Path
     ):
-        """GIVEN Codex lists a ggshield handler it never trusted and one whose command
-        changed since it was trusted (a reinstall moved ggshield)
+        """GIVEN Codex lists a ggshield handler it never trusted, one whose command
+        changed since it was trusted (a reinstall moved ggshield), and a trusted one
+        the user turned off
         WHEN --verify codex starts
-        THEN doctor names both and tells the user to trust them in /hooks."""
+        THEN doctor names them and points the user to /hooks."""
         output = self._verify(
             cli_fs_runner,
             tmp_path,
@@ -333,6 +344,7 @@ class TestDoctorVerifyCodexTrust:
                                 _codex_hook("preToolUse", "untrusted"),
                                 _codex_hook("postToolUse", "trusted"),
                                 _codex_hook("stop", "someNewStatus"),
+                                _codex_hook("preCompact", "trusted", enabled=False),
                                 _codex_hook("sessionStart", "untrusted", "other.sh"),
                             ]
                         }
@@ -342,8 +354,8 @@ class TestDoctorVerifyCodexTrust:
         )
 
         assert (
-            "Codex skips the ggshield hook until you trust it: userPromptSubmit"
-            " (modified), preToolUse (untrusted), stop (someNewStatus). Open Codex"
+            "Codex skips the ggshield hook: userPromptSubmit (modified), preToolUse"
+            " (untrusted), stop (someNewStatus), preCompact (disabled). Open Codex"
             " and type /hooks"
         ) in output
         assert "sessionStart" not in output
@@ -368,16 +380,30 @@ class TestDoctorVerifyCodexTrust:
         assert "Codex trusts the ggshield hook" in output
         assert "/hooks" not in output
 
-    def test_no_ggshield_handler_is_reported(
+    def test_no_ggshield_handler_is_reported_with_codex_load_problems(
         self, cli_fs_runner: CliRunner, tmp_path: Path
     ):
+        """GIVEN Codex cannot parse hooks.json, so it lists no ggshield handler
+        WHEN --verify codex starts
+        THEN doctor shows the warnings and errors Codex gives as the cause."""
         output = self._verify(
             cli_fs_runner,
             tmp_path,
-            {"result": {"data": [{"hooks": [_codex_hook("stop", "trusted", "x.sh")]}]}},
+            {
+                "result": {
+                    "data": [
+                        {
+                            "hooks": [_codex_hook("stop", "trusted", "x.sh")],
+                            "warnings": ["failed to parse hooks config hooks.json"],
+                            "errors": [{"path": "config.toml", "message": "bad key"}],
+                        }
+                    ]
+                }
+            },
         )
 
         assert "Codex lists no ggshield hook for" in output
+        assert "    failed to parse hooks config hooks.json\n    bad key\n" in output
 
     @pytest.mark.parametrize(
         ("reply", "reason"),
@@ -421,7 +447,7 @@ class TestDoctorVerifyCodexTrust:
 
         def trust():
             assert load_pending() is None
-            return [("userPromptSubmit", "trusted")]
+            return [("userPromptSubmit", "trusted")], []
 
         with patch(
             "ggshield.verticals.ai.verify.codex_hook_trust", side_effect=trust
