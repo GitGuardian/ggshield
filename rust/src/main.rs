@@ -5,7 +5,7 @@
 //! `dispatch` breaks every ggshield command, not just the hook. See
 //! `doc/dev/os-packages.md`.
 
-mod auth_check_cache;
+mod cache;
 mod cli;
 mod config;
 mod dispatch;

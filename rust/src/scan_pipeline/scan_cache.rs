@@ -5,9 +5,9 @@ use std::time::Duration;
 
 use gg_fs::{ReadOptions, Trust, WriteOptions, create_dir_all, read_to_string_with, write_with};
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use tracing::warn;
 
+use crate::cache::CacheKey;
 use crate::scan_pipeline::Secret;
 use crate::utils::now;
 
@@ -17,22 +17,6 @@ const FILE_NAME: &str = "scan_cache.json";
 const MAX_ENTRIES: usize = 500;
 /// How long an entry stays fresh.
 const TTL: Duration = Duration::from_secs(15 * 60);
-
-/// Identifies a scan result in the cache.
-#[derive(Debug, Clone)]
-pub struct CacheKey(String);
-
-impl CacheKey {
-    /// Returns the key for `parts`.
-    pub fn new(parts: &[&str]) -> Self {
-        Self(format!("{:x}", Sha256::digest(parts.join("\0"))))
-    }
-
-    /// Returns the key as text.
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-}
 
 /// The content of the cache file.
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -62,7 +46,7 @@ impl ScanCache {
 
     /// Returns the result stored under `key`, or `None` on a miss.
     pub fn lookup(&self, key: &CacheKey) -> Option<Vec<Secret>> {
-        let scanned_at = self.read().clean_entries.get(&key.0).copied()?;
+        let scanned_at = self.read().clean_entries.get(key.as_str()).copied()?;
         self.is_fresh(scanned_at, now()).then(Vec::new)
     }
 
@@ -72,7 +56,7 @@ impl ScanCache {
             return;
         }
         let mut content = self.read();
-        content.clean_entries.insert(key.0.clone(), now());
+        content.clean_entries.insert(key.as_str().to_owned(), now());
         self.write(content);
     }
 
@@ -179,7 +163,7 @@ mod tests {
         let key = CacheKey::new(&["document"]);
         write_content(
             &directory,
-            &json!({ "clean_entries": { key.0.clone(): now() + offset } }),
+            &json!({ "clean_entries": { key.as_str(): now() + offset } }),
         );
 
         let cache = ScanCache::new(directory.path());
@@ -205,7 +189,7 @@ mod tests {
 
         let kept = cache.read().clean_entries;
         assert_eq!(kept.len(), MAX_ENTRIES);
-        assert!(kept.contains_key(&key.0));
+        assert!(kept.contains_key(key.as_str()));
         assert!(!kept.contains_key(&format!("entry {MAX_ENTRIES}")));
     }
 }

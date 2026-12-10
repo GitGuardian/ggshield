@@ -21,7 +21,8 @@ use gitguardian_client::{Error as ClientError, RetryPolicy};
 use tracing::warn;
 use ureq::Agent;
 
-use crate::auth_check_cache::{AuthCheck, AuthCheckCache};
+use crate::cache::CacheKey;
+use crate::cache::auth_check::{AuthCheck, AuthCheckCache};
 use crate::config::Config;
 use crate::error::{Cause, Error};
 use crate::subcommands::secret::scan::ai_hook::ApiError as ServerError;
@@ -211,13 +212,13 @@ impl<'a> ApiClientBuilder<'a> {
         let api_url = ApiUrl::from(self.instance.clone());
         let required_scopes = self.required_scopes;
 
-        let cache_key = api_url.to_string();
+        let cache_key = CacheKey::new(&[&api_url.to_string(), &token]);
         let auth_check_cache = self
             .services
             .auth_check_cache
             .as_ref()
             .filter(|_| self.token.is_none());
-        let cached = auth_check_cache.and_then(|cache| cache.load(&cache_key, &token));
+        let cached = auth_check_cache.and_then(|cache| cache.load(&cache_key));
         let required: Vec<String> = required_scopes.iter().map(ToString::to_string).collect();
         if let Some(check) = &cached
             && (required.is_empty()
@@ -275,7 +276,7 @@ impl<'a> ApiClientBuilder<'a> {
             ..instance_check.unwrap_or_default()
         };
         if let Some(cache) = auth_check_cache {
-            cache.store(&cache_key, &token, &check);
+            cache.store(&cache_key, &check);
         }
 
         Ok(ApiClient {

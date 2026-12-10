@@ -10,8 +10,8 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use crate::cache::CacheKey;
 use crate::subcommands::secret::scan::ai_hook::config;
-use crate::subcommands::secret::scan::ai_hook::payload::sha256_hex;
 use crate::subcommands::secret::scan::ai_hook::secure_file;
 use crate::subcommands::secret::scan::ai_hook::user_config::SecretConfig;
 
@@ -49,16 +49,15 @@ pub fn key(
     filename: &str,
     content: &str,
 ) -> String {
-    sha256_hex(
-        &[
-            instance,
-            api_key,
-            &config_fingerprint(secret_config),
-            filename,
-            content,
-        ]
-        .join("\0"),
-    )
+    CacheKey::new(&[
+        instance,
+        api_key,
+        &config_fingerprint(secret_config),
+        filename,
+        content,
+    ])
+    .as_str()
+    .to_owned()
 }
 
 fn path() -> Option<PathBuf> {
