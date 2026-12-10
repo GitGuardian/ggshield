@@ -23,7 +23,7 @@ use crate::telemetry::Telemetry;
 use gitguardian_api::api::v1::token::RevokeToken;
 use gitguardian_api::error::ApiError;
 
-/// The HasMySecretLeaked token, in the cache directory.
+/// The file name of the HasMySecretLeaked token in the cache directory.
 const HMSL_TOKEN: &str = "hmsl_token";
 
 /// The options of `ggshield auth logout`.
@@ -103,7 +103,8 @@ fn run_command(
     Ok(ExitCode::Success)
 }
 
-/// Logs out of `instance`: removes its token from the device and tells so.
+/// Logs out of `instance`: revokes its token unless `revocation` is `Skip`, removes
+/// the cached auth check and the token from the device, and prints the result.
 fn logout(
     config: &Config,
     services: &Services,
@@ -135,8 +136,9 @@ fn logout(
     ))
 }
 
-/// Revokes the token of `instance`. Returns `false`, without a request, if the
-/// token has expired.
+/// Revokes the token of `instance`, and removes the cached auth check and the
+/// HasMySecretLeaked token. Returns `false`, without a request, if the token has
+/// expired.
 fn revoke_token(
     config: &Config,
     services: &Services,
@@ -225,8 +227,8 @@ fn not_logged_in_error(instance: &DashboardUrl) -> Error {
         ))
 }
 
-/// Removes the HasMySecretLeaked token from the cache directory. A missing file is
-/// not an error. A file that cannot be removed is logged, and the logout goes on.
+/// Removes the HasMySecretLeaked token from the cache directory, and logs any
+/// failure other than a missing file.
 fn remove_hmsl_token() {
     let Ok(directory) = Locations::current().dir(Dir::Cache) else {
         return;
