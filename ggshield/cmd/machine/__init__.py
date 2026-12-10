@@ -14,6 +14,7 @@ from ggshield.cmd.utils.lazy_group import PluginAwareLazyGroup
         "setup": "ggshield.cmd.machine.setup:setup_cmd",
         "doctor": "ggshield.cmd.machine.doctor:doctor_cmd",
         "enroll": "ggshield.cmd.machine.enroll:enroll_cmd",
+        "renew": "ggshield.cmd.machine.renew:renew_cmd",
     },
 )
 @add_common_options()
@@ -25,7 +26,8 @@ def machine_group(**kwargs: Any) -> None:
     honeytokens) in one idempotent command. `doctor` checks that everything is
     correctly set up — AI hooks, git hooks, the token's scopes, and the
     `machine_scan` plugin when installed — without changing anything. `enroll`
-    gets a machine access token for this machine, for all of its users. Secret and
-    endpoint scanning (`scan`) is provided by the `machine_scan` plugin and merges
-    into this group when it is installed.
+    gets a machine access token for this machine, for all of its users, and
+    `renew` replaces it with a new one before it expires. Secret and endpoint
+    scanning (`scan`) is provided by the `machine_scan` plugin and merges into
+    this group when it is installed.
     """

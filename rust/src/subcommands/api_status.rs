@@ -236,6 +236,7 @@ impl ApiCall for CurrentTokenIfReadable {
             .map(Some)
             .map_err(|source| ApiError::Deserialize {
                 status: response.status(),
+                body: response.body().clone(),
                 source,
             })
     }

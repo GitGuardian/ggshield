@@ -89,10 +89,10 @@ pub enum Cause {
     Internal,
     #[error("machine access tokens are not available on this workspace")]
     MachineTokensUnavailable,
-    #[error("GitGuardian refused to enroll this machine: {0}")]
-    EnrollmentRefused(String),
-    #[error("another machine of the workspace is being enrolled")]
-    EnrollmentInProgress,
+    #[error("GitGuardian refused this machine: {0}")]
+    MachineRefused(String),
+    #[error("this machine has no usable machine access token")]
+    NoUsableMachineToken,
     #[error("root or administrator rights are required")]
     PrivilegesRequired,
     #[error("the native hook does not support {0}")]
