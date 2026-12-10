@@ -59,16 +59,8 @@ pub struct RemediationMessages {
 
 /// The message that tells how to remediate a secret found by the pre-commit hook,
 /// for an instance that sets none.
-const DEFAULT_PRE_COMMIT_MESSAGE: &str = r#"> How to remediate
-
-  Since the secret was detected before the commit was made:
-  1. replace the secret with its reference (e.g. environment variable).
-  2. commit again.
-
-> [To apply with caution] If you want to bypass ggshield (false positive or other reason), run:
-  - if you use the pre-commit framework:
-
-    SKIP=ggshield git commit -m "<your message>"#;
+const DEFAULT_PRE_COMMIT_MESSAGE: &str =
+    include_str!("templates/default_pre_commit_remediation.in");
 
 impl RemediationMessages {
     /// Returns the message that tells how to remediate a secret found by the
@@ -76,7 +68,7 @@ impl RemediationMessages {
     pub fn pre_commit(&self) -> &str {
         self.pre_commit
             .as_deref()
-            .unwrap_or(DEFAULT_PRE_COMMIT_MESSAGE)
+            .unwrap_or_else(|| DEFAULT_PRE_COMMIT_MESSAGE.trim_end_matches('\n'))
     }
 }
 
