@@ -21,6 +21,7 @@ use crate::subcommands::auth::{OS_STORE, connection_error, user_tokens};
 use crate::subcommands::build_config_and_services;
 use crate::telemetry::Telemetry;
 use gitguardian_api::api::v1::token::RevokeToken;
+use gitguardian_api::error::ApiError;
 
 /// The cached auth checks, in the cache directory.
 const AUTH_CHECK_CACHE: &str = "auth_check.yaml";
@@ -174,9 +175,9 @@ fn revoke_token(
         .send(&RevokeToken)
     {
         Ok(()) => {}
-        Err(error @ ClientError::Ureq(_)) => return Err(connection_error(error, instance)),
-        Err(error) => {
-            return Err(Error::from(Cause::from(error))
+        // Any client error status means the API refused the token, as in Python.
+        Err(ClientError::Api(ApiError::Status { status, .. })) if status.is_client_error() => {
+            return Err(Error::from(Cause::Unauthorized)
                 .context(
                     "Could not perform the logout command because your token is already \
                      revoked or invalid.",
@@ -185,6 +186,7 @@ fn revoke_token(
                     "Please try with the following command: ggshield auth logout --no-revoke",
                 ));
         }
+        Err(error) => return Err(connection_error(error, instance)),
     }
     remove_cached(HMSL_TOKEN);
     Ok(true)
