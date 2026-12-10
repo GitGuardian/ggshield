@@ -1,6 +1,8 @@
 """test.yaml: how to run the command of one contract test.
 
     command: [api-status, --json]
+    program: git              # optional; runs `git <command>` instead of ggshield,
+                              # for a git hook that calls ggshield, see README
     setup:                    # optional; commands run in {{work}} before it, git only
       - [git, init]
     cwd: src                  # optional; folder of {{work}} the command runs in
@@ -38,10 +40,14 @@ _ALLOWED_KEYS = {
     "browser",
     "skip_on_windows",
     "cwd",
+    "program",
 }
 
 # Programs a setup step may run
 _SETUP_PROGRAMS = {"git"}
+
+# Programs the command may run instead of ggshield
+_COMMAND_PROGRAMS = {"git"}
 
 
 Callback = Dict[str, Optional[str]]
@@ -66,6 +72,9 @@ class Spec:
     # Folder of {{work}} the command runs in, relative to it. Setup steps run in
     # {{work}}.
     cwd: Optional[str] = None
+    # Program the command runs instead of ggshield (git, for a hook that calls
+    # ggshield); None: ggshield
+    program: Optional[str] = None
 
     def callbacks(self) -> List[Callback]:
         if self.browser is None:
@@ -91,6 +100,7 @@ def load(path: Path) -> Spec:
         browser=data.get("browser"),
         skip_on_windows=data.get("skip_on_windows"),
         cwd=data.get("cwd"),
+        program=data.get("program"),
     )
 
 
@@ -153,6 +163,14 @@ def validate(spec: Any) -> List[str]:
     cwd = spec.get("cwd")
     if cwd is not None:
         errors.extend(_validate_cwd(cwd))
+
+    program = spec.get("program")
+    if program is not None and (
+        not isinstance(program, str) or program not in _COMMAND_PROGRAMS
+    ):
+        errors.append(
+            f"`program` must be one of {sorted(_COMMAND_PROGRAMS)}, got {program!r}"
+        )
     return errors
 
 

@@ -16,6 +16,7 @@ def test_valid_spec_has_no_error() -> None:
         "stdin": "{}",
         "record_api": False,
         "cwd": "src/app",
+        "program": "git",
     }
 
     assert spec.validate(data) == []
@@ -78,6 +79,14 @@ def test_cwd_naming_work_itself_is_valid(cwd) -> None:
         (
             {"command": ["quota"], "cwd": "src/../.."},
             "`cwd` must be a relative path inside {{work}}, got 'src/../..'",
+        ),
+        (
+            {"command": ["push"], "program": "sh"},
+            "`program` must be one of ['git'], got 'sh'",
+        ),
+        (
+            {"command": ["push"], "program": ["git"]},
+            "`program` must be one of ['git'], got ['git']",
         ),
         (
             {"command": ["quota"], "cwd": "{{work}}/src"},
