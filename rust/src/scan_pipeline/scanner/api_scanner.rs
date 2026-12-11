@@ -661,13 +661,17 @@ mod tests {
                     name: name.to_string(),
                     path: None,
                     scan: ReportScan::Command,
+                    mode: None,
                 },
                 reason: SkipReason::Empty,
             })
         };
         let sub_scan = |documents_before: usize, id: &str| PendingEvent {
             documents_before,
-            event: ScanEvent::SubScan(SubScan { id: id.to_string() }),
+            event: ScanEvent::SubScan(SubScan {
+                id: id.to_string(),
+                author: None,
+            }),
         };
 
         let events = in_input_order(
@@ -706,6 +710,7 @@ mod tests {
                 name: name.to_string(),
                 path: None,
                 scan: ReportScan::Command,
+                mode: None,
             };
             Ok(InputItem::Scannable(Scannable::text(
                 origin,
@@ -799,6 +804,7 @@ mod tests {
             name: "config.py".to_string(),
             path: None,
             scan: ReportScan::Command,
+            mode: None,
         };
         let payload = gitguardian_api::models::document::Document::new("content".to_string());
         let config = secret_config(
@@ -875,6 +881,7 @@ mod tests {
             name: "config.py".to_string(),
             path: None,
             scan: ReportScan::Command,
+            mode: None,
         };
         let config = secret_config("version: 2\n", &[]);
 

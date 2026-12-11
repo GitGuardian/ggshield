@@ -145,6 +145,7 @@ impl ScanInput for Docset {
 fn documents(path: PathBuf, file: impl Read) -> impl Iterator<Item = Result<InputItem, Error>> {
     let sub_scan = SubScan {
         id: path.display().to_string(),
+        author: None,
     };
     let documents = BufReader::new(file)
         .split(b'\n')
@@ -162,6 +163,7 @@ fn documents(path: PathBuf, file: impl Read) -> impl Iterator<Item = Result<Inpu
                             path: Some(report_path(&document.id)),
                             name: document.id,
                             scan: ReportScan::SubScan(path.display().to_string()),
+                            mode: None,
                         };
                         Ok(InputItem::Scannable(Scannable::text(
                             origin,

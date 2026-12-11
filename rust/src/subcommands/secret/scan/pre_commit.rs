@@ -174,7 +174,7 @@ impl<'command> StagedChanges<'command> {
     /// without paths.
     fn items(&self, paths: &[String]) -> Result<Vec<InputItem>, Error> {
         let output = self.repository.staged_patch(paths)?;
-        patch_items(&output, STAGED, self.exclusions, &ReportScan::Command)
+        patch_items(&output, STAGED, self.exclusions, &ReportScan::Command, &[])
     }
 }
 

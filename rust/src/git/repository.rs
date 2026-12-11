@@ -15,7 +15,7 @@ use regex::Regex;
 use tracing::debug;
 use wait_timeout::ChildExt;
 
-use crate::git::PatchParseError;
+use crate::git::{CommitInformation, PatchFileInfo, PatchParseError, parse_commit_information};
 
 /// The largest number of paths that one git command receives.
 pub const MAX_FILES_PER_GIT_COMMAND: usize = 100;
@@ -64,6 +64,9 @@ pub enum GitError {
     Failed { command: String, status: i32 },
     #[error("Command \"{0}\" timed out")]
     TimedOut(String),
+    /// Git does not know a revision of the command.
+    #[error("Command '{0}' named an unknown revision.")]
+    BadRevision(String),
     #[error("Unexpected output of command '{0}'")]
     UnexpectedOutput(String),
     /// The patch of `revision` could not be parsed.
@@ -186,6 +189,75 @@ impl Repository<'_> {
         self.run(&arguments)
     }
 
+    /// The author, date and changed files of `commit`, from `git show --raw -z`.
+    pub fn commit_information(&self, commit: &str) -> Result<CommitInformation, GitError> {
+        let output = self.run(["show", "--raw", "-z", "--end-of-options", commit])?;
+        parse_commit_information(&output).map_err(|source| GitError::InvalidPatch {
+            revision: commit.to_string(),
+            source,
+        })
+    }
+
+    /// The patch of `files` in `commit`, in the format that `parse_patch` reads.
+    /// A renamed or copied file is passed with its old path too, so that git shows
+    /// the change and not a new file. `files` holds at most
+    /// `MAX_FILES_PER_GIT_COMMAND` paths, the old paths included. The caller splits
+    /// longer lists.
+    pub fn commit_patch(&self, commit: &str, files: &[PatchFileInfo]) -> Result<String, GitError> {
+        let mut arguments = vec!["show", commit, "--raw", "-z", "--patch", "--"];
+        for file in files {
+            if let Some(old_path) = &file.old_path {
+                arguments.push(old_path);
+            }
+            arguments.push(&file.path);
+        }
+        self.run(&arguments)
+    }
+
+    /// The commits of `revisions`, oldest first, as `git rev-list` lists them.
+    /// With `max_count`, only the newest `max_count` commits. Fails with
+    /// `GitError::BadRevision` if git does not know one of `revisions`.
+    pub fn commits(
+        &self,
+        revisions: &[&str],
+        max_count: Option<usize>,
+    ) -> Result<Vec<String>, GitError> {
+        let max_count = max_count.map(|count| count.to_string());
+        let mut arguments = vec!["rev-list", "--reverse"];
+        if let Some(count) = &max_count {
+            arguments.extend(["--max-count", count]);
+        }
+        arguments.push("--end-of-options");
+        arguments.extend(revisions);
+        // Without paths after `--`, git names an unknown revision instead of an
+        // ambiguous argument.
+        arguments.push("--");
+        let output = self.output(&arguments)?;
+        if !output.status.success() && output.stderr.contains("bad revision") {
+            return Err(GitError::BadRevision(output.command_line));
+        }
+        Ok(lines(&output.into_stdout()?))
+    }
+
+    /// The ancestors of `commit`, `commit` included, that no ref of `remote`
+    /// reaches, oldest first in topological order.
+    pub fn commits_not_on_remote(
+        &self,
+        commit: &str,
+        remote: &str,
+    ) -> Result<Vec<String>, GitError> {
+        let remotes = format!("--remotes={remote}");
+        let output = self.run([
+            "rev-list",
+            commit,
+            "--topo-order",
+            "--reverse",
+            "--not",
+            &remotes,
+        ])?;
+        Ok(lines(&output))
+    }
+
     /// The fetch URL of the `origin` remote, or else of the last remote. `None`
     /// without a remote.
     pub fn remote_url(&self) -> Result<Option<String>, GitError> {
@@ -206,6 +278,17 @@ impl Repository<'_> {
     /// its output, without the trailing whitespace. Bytes that are not UTF-8 are
     /// left out.
     fn run<I, S>(&self, arguments: I) -> Result<String, GitError>
+    where
+        I: IntoIterator<Item = S>,
+        S: AsRef<OsStr>,
+    {
+        self.output(arguments)?.into_stdout()
+    }
+
+    /// Runs git with `arguments` in the directory of the repository and returns
+    /// what it printed, whether it succeeded or not. Fails if git cannot run or
+    /// times out.
+    fn output<I, S>(&self, arguments: I) -> Result<GitOutput, GitError>
     where
         I: IntoIterator<Item = S>,
         S: AsRef<OsStr>,
@@ -249,16 +332,40 @@ impl Repository<'_> {
         if !stderr.is_empty() {
             debug!(command = %command_line, %stderr, "git wrote to stderr");
         }
-        if !status.success() {
-            if stderr.contains("detected dubious ownership in repository") {
+        Ok(GitOutput {
+            command_line,
+            status,
+            stdout,
+            stderr,
+        })
+    }
+}
+
+/// What a git command printed, and how it ended.
+struct GitOutput {
+    command_line: String,
+    status: ExitStatus,
+    stdout: String,
+    stderr: String,
+}
+
+impl GitOutput {
+    /// Returns the output without the trailing whitespace, or the failure of the
+    /// command.
+    fn into_stdout(self) -> Result<String, GitError> {
+        if !self.status.success() {
+            if self
+                .stderr
+                .contains("detected dubious ownership in repository")
+            {
                 return Err(GitError::DubiousOwnership);
             }
             return Err(GitError::Failed {
-                command: command_line,
-                status: status.code().unwrap_or(-1),
+                command: self.command_line,
+                status: self.status.code().unwrap_or(-1),
             });
         }
-        Ok(stdout.trim_end().to_string())
+        Ok(self.stdout.trim_end().to_string())
     }
 }
 
@@ -290,6 +397,15 @@ fn read_in_background(pipe: Option<impl Read + Send + 'static>) -> JoinHandle<Ve
 /// Returns `bytes` as text, without the bytes that are not UTF-8.
 fn decode(bytes: &[u8]) -> String {
     bytes.utf8_chunks().map(|chunk| chunk.valid()).collect()
+}
+
+/// Returns the lines of `output` that are not empty.
+fn lines(output: &str) -> Vec<String> {
+    output
+        .lines()
+        .filter(|line| !line.is_empty())
+        .map(str::to_string)
+        .collect()
 }
 
 /// Returns the items of `output` that each end with a NUL byte. Text after the

@@ -1,6 +1,8 @@
 Commits to scan: 2
-Scanned 059f25fbc8057f313711cf6cdd42666ffcab77a9
-Scanned e9e465739f892f3fc071b9754335c4ebe1ccf6a0
+- 059f25fbc8057f313711cf6cdd42666ffcab77a9
+  * commit://059f25fbc8057f313711cf6cdd42666ffcab77a9/config.env
+- e9e465739f892f3fc071b9754335c4ebe1ccf6a0
+  * commit://e9e465739f892f3fc071b9754335c4ebe1ccf6a0/CHANGELOG.md
 > How to remediate
 
   Since the secret was detected before the push BUT after the commit, you need to:

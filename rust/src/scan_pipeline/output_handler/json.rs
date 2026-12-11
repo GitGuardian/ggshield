@@ -1,13 +1,16 @@
 mod model;
 
+use std::collections::HashMap;
+
 use indexmap::IndexMap;
 use model::{
-    JsonError, JsonIgnoreReason, JsonIncident, JsonOccurrence, JsonPosition, JsonReport,
-    JsonResult, JsonScan, JsonVault,
+    JsonCommitInfo, JsonError, JsonIgnoreReason, JsonIncident, JsonOccurrence, JsonPosition,
+    JsonReport, JsonResult, JsonScan, JsonVault,
 };
 use uuid::Uuid;
 
 use crate::error::Error;
+use crate::git::{Author, FileMode};
 use crate::output::Output;
 use crate::scan_pipeline::output_handler::group_by_ignore_sha;
 use crate::scan_pipeline::{
@@ -15,8 +18,8 @@ use crate::scan_pipeline::{
     Summary, censor_string,
 };
 
-/// The mode of a scanned document that is not part of a patch.
-const FILE_MODE: &str = "FILE";
+/// The type of the scan of a commit.
+const COMMIT_SCAN_TYPE: &str = "commit";
 
 /// Writes a JSON report for programs, in the format of ggshield's JSON output.
 pub struct JsonOutputHandler {
@@ -24,8 +27,11 @@ pub struct JsonOutputHandler {
     show_secrets: bool,
     command_id: Uuid,
     scan_type: &'static str,
-    /// The results of each scan of the report, in the order of its first scannable.
+    /// The results of each scan of the report, in the order of its first scannable,
+    /// or of its start for a commit.
     results: IndexMap<ReportScan, Vec<JsonResult>>,
+    /// The author of each sub-scan of a commit, by id.
+    commit_authors: HashMap<String, Author>,
     /// The version of the secrets engine, if the scanner reported it.
     secrets_engine_version: Option<String>,
 }
@@ -44,6 +50,7 @@ impl JsonOutputHandler {
             command_id,
             scan_type,
             results: IndexMap::new(),
+            commit_authors: HashMap::new(),
             secrets_engine_version: None,
         }
     }
@@ -66,7 +73,7 @@ impl JsonOutputHandler {
         let origin = &scanned.origin;
         JsonResult {
             filename: origin.path.clone().unwrap_or_else(|| origin.name.clone()),
-            mode: FILE_MODE,
+            mode: mode_name(origin.mode),
             total_incidents: incidents.len(),
             total_occurrences: incidents
                 .iter()
@@ -136,7 +143,16 @@ impl OutputHandler for JsonOutputHandler {
             ScanEvent::Started(info) => {
                 self.secrets_engine_version = info.secrets_engine_version.clone();
             }
-            ScanEvent::SubScan(_) => {}
+            // A commit is listed even without results, as in the Python ggshield.
+            ScanEvent::SubScan(sub_scan) => {
+                if let Some(author) = &sub_scan.author {
+                    self.results
+                        .entry(ReportScan::SubScan(sub_scan.id.clone()))
+                        .or_default();
+                    self.commit_authors
+                        .insert(sub_scan.id.clone(), author.clone());
+                }
+            }
             ScanEvent::Scanned(scanned) => self.on_scanned(scanned),
             ScanEvent::Error { files, .. } => {
                 for origin in files {
@@ -171,8 +187,21 @@ impl OutputHandler for JsonOutputHandler {
             match scan {
                 ReportScan::Command => command_results = results,
                 ReportScan::SubScan(id) => {
-                    let mut sub_scan = JsonScan::new(id.clone(), self.scan_type, results);
+                    let author = self.commit_authors.get(id);
+                    let scan_type = match author {
+                        Some(_) => COMMIT_SCAN_TYPE,
+                        None => self.scan_type,
+                    };
+                    let mut sub_scan = JsonScan::new(id.clone(), scan_type, results);
+                    if author.is_some() && results.is_empty() {
+                        sub_scan.results = None;
+                    }
                     sub_scan.errors = errors_of(scan);
+                    sub_scan.extra_info = author.map(|author| JsonCommitInfo {
+                        author: &author.name,
+                        email: &author.email,
+                        date: &author.date,
+                    });
                     scans.push(sub_scan);
                 }
             }
@@ -226,6 +255,19 @@ fn position(found: &ExtendedMatch) -> Option<JsonPosition> {
     position.post_line_start = start.post_index;
     position.post_line_end = end.post_index;
     Some(position)
+}
+
+/// Returns the name of the mode of a document in the report: what a commit did to
+/// the file, or `FILE` for a document that is not part of a commit.
+fn mode_name(mode: Option<FileMode>) -> &'static str {
+    match mode {
+        None => "FILE",
+        Some(FileMode::New) => "NEW",
+        Some(FileMode::Modify) => "MODIFY",
+        Some(FileMode::Delete) => "DELETE",
+        Some(FileMode::Rename) => "RENAME",
+        Some(FileMode::Unmerged) => "UNMERGED",
+    }
 }
 
 #[cfg(test)]
@@ -294,6 +336,7 @@ mod tests {
             command_id: Uuid::nil(),
             scan_type: "docset",
             results: IndexMap::from([(sub_scan.clone(), Vec::new())]),
+            commit_authors: HashMap::new(),
             secrets_engine_version: None,
         };
         let failure = |scan: &ReportScan, detail: &str| ScanFailure {

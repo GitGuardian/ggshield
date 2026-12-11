@@ -61,6 +61,59 @@ impl FailOnServerErrorArgs {
     }
 }
 
+/// The number of commits that a hook scans at most when no setting gives it.
+const DEFAULT_MAX_COMMITS_FOR_HOOK: i64 = 50;
+
+/// The number of files of a commit that one git command reads at most when no
+/// setting gives it.
+const DEFAULT_MAX_DOCS_PER_COMMIT: usize = 20;
+
+/// The settings of the hooks that scan a list of commits.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CommitHookConfig {
+    /// The number of the newest commits that the hook scans at most.
+    pub max_commits: i64,
+    /// The number of files of a commit that one git command reads at most.
+    pub max_docs_per_commit: usize,
+}
+
+impl CommitHookConfig {
+    /// Reads the settings. `max_commits` is `GITGUARDIAN_MAX_COMMITS_FOR_HOOK` if
+    /// it is an integer other than 0, else the config key `max_commits_for_hook`,
+    /// else 50. The group reports an invalid variable. `max_docs_per_commit` is
+    /// `GG_MAX_DOCS_PER_COMMIT`, or 20.
+    pub fn new(sources: &Sources) -> Result<Self, Error> {
+        Ok(Self {
+            max_commits: Self::max_commits(sources)?,
+            max_docs_per_commit: *sources
+                .setting(
+                    Setting::new()
+                        .variable("GG_MAX_DOCS_PER_COMMIT")
+                        .default_value(DEFAULT_MAX_DOCS_PER_COMMIT),
+                )?
+                .value(),
+        })
+    }
+
+    fn max_commits(sources: &Sources) -> Result<i64, Error> {
+        let variable = sources
+            .setting::<String, _>(Setting::new().variable("GITGUARDIAN_MAX_COMMITS_FOR_HOOK"))?;
+        if let Some(max_commits) = variable
+            .value()
+            .and_then(|text| text.parse::<i64>().ok())
+            .filter(|max_commits| *max_commits != 0)
+        {
+            return Ok(max_commits);
+        }
+        let key = sources.setting(
+            Setting::new()
+                .key("max_commits_for_hook")
+                .default_value(DEFAULT_MAX_COMMITS_FOR_HOOK),
+        )?;
+        Ok(*key.value())
+    }
+}
+
 #[derive(Debug, Default, Args)]
 pub struct SecretScanArgs {
     /// Shorthand for `--format json`.

@@ -4,6 +4,9 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
+use crate::git::PatchFileInfo;
+use crate::git::commit::{normalize_path, split_raw_header};
+
 /// The start of each diff of a patch.
 static DIFF_START: LazyLock<Regex> =
     LazyLock::new(|| Regex::new("(?m)^diff ").expect("valid diff pattern"));
@@ -58,7 +61,15 @@ pub enum PatchEntry {
 #[error("{0}")]
 pub struct PatchParseError(String);
 
-/// Splits the output of `git diff --staged --raw -z --patch` into its entries.
+impl PatchParseError {
+    /// Returns the error with `message`.
+    pub(super) fn new(message: String) -> Self {
+        Self(message)
+    }
+}
+
+/// Splits the output of `git diff --staged --raw -z --patch`, or of
+/// `git show --raw -z --patch`, into its entries.
 ///
 /// A file for which `is_excluded` is true has no entry and is not looked up in
 /// the raw header. A file without hunks that git does not show as binary has no
@@ -70,12 +81,10 @@ pub fn parse_patch(
     let Some((header, rest)) = output.split_once("\0diff ") else {
         return Ok(Vec::new());
     };
-    // Each file line of the raw header starts with `:`.
-    let header_paths = header
-        .strip_prefix(':')
-        .unwrap_or(header)
-        .split("\0:")
-        .map(header_path)
+    let header_paths = split_raw_header(header)
+        .file_lines
+        .into_iter()
+        .map(|line| line.parse::<PatchFileInfo>().map(|file| file.path))
         .collect::<Result<HashSet<_>, _>>()?;
 
     let mut entries = Vec::new();
@@ -112,31 +121,6 @@ pub fn parse_patch(
     Ok(entries)
 }
 
-/// Returns the path of a file line of the raw header: the modes, the SHAs and the
-/// status letters, then the path, then the new path for a rename or a copy. A
-/// merge has one status letter per parent. The status must hold one of the letters
-/// M, U, C, A, T, R and D.
-fn header_path(line: &str) -> Result<String, PatchParseError> {
-    let mut fields = line.trim_end_matches('\0').split('\0');
-    let prefix = fields.next().unwrap_or_default();
-    let Some(path) = fields.next() else {
-        return Err(PatchParseError(
-            "not enough values to unpack (expected at least 2, got 1)".to_string(),
-        ));
-    };
-    let path = fields.next().unwrap_or(path);
-    let status = prefix
-        .rsplit(' ')
-        .next()
-        .unwrap_or_default()
-        .trim_end_matches(|character: char| character.is_ascii_digit());
-    if !status.contains(['M', 'U', 'C', 'A', 'T', 'R', 'D']) {
-        return Err(PatchParseError(format!(
-            "Can't parse header line {line}: unknown status {status}"
-        )));
-    }
-    Ok(normalize_path(path))
-}
 /// Returns the path that a diff applies to, from its `+++` line or, for a
 /// deleted file, its `---` line.
 fn diff_path(diff_header: &str) -> Result<&str, PatchParseError> {
@@ -146,20 +130,6 @@ fn diff_path(diff_header: &str) -> Result<&str, PatchParseError> {
         .and_then(|captures| captures.get(1))
         .map(|path| path.as_str())
         .ok_or_else(|| PatchParseError(format!("Could not find old path in {diff_header:?}")))
-}
-
-/// Returns `path` without empty and `.` components.
-fn normalize_path(path: &str) -> String {
-    let components: Vec<&str> = path
-        .split('/')
-        .filter(|component| !component.is_empty() && *component != ".")
-        .collect();
-    let joined = components.join("/");
-    match (path.starts_with('/'), joined.is_empty()) {
-        (true, _) => format!("/{joined}"),
-        (false, true) => ".".to_string(),
-        (false, false) => joined,
-    }
 }
 
 /// Returns the hunks of a merge as hunks against the first parent. A line added

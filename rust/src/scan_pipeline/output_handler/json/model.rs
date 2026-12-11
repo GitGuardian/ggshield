@@ -27,6 +27,8 @@ pub(super) struct JsonScan<'a> {
     pub(super) errors: &'a [JsonError],
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub(super) scans: Vec<JsonScan<'a>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) extra_info: Option<JsonCommitInfo<'a>>,
     pub(super) total_incidents: usize,
     pub(super) total_occurrences: usize,
 }
@@ -42,8 +44,17 @@ impl<'a> JsonScan<'a> {
             results: Some(results),
             errors: &[],
             scans: Vec::new(),
+            extra_info: None,
         }
     }
+}
+
+/// The author of the commit of a scan.
+#[derive(Serialize)]
+pub(super) struct JsonCommitInfo<'a> {
+    pub(super) author: &'a str,
+    pub(super) email: &'a str,
+    pub(super) date: &'a str,
 }
 
 /// The incidents found in one scanned document.

@@ -3,6 +3,7 @@ pub mod commit_range;
 pub mod config;
 pub mod docset;
 pub mod pre_commit;
+pub mod pre_push;
 pub mod repository_url;
 
 use clap::{ArgMatches, Args, Subcommand};
@@ -15,6 +16,7 @@ use crate::subcommands::build_config_and_services;
 use crate::subcommands::secret::scan::config::SecretScanArgs;
 use crate::subcommands::secret::scan::docset::SecretScanDocsetArgs;
 use crate::subcommands::secret::scan::pre_commit::SecretScanPreCommitArgs;
+use crate::subcommands::secret::scan::pre_push::SecretScanPrePushArgs;
 use crate::ui::Ui;
 
 /// The hooks of the pre-commit framework that the `SKIP` variable can name to skip
@@ -41,6 +43,7 @@ pub enum SecretScanSubcommand {
     /// [1]: https://docs.gitguardian.com/ggshield-docs/integrations/other-data-sources/other-data-sources
     Docset(SecretScanDocsetArgs),
     PreCommit(SecretScanPreCommitArgs),
+    PrePush(SecretScanPrePushArgs),
 }
 
 /// Runs a secret scan command and applies the exit code policy of the command to
@@ -59,6 +62,7 @@ pub fn run(
         SecretScanSubcommand::PreCommit(args) => {
             args.fail_on_server_error.exit_code_policy(&sources)
         }
+        SecretScanSubcommand::PrePush(args) => args.fail_on_server_error.exit_code_policy(&sources),
     };
     let policy = match policy {
         Ok(policy) => policy,
@@ -93,6 +97,15 @@ fn run_command(
             docset::run(args, scan_args, sources, config, &services, command_info)
         }
         SecretScanSubcommand::PreCommit(args) => pre_commit::run(
+            args,
+            scan_args,
+            sources,
+            config,
+            &services,
+            command_info,
+            fail_on_server_error,
+        ),
+        SecretScanSubcommand::PrePush(args) => pre_push::run(
             args,
             scan_args,
             sources,

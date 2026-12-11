@@ -1,5 +1,7 @@
 use std::fmt;
 
+use crate::git::FileMode;
+
 /// Where a scannable comes from.
 pub struct Origin {
     /// The name of the scannable in reports and API requests: a file path or a
@@ -9,6 +11,8 @@ pub struct Origin {
     pub path: Option<String>,
     /// The scan of the report that the scannable belongs to.
     pub scan: ReportScan,
+    /// What a commit did to the file, for a file of a commit.
+    pub mode: Option<FileMode>,
 }
 
 /// The scan of a report that a scannable belongs to.
@@ -149,6 +153,7 @@ mod tests {
             name: "config.py".to_string(),
             path: None,
             scan: ReportScan::Command,
+            mode: None,
         }
     }
 

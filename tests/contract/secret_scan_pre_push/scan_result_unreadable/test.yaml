@@ -1,6 +1,7 @@
-# The scan result is JSON sent as text/plain, with --no-fail-on-server-error:
-# it may hold a secret, so the command fails instead of skipping the checks.
-# stdout is blank: Python prints a blank line before the error.
+# The scan result is JSON sent as text/plain, with --no-fail-on-server-error.
+# Python checks the content type: the result may hold a secret, so the command
+# fails instead of skipping the checks. Rust reads the result and reports the
+# secret.
 setup:
   - [git, init, -q]
   - [git, add, notes.txt]

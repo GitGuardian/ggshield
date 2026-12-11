@@ -14,8 +14,9 @@ Date: Thu Jan 1 00:00:00 2026 +0000
    Secret found in vault: No
    Detector documentation: https://docs.gitguardian.com/secrets-detection/secrets-detection-engine/detectors/generics/generic_high_entropy_secret
 
-    | @@ -0,0 +1,2 @@
-  1 | +# Caf crme brle
-  2 | +GITHUB_CLIENT_SECRET=8304cba**************************95149f8
-                            |________________apikey________________|
+ |
+ |     | @@ -0,0 +1,2 @@
+ |   1 | +# Caf crme brle
+ |   2 | +GITHUB_CLIENT_SECRET=8304cba**************************95149f8
+ |                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ apikey
 

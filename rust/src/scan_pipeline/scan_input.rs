@@ -1,6 +1,7 @@
 use serde::Serialize;
 
 use crate::error::Error;
+use crate::git::Author;
 use crate::scan_pipeline::{Scannable, Skipped};
 
 /// The content a command scans.
@@ -45,4 +46,6 @@ pub enum InputItem {
 pub struct SubScan {
     /// The id of the sub-scan, as `ReportScan::SubScan` holds it.
     pub id: String,
+    /// The author of the commit, for the sub-scan of a commit.
+    pub author: Option<Author>,
 }
