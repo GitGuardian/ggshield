@@ -234,6 +234,21 @@ impl ExtendedMatch {
         }
         self
     }
+
+    /// Returns the numbers of the first line of the match in the patch, if the
+    /// document is a patch.
+    pub fn first_line_numbers(&self) -> Option<PatchLineNumbers> {
+        self.patch_line_numbers
+            .get(self.lines_before_secret.len())
+            .copied()
+    }
+
+    /// Returns the numbers of the last line of the match in the patch, if the
+    /// document is a patch.
+    pub fn last_line_numbers(&self) -> Option<PatchLineNumbers> {
+        let last = self.lines_before_secret.len() + self.lines_with_secret.len().max(1) - 1;
+        self.patch_line_numbers.get(last).copied()
+    }
 }
 
 /// Returns the numbers of each of `lines`, the lines of a patch whose hunks

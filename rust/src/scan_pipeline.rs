@@ -25,7 +25,7 @@ pub use exclusions::Exclusions;
 pub use output_handler::{OutputHandler, output_handlers};
 pub use pipeline::{Pipeline, Summary};
 pub use scan_cache::ScanCache;
-pub use scan_input::{InputItem, ScanInput};
+pub use scan_input::{InputItem, ScanInput, SubScan};
 pub use scannable::{ContentKind, Document, Origin, ReportScan, Scannable, SkipReason, Skipped};
 pub use scanner::{ApiScanner, ScanEvent, ScanLimits, Scanned, Scanner, ScannerInfo};
 pub use secret::{

@@ -76,6 +76,7 @@ pub fn scanned(name: &str, secrets: Vec<Secret>) -> Scanned {
             name: name.to_string(),
             path: None,
             scan: ReportScan::Command,
+            mode: None,
         },
         secrets,
         ignored_secrets: Vec::new(),

@@ -20,6 +20,7 @@ const HIGHLIGHT: Style = AnsiColor::BrightYellow.on_default().bold();
 const MARKER: Style = AnsiColor::Cyan.on_default();
 const SECRET_VALUE: Style = AnsiColor::BrightRed.on_default();
 const LINE_NUMBER: Style = AnsiColor::White.on_default().dimmed();
+const COMMIT_INFO: Style = AnsiColor::BrightYellow.on_default();
 
 /// The indent of the details of a secret.
 const INDENT: &str = "   ";
@@ -44,6 +45,9 @@ pub struct TextOutputHandler {
     secrets_engine_version: Option<String>,
     /// The report of the results handled so far.
     report: String,
+    /// The header of the commit whose sub-scan started, until the report shows a
+    /// result of the commit.
+    commit_header: Option<String>,
 }
 
 impl TextOutputHandler {
@@ -71,15 +75,20 @@ impl TextOutputHandler {
             verbose,
             secrets_engine_version: None,
             report: String::new(),
+            commit_header: None,
         }
     }
 
-    /// Adds the secrets of `scanned` to the report.
+    /// Adds the secrets of `scanned` to the report, after the header of its commit
+    /// if they are the first results of the commit.
     fn on_scanned(&mut self, scanned: &Scanned) {
         let groups = group_by_ignore_sha(&scanned.secrets);
         let hidden_count = scanned.ignored_secrets.len();
         if groups.is_empty() && hidden_count == 0 {
             return;
+        }
+        if let Some(header) = self.commit_header.take() {
+            self.report.push_str(&header);
         }
         let filename = &scanned.origin.name;
         let marker = styled(">", MARKER);
@@ -150,6 +159,17 @@ impl OutputHandler for TextOutputHandler {
         match event {
             ScanEvent::Started(info) => {
                 self.secrets_engine_version = info.secrets_engine_version.clone();
+            }
+            ScanEvent::SubScan(sub_scan) => {
+                self.commit_header = sub_scan.author.as_ref().map(|author| {
+                    format!(
+                        "\n{}\nAuthor: {} <{}>\nDate: {}\n",
+                        styled(&format!("commit {}", sub_scan.id), COMMIT_INFO),
+                        author.name,
+                        author.email,
+                        author.date,
+                    )
+                });
             }
             ScanEvent::Scanned(scanned) => self.on_scanned(scanned),
             ScanEvent::Skipped(_) | ScanEvent::Error { .. } => {}
@@ -506,6 +526,7 @@ mod tests {
             verbose: false,
             secrets_engine_version: None,
             report: String::new(),
+            commit_header: None,
         };
 
         handler.on_scanned(&scanned);
@@ -566,6 +587,7 @@ mod tests {
             verbose: false,
             secrets_engine_version: None,
             report: String::new(),
+            commit_header: None,
         };
 
         handler.on_scanned(&scanned);

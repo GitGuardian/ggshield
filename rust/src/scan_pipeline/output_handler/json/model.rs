@@ -27,6 +27,8 @@ pub(super) struct JsonScan<'a> {
     pub(super) errors: &'a [JsonError],
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub(super) scans: Vec<JsonScan<'a>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) extra_info: Option<JsonCommitInfo<'a>>,
     pub(super) total_incidents: usize,
     pub(super) total_occurrences: usize,
 }
@@ -42,8 +44,17 @@ impl<'a> JsonScan<'a> {
             results: Some(results),
             errors: &[],
             scans: Vec::new(),
+            extra_info: None,
         }
     }
+}
+
+/// The author of the commit of a scan.
+#[derive(Serialize)]
+pub(super) struct JsonCommitInfo<'a> {
+    pub(super) author: &'a str,
+    pub(super) email: &'a str,
+    pub(super) date: &'a str,
 }
 
 /// The incidents found in one scanned document.
@@ -108,12 +119,23 @@ pub(super) struct JsonOccurrence {
 
 /// The position of a match: 1-based lines and 0-based columns, with `index_end`
 /// after the last character. The `index_*` fields hold columns, not document offsets.
+/// In a patch, the lines are numbers of the file, before the change if the line
+/// has one, and the `pre_*` and `post_*` fields hold the numbers before and after
+/// the change.
 #[derive(Serialize)]
 pub(super) struct JsonPosition {
     pub(super) line_start: usize,
     pub(super) line_end: usize,
     pub(super) index_start: usize,
     pub(super) index_end: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) pre_line_start: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) pre_line_end: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) post_line_start: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) post_line_end: Option<usize>,
 }
 
 /// The failure that the report names when some content could not be scanned. Its

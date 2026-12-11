@@ -119,9 +119,20 @@ impl ApiScanner {
                 |options| options.threads(workers),
                 move |batched| match batched {
                     Batched::Event(event) => vec![Ok(event)],
-                    Batched::Failed(error) => vec![Err(error)],
-                    Batched::Batch(documents) => {
-                        Self::scan_batch(&client, &headers, &secret_config, documents)
+                    Batched::Failed {
+                        error,
+                        pending_events,
+                    } => pending_events
+                        .into_iter()
+                        .map(|pending| Ok(pending.event))
+                        .chain(once(Err(error)))
+                        .collect(),
+                    Batched::Batch {
+                        documents,
+                        pending_events,
+                    } => {
+                        let events = Self::scan_batch(&client, &headers, &secret_config, documents);
+                        in_input_order(events, pending_events)
                             .into_iter()
                             .map(Ok)
                             .collect()
@@ -193,8 +204,11 @@ impl ApiScanner {
     }
 
     /// Turns `items` into events that need no request and batches of documents to
-    /// send. An error of the input ends the batching, and the documents not yet
-    /// sent are dropped.
+    /// send. An event that comes while documents wait to be sent, such as the
+    /// start of a sub-scan or a skipped document, goes with their batch, so that
+    /// it follows their events, in the order of the input. An error of the input
+    /// ends the batching, and the documents not yet sent are dropped. The events
+    /// that came among them are kept.
     fn batch_scannables<'scan, S: Iterator<Item = Result<InputItem, Error>>>(
         &'scan self,
         items: S,
@@ -205,6 +219,7 @@ impl ApiScanner {
         let maximum_payload_size = self.maximum_payload_size();
         let mut items = items;
         let mut batch: Vec<ApiDocument> = Vec::new();
+        let mut pending_events: Vec<PendingEvent> = Vec::new();
         let mut failed = false;
         from_fn(move || 'batching: {
             if failed {
@@ -216,27 +231,43 @@ impl ApiScanner {
                     Err(error) => {
                         failed = true;
                         batch.clear();
-                        break 'batching Some(Batched::Failed(error));
+                        break 'batching Some(Batched::Failed {
+                            error,
+                            pending_events: take(&mut pending_events),
+                        });
                     }
                 };
                 let document = match self.api_document_from_input(item, cache) {
                     Ok(document) => document,
-                    Err(event) => break 'batching Some(Batched::Event(*event)),
+                    Err(event) if batch.is_empty() => break 'batching Some(Batched::Event(*event)),
+                    Err(event) => {
+                        pending_events.push(PendingEvent {
+                            documents_before: batch.len(),
+                            event: *event,
+                        });
+                        continue;
+                    }
                 };
                 let payload_size: usize = batch.iter().map(|document| document.size).sum();
                 let fits = batch.len() < maximum_documents
                     && payload_size + document.size <= maximum_payload_size;
                 if !fits {
-                    let full = take(&mut batch);
+                    let full = Batched::Batch {
+                        documents: take(&mut batch),
+                        pending_events: take(&mut pending_events),
+                    };
                     batch.push(document);
-                    break 'batching Some(Batched::Batch(full));
+                    break 'batching Some(full);
                 }
                 batch.push(document);
             }
             if batch.is_empty() {
                 None
             } else {
-                Some(Batched::Batch(take(&mut batch)))
+                Some(Batched::Batch {
+                    documents: take(&mut batch),
+                    pending_events: take(&mut pending_events),
+                })
             }
         })
     }
@@ -250,6 +281,7 @@ impl ApiScanner {
         let scannable = match item {
             InputItem::Scannable(scannable) => scannable,
             InputItem::Skipped(skipped) => return Err(Box::new(ScanEvent::Skipped(skipped))),
+            InputItem::SubScan(sub_scan) => return Err(Box::new(ScanEvent::SubScan(sub_scan))),
         };
         let Document {
             origin,
@@ -568,10 +600,42 @@ struct SentDocument {
 enum Batched {
     /// An event that needs no request.
     Event(ScanEvent),
-    /// An error of the input.
-    Failed(Error),
-    /// Documents to send in one request.
-    Batch(Vec<ApiDocument>),
+    /// An error of the input, after the events that came among the documents that
+    /// are dropped.
+    Failed {
+        error: Error,
+        pending_events: Vec<PendingEvent>,
+    },
+    /// Documents to send in one request, and the events that come among them.
+    Batch {
+        documents: Vec<ApiDocument>,
+        pending_events: Vec<PendingEvent>,
+    },
+}
+
+/// An event that needs no request and comes within a batch.
+struct PendingEvent {
+    /// The number of documents of the batch before the event.
+    documents_before: usize,
+    event: ScanEvent,
+}
+
+/// Returns the events of a batch with each pending event after the events of the
+/// documents before it. A batch that failed as a whole has one event, and the
+/// pending events follow it.
+fn in_input_order(events: Vec<ScanEvent>, pending_events: Vec<PendingEvent>) -> Vec<ScanEvent> {
+    let mut pending_events = pending_events.into_iter().peekable();
+    let mut ordered = Vec::with_capacity(events.len() + pending_events.len());
+    for (index, event) in events.into_iter().enumerate() {
+        while let Some(pending) =
+            pending_events.next_if(|pending| pending.documents_before <= index)
+        {
+            ordered.push(pending.event);
+        }
+        ordered.push(event);
+    }
+    ordered.extend(pending_events.map(|pending| pending.event));
+    ordered
 }
 
 #[cfg(test)]
@@ -582,8 +646,49 @@ mod tests {
 
     use super::*;
     use crate::exit_code::{ExitCode, ExitCodePolicy};
-    use crate::scan_pipeline::{ReportScan, Scannable};
+    use crate::scan_pipeline::{ReportScan, Scannable, SubScan};
     use crate::utils::test_utils::{secret, secret_config, status_error};
+
+    /// GIVEN the events of a batch of three documents, with a sub-scan before the
+    /// first and another before the third
+    /// WHEN the sub-scans are put among the events
+    /// THEN each sub-scan comes before the event of its first document.
+    #[test]
+    fn a_pending_event_keeps_its_place_in_the_input() {
+        let skipped = |name: &str| {
+            ScanEvent::Skipped(Skipped {
+                origin: Origin {
+                    name: name.to_string(),
+                    path: None,
+                    scan: ReportScan::Command,
+                    mode: None,
+                },
+                reason: SkipReason::Empty,
+            })
+        };
+        let sub_scan = |documents_before: usize, id: &str| PendingEvent {
+            documents_before,
+            event: ScanEvent::SubScan(SubScan {
+                id: id.to_string(),
+                author: None,
+            }),
+        };
+
+        let events = in_input_order(
+            vec![skipped("a"), skipped("b"), skipped("c")],
+            vec![sub_scan(0, "first"), sub_scan(2, "second")],
+        );
+
+        let names: Vec<String> = events
+            .iter()
+            .map(|event| match event {
+                ScanEvent::SubScan(sub_scan) => sub_scan.id.clone(),
+                ScanEvent::Skipped(skipped) => skipped.origin.name.clone(),
+                _ => panic!("a sub-scan or a skipped document"),
+            })
+            .collect();
+        assert_eq!(names, ["first", "a", "b", "second", "c"]);
+    }
 
     /// GIVEN documents, an input error, and one more document
     /// WHEN they are batched
@@ -605,6 +710,7 @@ mod tests {
                 name: name.to_string(),
                 path: None,
                 scan: ReportScan::Command,
+                mode: None,
             };
             Ok(InputItem::Scannable(Scannable::text(
                 origin,
@@ -621,11 +727,11 @@ mod tests {
         let batches: Vec<Result<Vec<String>, ()>> = scanner
             .batch_scannables(items.into_iter(), None)
             .map(|batched| match batched {
-                Batched::Batch(documents) => Ok(documents
+                Batched::Batch { documents, .. } => Ok(documents
                     .into_iter()
                     .map(|document| document.origin.name)
                     .collect()),
-                Batched::Failed(_) => Err(()),
+                Batched::Failed { .. } => Err(()),
                 Batched::Event(_) => panic!("expected no event"),
             })
             .collect();
@@ -698,6 +804,7 @@ mod tests {
             name: "config.py".to_string(),
             path: None,
             scan: ReportScan::Command,
+            mode: None,
         };
         let payload = gitguardian_api::models::document::Document::new("content".to_string());
         let config = secret_config(
@@ -774,6 +881,7 @@ mod tests {
             name: "config.py".to_string(),
             path: None,
             scan: ReportScan::Command,
+            mode: None,
         };
         let config = secret_config("version: 2\n", &[]);
 

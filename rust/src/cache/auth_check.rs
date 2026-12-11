@@ -62,6 +62,10 @@ pub struct RemediationMessages {
 const DEFAULT_PRE_COMMIT_MESSAGE: &str =
     include_str!("templates/default_pre_commit_remediation.in");
 
+/// The message that tells how to remediate a secret found by the pre-push hook,
+/// for an instance that sets none.
+const DEFAULT_PRE_PUSH_MESSAGE: &str = include_str!("templates/default_pre_push_remediation.in");
+
 impl RemediationMessages {
     /// Returns the message that tells how to remediate a secret found by the
     /// pre-commit hook.
@@ -69,6 +73,14 @@ impl RemediationMessages {
         self.pre_commit
             .as_deref()
             .unwrap_or_else(|| DEFAULT_PRE_COMMIT_MESSAGE.trim_end_matches('\n'))
+    }
+
+    /// Returns the message that tells how to remediate a secret found by the
+    /// pre-push hook.
+    pub fn pre_push(&self) -> &str {
+        self.pre_push
+            .as_deref()
+            .unwrap_or_else(|| DEFAULT_PRE_PUSH_MESSAGE.trim_end_matches('\n'))
     }
 }
 
