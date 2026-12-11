@@ -1,0 +1,11 @@
+# A global lifetime and an instance with its own lifetime (fabricated token).
+default_token_lifetime: 90
+instances:
+- url: https://dashboard.example.com
+  default_token_lifetime: 10
+  accounts:
+  - workspace_id: 1
+    token: contract-test-fake-token
+    type: PAT
+    token_name: contract-test-token
+    expire_at: null
