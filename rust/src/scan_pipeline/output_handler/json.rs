@@ -11,7 +11,8 @@ use crate::error::Error;
 use crate::output::Output;
 use crate::scan_pipeline::output_handler::group_by_ignore_sha;
 use crate::scan_pipeline::{
-    OutputHandler, ReportScan, ScanEvent, Scanned, Secret, SecretScanConfig, Summary, censor_string,
+    ExtendedMatch, OutputHandler, ReportScan, ScanEvent, Scanned, Secret, SecretScanConfig,
+    Summary, censor_string,
 };
 
 /// The mode of a scanned document that is not part of a patch.
@@ -88,12 +89,7 @@ impl JsonOutputHandler {
                     censor_string(&found.value)
                 },
                 match_type: found.match_type.clone(),
-                position: found.span.map(|span| JsonPosition {
-                    line_start: span.line_start + 1,
-                    line_end: span.line_end + 1,
-                    index_start: span.column_start,
-                    index_end: span.column_end,
-                }),
+                position: position(found),
             })
             .collect();
         let incident_url = if first.known_secret {
@@ -203,6 +199,35 @@ impl OutputHandler for JsonOutputHandler {
     }
 }
 
+/// Returns the position of `found` in the report, if it is known.
+fn position(found: &ExtendedMatch) -> Option<JsonPosition> {
+    let span = found.span?;
+    let mut position = JsonPosition {
+        line_start: span.line_start + 1,
+        line_end: span.line_end + 1,
+        index_start: span.column_start,
+        index_end: span.column_end,
+        pre_line_start: None,
+        pre_line_end: None,
+        post_line_start: None,
+        post_line_end: None,
+    };
+    let (Some(start), Some(end)) = (found.first_line_numbers(), found.last_line_numbers()) else {
+        return Some(position);
+    };
+    if let Some(line_start) = start.pre_index.or(start.post_index) {
+        position.line_start = line_start;
+    }
+    if let Some(line_end) = end.pre_index.or(end.post_index) {
+        position.line_end = line_end;
+    }
+    position.pre_line_start = start.pre_index;
+    position.pre_line_end = end.pre_index;
+    position.post_line_start = start.post_index;
+    position.post_line_end = end.post_index;
+    Some(position)
+}
+
 #[cfg(test)]
 mod tests {
     use std::fs::read_to_string;
@@ -212,8 +237,48 @@ mod tests {
 
     use super::*;
     use crate::error::Cause;
+    use crate::scan_pipeline::PatchLineNumbers;
     use crate::scan_pipeline::pipeline::ScanFailure;
     use crate::utils::test_utils::status_error;
+
+    /// GIVEN a match in a patch from a context line to an added line
+    /// WHEN its position in the report is computed
+    /// THEN each line number is taken from its own line, and the line before the
+    /// change has no number after the match.
+    #[test]
+    fn a_match_from_a_context_line_to_an_added_line() {
+        let lines = ["context", "added"];
+        let found = ExtendedMatch::new(
+            "type".to_string(),
+            "value".to_string(),
+            &lines,
+            Some((2, 10)),
+        )
+        .with_patch_line_numbers(&[
+            PatchLineNumbers {
+                pre_index: Some(5),
+                post_index: Some(5),
+            },
+            PatchLineNumbers {
+                pre_index: None,
+                post_index: Some(6),
+            },
+        ]);
+
+        let position = position(&found).expect("position");
+
+        assert_eq!(
+            (
+                position.line_start,
+                position.line_end,
+                position.pre_line_start,
+                position.pre_line_end,
+                position.post_line_start,
+                position.post_line_end,
+            ),
+            (5, 6, Some(5), None, Some(5), Some(6))
+        );
+    }
 
     /// GIVEN a scan with a failure in a sub-scan and another in the command scan
     /// WHEN the JSON report is written
