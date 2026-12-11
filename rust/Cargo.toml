@@ -54,8 +54,8 @@ clap = { version = "4.6.10", features = ["derive"] }
 uuid = { version = "1.24.0", features = ["v4"] }
 gg_credential_store = { git = "https://github.com/GitGuardian/rust-libraries", tag = "gg_credential_store-v0.2.4" }
 gg_machine_info = { git = "https://github.com/GitGuardian/rust-libraries", tag = "gg_machine_info-v0.2.0" }
-gitguardian-client = { version = "0.5.2", default-features = false, features = ["ureq"] }
-gitguardian-api = "0.5.2"
+gitguardian-client = { version = "0.5.3", default-features = false, features = ["ureq"] }
+gitguardian-api = "0.5.3"
 pariter = "0.6.0"
 anstream = "1.0.0"
 anstyle = "1.0.14"
