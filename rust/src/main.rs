@@ -23,7 +23,7 @@ mod tls;
 mod ui;
 mod utils;
 
-use std::env::args_os;
+use std::env::{args_os, var};
 use std::ffi::OsString;
 use std::process::exit;
 
@@ -38,6 +38,11 @@ fn main() {
     // Dispatch before touching stdin: `exec()` hands the untouched descriptor to
     // Python, and reading a byte here would eat the delegated command's input.
     let args: Vec<OsString> = args_os().skip(1).collect();
+    if var("GGSHIELD_FORCE_PYTHON")
+        .is_ok_and(|value| !matches!(value.to_lowercase().as_str(), "" | "0" | "false"))
+    {
+        dispatch::delegate(&args);
+    }
     if dispatch::is_native_hook(&args) {
         exit(ai_hook::run_native_hook());
     }
