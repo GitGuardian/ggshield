@@ -429,7 +429,7 @@ mod tests {
         let p = payload(EventType::PreToolUse, Some(Tool::Bash), "echo x");
         let msg = from_secrets(&secrets, &p);
         assert!(
-            msg.starts_with("**🚨 Detected 1 secret in the command 🚨**  \n"),
+            msg.starts_with("**🛡️ Detected 1 secret in the command 🛡️**  \n"),
             "{msg}"
         );
         assert!(msg.contains("  - Generic High Entropy Secret (**valid**): byI"));
@@ -742,6 +742,8 @@ mod tests {
         assert!(withheld.contains("withheld from the agent"), "{withheld}");
         assert!(!withheld.contains("compromised"), "{withheld}");
         assert!(leaked.contains("Consider it compromised."), "{leaked}");
+        assert!(withheld.starts_with("**🛡️ "), "{withheld}");
+        assert!(leaked.starts_with("**🚨 "), "{leaked}");
     }
 
     /// GIVEN every (event, tool) pair the dispatch table has an arm for

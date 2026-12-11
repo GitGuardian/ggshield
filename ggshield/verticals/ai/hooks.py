@@ -631,7 +631,7 @@ def _send_desktop_notification(title: str, message: str) -> None:
 # detected secrets, see _post_remediation_steps().
 
 _USER_PROMPT_TEMPLATE = """\
-**🚨 Detected {count} {secrets} in your prompt 🚨**
+**🛡️ Detected {count} {secrets} in your prompt 🛡️**
 {secret_lines}
 
 The prompt was not sent to the agent and the {secrets} {were} not leaked.
@@ -645,7 +645,7 @@ The prompt was not sent to the agent and the {secrets} {were} not leaked.
 {agent_instructions}"""
 
 _PRE_BASH_TEMPLATE = """\
-**🚨 Detected {count} {secrets} in the command 🚨**
+**🛡️ Detected {count} {secrets} in the command 🛡️**
 {secret_lines}
 
 The command was not executed and the {secrets} {were} not leaked.
@@ -658,7 +658,7 @@ The command was not executed and the {secrets} {were} not leaked.
 {agent_instructions}"""
 
 _PRE_READ_TEMPLATE = """\
-**🚨 Detected {count} {secrets} in {identifier} 🚨**
+**🛡️ Detected {count} {secrets} in {identifier} 🛡️**
 {secret_lines}
 
 The file content was not shown to the agent and the {secrets} {were} not leaked.
@@ -672,7 +672,7 @@ The file content was not shown to the agent and the {secrets} {were} not leaked.
 {agent_instructions}"""
 
 _PRE_OTHER_TEMPLATE = """\
-**🚨 Detected {count} {secrets} in the tool input 🚨**
+**🛡️ Detected {count} {secrets} in the tool input 🛡️**
 {secret_lines}
 
 The tool call was not executed and the {secrets} {were} not leaked.
@@ -726,7 +726,7 @@ The {secrets} {were} exposed to the AI agent and may persist in conversation log
 # A file change the agent made: its output never reached the model, and the hook
 # redacted it from the stored transcript (see Agent.is_file_change).
 _POST_FILE_CHANGE_TEMPLATE = """\
-**🚨 Detected {count} {secrets} in {file_path} 🚨**
+**🛡️ Detected {count} {secrets} in {file_path} 🛡️**
 {secret_lines}
 
 The agent's change to this file went through, and its result did not reach the model.
