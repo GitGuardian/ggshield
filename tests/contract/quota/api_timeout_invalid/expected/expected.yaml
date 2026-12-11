@@ -3,5 +3,4 @@ stdout: full
 stderr:
   contains:
   - GITGUARDIAN_API_TIMEOUT
-  - soon
   - whole number

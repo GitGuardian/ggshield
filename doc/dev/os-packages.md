@@ -100,7 +100,7 @@ The `rcodesign` invocation lives in its own script, `scripts/build-os-packages/m
 
 ### Checking Keychain access
 
-`scripts/keychain-matrix/matrix.sh` checks that two signed bundles use the token in the login keychain without a Keychain dialog. It logs in with the first bundle against the local mock API of `rust/tests/mock_api.py`. It then reads the token with `api-status`, which runs in Rust, with `quota`, which runs in `ggshield-py`, and with the native AI hook. It runs these commands from the first bundle, from a moved copy of it and from the second bundle. An ad-hoc signed copy of the second bundle must not show a dialog either. The script fails a case when a `SecurityAgent` process appears, and ends with a logout.
+`scripts/keychain-matrix/matrix.sh` checks that two signed bundles use the token in the login keychain without a Keychain dialog. It logs in with the first bundle against the local mock API of `rust/tests/mock_api.py`. It then reads the token with `api-status`, which runs in Rust, with `secret scan path`, which runs in `ggshield-py`, and with the native AI hook. It runs these commands from the first bundle, from a moved copy of it and from the second bundle. An ad-hoc signed copy of the second bundle must not show a dialog either. The script fails a case when a `SecurityAgent` process appears, and ends with a logout.
 
 The bundles must be signed with GitGuardian's Developer ID, and the second must differ from the first. Running the script needs no signing identity:
 

@@ -10,6 +10,7 @@ use crate::subcommands::auth::{AuthCommand, AuthSubcommand};
 use crate::subcommands::auth::{login, logout};
 use crate::subcommands::honeytoken::{HoneytokenCommand, HoneytokenSubcommand, plant};
 use crate::subcommands::machine::{self, MachineCommand};
+use crate::subcommands::quota::{self, QuotaArgs};
 use crate::subcommands::secret::scan;
 use crate::subcommands::secret::{SecretCommand, SecretSubcommand};
 
@@ -74,6 +75,8 @@ pub enum Subcommand {
     Auth(AuthCommand),
     /// Commands to work with honeytokens.
     Honeytoken(HoneytokenCommand),
+    /// Show the remaining quota of API calls available for the entire workspace.
+    Quota(QuotaArgs),
 }
 
 impl Subcommand {
@@ -96,6 +99,7 @@ impl Subcommand {
             Subcommand::Honeytoken(HoneytokenCommand {
                 command: HoneytokenSubcommand::Plant(args),
             }) => plant::run(args, matches, command_info),
+            Subcommand::Quota(args) => quota::run(args, matches, command_info),
         }
     }
 }
@@ -155,6 +159,7 @@ mod tests {
         logout = { &["ggshield", "auth", "logout", "--help"] },
         machine_enroll = { &["ggshield", "machine", "enroll", "--help"] },
         machine_renew = { &["ggshield", "machine", "renew", "--help"] },
+        quota = { &["ggshield", "quota", "--help"] },
     )]
     fn the_help_of_a_native_command_is_shown(arguments: &[&str]) {
         let error = GGShield::try_parse_from(arguments).expect_err("help");

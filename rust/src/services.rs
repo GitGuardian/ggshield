@@ -114,6 +114,21 @@ impl Services {
             .map(|_| ())
     }
 
+    /// Returns `GITGUARDIAN_API_KEY`, or else the token of the user for the instance
+    /// of `config`. The machine token is not read.
+    pub fn read_user_token(&self, config: &Config) -> Result<Credential, Error> {
+        match config.api_key.value() {
+            Some(api_key) => Ok(Credential {
+                token: api_key.expose().to_owned(),
+                source: Source::Explicit,
+            }),
+            None => {
+                let request = ReadRequest::default().with_skip_machine_token(true);
+                self.read_token(config.instance.value(), &request)
+            }
+        }
+    }
+
     /// Returns the token that `request` asks for, for `instance`. Without a token,
     /// or with an expired one, the error tells how to get one.
     pub fn read_token(

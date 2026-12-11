@@ -83,6 +83,7 @@ export GGSHIELD_NO_ENDPOINT_REGISTRATION=1 GGSHIELD_NO_NOTIFICATION=1
 unset GITGUARDIAN_API_KEY GITGUARDIAN_API_URL GGSHIELD_NO_KEYRING
 mkdir "$work/home" "$work/cwd"
 cd "$work/cwd"
+echo 'keychain matrix' >clean.txt
 
 # The hook answers a payload it has already seen from its cache, without a
 # scan, so each case sends its own.
@@ -181,15 +182,15 @@ verify login-keychain-item yes keychain_item
 verify login-config-without-token yes token_only_in_keychain
 
 check first-api-status ok "" "$first/ggshield" api-status
-check first-quota ok "" "$first/ggshield" quota
+check first-scan-path scan "" "$first/ggshield" secret scan path clean.txt
 check first-hook scan "$(hook_event first-hook)" "$first/ggshield" secret scan ai-hook
 
 check relocated-api-status ok "" "$relocated/ggshield" api-status
-check relocated-quota ok "" "$relocated/ggshield" quota
+check relocated-scan-path scan "" "$relocated/ggshield" secret scan path clean.txt
 check relocated-hook scan "$(hook_event relocated-hook)" "$relocated/ggshield" secret scan ai-hook
 
 check second-api-status ok "" "$second/ggshield" api-status
-check second-quota ok "" "$second/ggshield" quota
+check second-scan-path scan "" "$second/ggshield" secret scan path clean.txt
 check second-hook scan "$(hook_event second-hook)" "$second/ggshield" secret scan ai-hook
 
 check adhoc-api-status any "" "$adhoc/ggshield" api-status
