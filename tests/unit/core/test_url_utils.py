@@ -147,3 +147,30 @@ def test_urljoin_empty_segment_is_skipped():
     THEN the empty segment is skipped (not an IndexError)
     """
     assert urljoin("http://example.com", "", "path") == "http://example.com/path"
+
+
+def test_saas_url_swap_only_replaces_leading_label():
+    """
+    GIVEN a prefixed SaaS host whose suffix also contains 'api' or 'dashboard'
+    WHEN converting between dashboard and API URLs
+    THEN only the leading label is replaced
+    """
+    assert (
+        api_to_dashboard_url("https://api-rapid.gitguardian.com")
+        == "https://dashboard-rapid.gitguardian.com"
+    )
+    assert (
+        dashboard_to_api_url("https://dashboard-mydashboard.gitguardian.com")
+        == "https://api-mydashboard.gitguardian.com"
+    )
+
+
+def test_api_to_dashboard_url_allows_http_loopback_ip():
+    """
+    GIVEN an http://127.0.0.1 API URL
+    WHEN api_to_dashboard_url() is called
+    THEN it is accepted consistently with validate_instance_url()
+    """
+    assert (
+        api_to_dashboard_url("http://127.0.0.1:8000/exposed") == "http://127.0.0.1:8000"
+    )
