@@ -13,6 +13,7 @@
 
 mod api;
 mod binary_extensions;
+mod censor;
 pub mod config;
 mod context;
 mod debounce;
@@ -715,7 +716,10 @@ fn notification_source(result: &HookResult) -> String {
             if command.is_empty() {
                 "running a command".to_string()
             } else {
-                format!("running the command `{command}`")
+                format!(
+                    "running the command `{}`",
+                    censor::censor_matches(command, &result.matches)
+                )
             }
         }
         _ => "using a tool".to_string(),
@@ -1066,6 +1070,41 @@ mod tests {
             (
                 leak_title,
                 "Codex got access to 1 secret by reading a file".to_string()
+            )
+        );
+    }
+
+    /// GIVEN a Bash command that leaked a match, as is, JSON-escaped, or not at all
+    /// WHEN the banner is built
+    /// THEN the body quotes the command with the match censored.
+    #[yare::parameterized(
+        match_in_command = {
+            r#"curl -H "Authorization: Bearer FAKE0123456789abcdefFAKE" https://example.test"#,
+            "FAKE0123456789abcdefFAKE",
+            r#"curl -H "Authorization: Bearer FAKE****************FAKE" https://example.test"#,
+        },
+        json_escaped_match = {
+            r#"echo 'fake\pass"word0123456789'"#,
+            r#"fake\\pass\"word0123456789"#,
+            "echo 'fake****************6789'",
+        },
+        no_match_in_command = { "cat .env", "FAKE0123456789abcdefFAKE", "cat .env" },
+    )]
+    fn the_notification_body_censors_the_matches_in_the_command(
+        command: &str,
+        matched: &str,
+        quoted: &str,
+    ) {
+        let mut p = text_payload("id", "");
+        p.tool = Some(Tool::Bash);
+        p.raw = serde_json::json!({"tool_input": {"command": command}});
+        let mut result = HookResult::block(&p, "nope".into(), 1);
+        result.matches = vec![matched.into()];
+        assert_eq!(
+            notification(&result, true, ""),
+            (
+                "ggshield - Secrets Detected".to_string(),
+                format!("Claude Code got access to 1 secret by running the command `{quoted}`")
             )
         );
     }
