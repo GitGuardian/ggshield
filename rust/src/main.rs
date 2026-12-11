@@ -44,6 +44,9 @@ fn main() {
     if dispatch::is_warm_notifier(&args) {
         exit(ai_hook::warm_notifier());
     }
+    if dispatch::is_redact_session(&args) {
+        exit(ai_hook::redact_session());
+    }
     let matches = match GGShield::command().try_get_matches_from(args_os()) {
         Ok(matches) => matches,
         Err(error) if error.kind() == ErrorKind::DisplayHelp => error.exit(),

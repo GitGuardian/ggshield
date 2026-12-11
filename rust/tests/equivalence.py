@@ -1507,6 +1507,25 @@ def as_json(raw):
         return False, raw
 
 
+# Rust removes the secrets it finds from Claude Code's and Codex's session files
+# and says so in one sentence of the block message; Python does neither. Only
+# that sentence is dropped from Rust's verdict, so every other word still has to
+# match. Remove with the Python ai-hook, which is being retired.
+SESSION_CLEANUP = re.compile(
+    r"  \nggshield also removes (it|them) from the agent's session file on disk\."
+)
+
+
+def without_session_cleanup(value):
+    if isinstance(value, str):
+        return SESSION_CLEANUP.sub("", value)
+    if isinstance(value, dict):
+        return {key: without_session_cleanup(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [without_session_cleanup(item) for item in value]
+    return value
+
+
 def same_stdout(py, rs):
     """Same verdict on stdout.
 
@@ -1518,7 +1537,7 @@ def same_stdout(py, rs):
         return True
     py_ok, py_value = as_json(py)
     rs_ok, rs_value = as_json(rs)
-    return py_ok and rs_ok and py_value == rs_value
+    return py_ok and rs_ok and py_value == without_session_cleanup(rs_value)
 
 
 IS_SHA256 = re.compile(r"^[0-9a-f]{64}$")
