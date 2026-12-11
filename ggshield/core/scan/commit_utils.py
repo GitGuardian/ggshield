@@ -47,8 +47,12 @@ GIT_DIFF_NAME_RX = re.compile(r"^--git a/.* b/(.*)$", flags=re.MULTILINE)
 # Match the path in a "---a/file_path" or a "+++ b/file_path".
 # Note that for some reason, git sometimes append an \t at the end (happens with the
 # "I'm unusual!" file in the test suite). We ignore it.
-OLD_NAME_RX = re.compile(r"^--- a/(.*?)\t?$", flags=re.MULTILINE)
-NEW_NAME_RX = re.compile(r"^\+\+\+ b/(.*?)\t?$", flags=re.MULTILINE)
+# Git puts the whole "a/file_path" between double quotes, with C-style escapes, if the
+# path contains a double quote, a backslash or a control character.
+OLD_NAME_RX = re.compile(r'^--- (?:a/(.*?)|"a/(.*)")\t?$', flags=re.MULTILINE)
+NEW_NAME_RX = re.compile(r'^\+\+\+ (?:b/(.*?)|"b/(.*)")\t?$', flags=re.MULTILINE)
+QUOTED_PATH_ESCAPE_RX = re.compile(r"\\([0-7]{3}|.)")
+QUOTED_PATH_CONTROL_CHARS = dict(zip("abtnvfr", "\a\b\t\n\v\f\r"))
 
 MULTI_PARENT_HUNK_HEADER_RX = re.compile(
     r"^(?P<at>@@+) (?P<from>-\d+(?:,\d+)?) .* (?P<to>\+\d+(?:,\d+)?) @@+(?P<trailing_content>.+)?"
@@ -343,7 +347,21 @@ def _find_diff_path(diff_header: str) -> Path:
         match = OLD_NAME_RX.search(diff_header)
         if not match:
             raise PatchParseError(f"Could not find old path in {repr(diff_header)}")
-    return Path(match.group(1))
+    path, quoted_path = match.groups()
+    return Path(path if quoted_path is None else _unescape_path(quoted_path))
+
+
+def _unescape_path(path: str) -> str:
+    """Undo the escaping of a path git put between double quotes. Non-ASCII characters
+    are not escaped because we set core.quotePath to false."""
+
+    def unescape(match: "re.Match[str]") -> str:
+        code = match.group(1)
+        if len(code) == 3:
+            return chr(int(code, 8))
+        return QUOTED_PATH_CONTROL_CHARS.get(code, code)
+
+    return QUOTED_PATH_ESCAPE_RX.sub(unescape, path)
 
 
 def convert_multi_parent_diff(content: str) -> str:
