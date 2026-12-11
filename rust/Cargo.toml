@@ -69,7 +69,7 @@ indexmap = "2.14.0"
 # as Python's getpass reads them.
 rpassword = "7.5"
 # The random PKCE verifier of a login. Already in the tree through ring.
-getrandom = "0.2"
+getrandom = "0.4"
 # The PKCE challenge of a login. Already in the tree through ureq.
 base64 = "0.23"
 # The timeout of git commands.
