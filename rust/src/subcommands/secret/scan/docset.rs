@@ -11,8 +11,8 @@ use crate::cli::{CommandInfo, GGShield};
 use crate::config::{Config, Sources};
 use crate::error::{Cause, Error};
 use crate::scan_pipeline::{
-    ApiScanner, InputItem, Origin, Pipeline, ReportScan, ScanInput, Scannable, Scanner, Summary,
-    output_handlers,
+    ApiScanner, InputItem, Origin, Pipeline, ReportScan, ScanInput, Scannable, Scanner, SubScan,
+    Summary, output_handlers,
 };
 use crate::services::Services;
 use crate::subcommands::secret::scan::config::SecretScanArgs;
@@ -139,10 +139,14 @@ impl ScanInput for Docset {
     }
 }
 
-/// Returns the documents of the docset file `file` at `path`. Each line of the
-/// file is one JSON value, so a blank line is an error.
+/// Returns the sub-scan of the docset file `file` at `path`, then its documents.
+/// An empty file returns nothing, so that it is not listed. Each line of the file
+/// is one JSON value, so a blank line is an error.
 fn documents(path: PathBuf, file: impl Read) -> impl Iterator<Item = Result<InputItem, Error>> {
-    BufReader::new(file)
+    let sub_scan = SubScan {
+        id: path.display().to_string(),
+    };
+    let documents = BufReader::new(file)
         .split(b'\n')
         .enumerate()
         .flat_map(move |(index, line)| {
@@ -176,7 +180,14 @@ fn documents(path: PathBuf, file: impl Read) -> impl Iterator<Item = Result<Inpu
                     )]
                 }
             }
-        })
+        });
+    let mut documents = documents.peekable();
+    let announcement = if documents.peek().is_some() {
+        Some(Ok(InputItem::SubScan(sub_scan)))
+    } else {
+        None
+    };
+    announcement.into_iter().chain(documents)
 }
 
 /// Returns the path of the document id `id` read as a URL, without its query and
@@ -259,12 +270,13 @@ mod tests {
         let file = File::open(&path).expect("open");
 
         let items: Vec<Result<(String, String), ()>> = documents(path.clone(), file)
+            .skip(1)
             .map(|item| match item {
                 Ok(InputItem::Scannable(scannable)) => {
                     let document = scannable.read(usize::MAX).ok().expect("content");
                     Ok((document.origin.name, document.content))
                 }
-                Ok(InputItem::Skipped(_)) => panic!("a scannable"),
+                Ok(InputItem::Skipped(_) | InputItem::SubScan(_)) => panic!("a scannable"),
                 Err(error) => match error.cause() {
                     Cause::InvalidJson { path: found, .. } if *found == path => Err(()),
                     _ => panic!("invalid JSON in {}, got {error}", path.display()),

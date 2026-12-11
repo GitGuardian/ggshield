@@ -24,7 +24,8 @@ pub trait ScanInput {
     fn total(&self) -> Option<usize>;
 
     /// Returns the scannables of the input, and the content it cannot provide. An
-    /// error ends the scan.
+    /// input whose scannables belong to sub-scans announces each sub-scan before
+    /// its scannables. An error ends the scan.
     fn scannables(self) -> impl Iterator<Item = Result<InputItem, Error>>;
 }
 
@@ -34,4 +35,14 @@ pub enum InputItem {
     Scannable(Scannable),
     /// Content the input cannot provide.
     Skipped(Skipped),
+    /// The start of a sub-scan. The scannables of the sub-scan follow it.
+    SubScan(SubScan),
+}
+
+/// A scan within the command scan, such as the scan of one commit, as the reports
+/// describe it.
+#[derive(Debug, Clone)]
+pub struct SubScan {
+    /// The id of the sub-scan, as `ReportScan::SubScan` holds it.
+    pub id: String,
 }

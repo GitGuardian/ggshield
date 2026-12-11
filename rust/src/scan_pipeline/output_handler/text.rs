@@ -152,7 +152,7 @@ impl OutputHandler for TextOutputHandler {
                 self.secrets_engine_version = info.secrets_engine_version.clone();
             }
             ScanEvent::Scanned(scanned) => self.on_scanned(scanned),
-            ScanEvent::Skipped(_) | ScanEvent::Error { .. } => {}
+            ScanEvent::Skipped(_) | ScanEvent::SubScan(_) | ScanEvent::Error { .. } => {}
         }
         Ok(())
     }

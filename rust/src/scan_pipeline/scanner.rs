@@ -4,7 +4,7 @@ use crate::cache::CacheKey;
 use crate::cache::auth_check::AuthCheck;
 use crate::error::Error;
 pub use crate::scan_pipeline::scanner::api_scanner::ApiScanner;
-use crate::scan_pipeline::{Origin, ScanCache, ScanInput, Secret, Skipped};
+use crate::scan_pipeline::{Origin, ScanCache, ScanInput, Secret, Skipped, SubScan};
 
 mod api_scanner;
 
@@ -93,6 +93,8 @@ pub enum ScanEvent {
     Scanned(Scanned),
     /// A scannable was not scanned.
     Skipped(Skipped),
+    /// A sub-scan starts. The events of its scannables follow it.
+    SubScan(SubScan),
     /// A group of scannables could not be scanned.
     Error {
         /// Where the scannables of the group come from.

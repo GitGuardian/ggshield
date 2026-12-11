@@ -140,6 +140,7 @@ impl OutputHandler for JsonOutputHandler {
             ScanEvent::Started(info) => {
                 self.secrets_engine_version = info.secrets_engine_version.clone();
             }
+            ScanEvent::SubScan(_) => {}
             ScanEvent::Scanned(scanned) => self.on_scanned(scanned),
             ScanEvent::Error { files, .. } => {
                 for origin in files {
