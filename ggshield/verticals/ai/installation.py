@@ -57,6 +57,7 @@ class BuildConfigResult:
 
 
 _HOOK_ARGS = "secret scan ai-hook"
+_HOOK_ARGV = _HOOK_ARGS.split()
 
 
 def build_hook_command() -> str:
@@ -183,14 +184,32 @@ def _hook_command_executable(command: str) -> Optional[str]:
     return parts[0].strip('"') if windows else parts[0]
 
 
-def _is_outdated_hook_command(existing: str, command: str) -> bool:
+def _entry_command(entry: MutableMapping[str, Any], key: str) -> Optional[str]:
+    """The command line a hook entry runs, for an entry in either form.
+
+    An entry in the exec form names the executable in ``key`` and its arguments
+    in ``args``. None when ``args`` is not a list of strings.
+    """
+    command = entry[key]
+    args = entry.get("args")
+    if args is None:
+        return command
+    if not isinstance(args, list) or not all(isinstance(arg, str) for arg in args):
+        return None
+    argv = [command, *args]
+    return subprocess.list2cmdline(argv) if os.name == "nt" else shlex.join(argv)
+
+
+def _is_outdated_hook_command(
+    existing: str, command: str, form_changed: bool = False
+) -> bool:
     """Whether an installed hook command should be repointed at `command`.
 
     True for a ggshield command whose binary is gone (a versioned bundle
-    directory an upgrade removed) or that reaches the same binary through a less
-    stable path. Anything else belongs to the user and is left alone.
+    directory an upgrade removed), or that reaches the same binary through a
+    less stable path or in the other form.
     """
-    if existing == command:
+    if existing == command and not form_changed:
         return False
     installed = _hook_command_executable(existing)
     new = _hook_command_executable(command)
@@ -291,6 +310,11 @@ def build_hook_config(
     settings_path = _settings_file(agent, mode)
 
     command = build_hook_command()
+    executable = (
+        hook_executable()
+        if agent.hook_exec_form_on_windows and os.name == "nt"
+        else None
+    )
 
     # Load existing config or create new one
     existing_config: MutableMapping[str, Any] = (
@@ -337,6 +361,7 @@ def build_hook_config(
             overwrite=force,
             stats=stats,
             locator=agent.settings_locate,
+            executable=executable,
         )
     except (ValueError, AttributeError, TypeError) as e:
         # The file parsed but does not have the shape we can merge into: a list
@@ -362,6 +387,7 @@ def _fill_dict(
     stats: InstallationStats,
     locator: Callable[[List[Dict[str, Any]], Dict[str, Any]], Optional[Dict[str, Any]]],
     event: str = "",
+    executable: Optional[str] = None,
 ) -> InstallationStats:
     """
     Recursively fill a dictionary with the template, leaving other keys untouched.
@@ -377,12 +403,25 @@ def _fill_dict(
         overwrite: Whether to overwrite existing keys
         stats: The statistics to update
         event: The agent event the current subtree configures
+        executable: The executable of `command`, to write the hook in the exec
+            form: the executable in the command slot and the arguments in `args`.
+            A hook on another live ggshield belongs to the user: only its form
+            changes, and only for an executable the exec form can start.
     """
     for key, value in template.items():
         # Dictionary: recurse
         if isinstance(value, dict):
             new_config = config.setdefault(key, {})
-            _fill_dict(new_config, value, command, overwrite, stats, locator, event)
+            _fill_dict(
+                new_config,
+                value,
+                command,
+                overwrite,
+                stats,
+                locator,
+                event,
+                executable,
+            )
         # List: locate the correct object
         elif isinstance(value, list):
             config_list = config.setdefault(key, [])
@@ -412,6 +451,7 @@ def _fill_dict(
                         stats,
                         locator,
                         item_event,
+                        executable,
                     )
                 else:
                     # Not found. Add a new object.
@@ -424,6 +464,7 @@ def _fill_dict(
                         stats,
                         locator,
                         item_event,
+                        executable,
                     )
 
         # Scalar value: if template is the string "<COMMAND>", replace it with the command.
@@ -434,17 +475,33 @@ def _fill_dict(
             # installed. Other scalars may legitimately contain "ggshield" — a hook
             # name, for instance — and must not be counted as an existing install.
             cmd = config.get(key, "")
+            new_command, new_executable = command, executable
             if value == "<COMMAND>" and isinstance(cmd, str) and "ggshield" in cmd:
+                existing = _entry_command(config, key)
                 stats.already_present += 1
-                stats.command = cmd
-                live = True
-                # An upgrade invalidates a versioned bundle path, and the hook
-                # then fails open: every prompt goes unscanned.
-                if _is_outdated_hook_command(cmd, command):
-                    config[key] = "<COMMAND>"
-                    installed = _hook_command_executable(cmd)
-                    live = bool(installed) and os.path.exists(str(installed))
-                (stats.configured if live else stats.missing).append(event)
+                if existing is None:
+                    stats.missing.append(event)
+                else:
+                    installed = _hook_command_executable(existing)
+                    stats.command = existing
+                    live = True
+                    form_changed = ("args" in config) != (executable is not None)
+                    # An upgrade invalidates a versioned bundle path, and the hook
+                    # then fails open: every prompt goes unscanned.
+                    if _is_outdated_hook_command(existing, command, form_changed):
+                        config[key] = "<COMMAND>"
+                        live = bool(installed) and os.path.exists(str(installed))
+                    elif (
+                        form_changed
+                        and not overwrite
+                        and installed
+                        and "ggshield" in os.path.basename(installed)
+                        and (executable is None or installed.lower().endswith(".exe"))
+                    ):
+                        config[key] = "<COMMAND>"
+                        new_command = existing
+                        new_executable = None if executable is None else installed
+                    (stats.configured if live else stats.missing).append(event)
             elif value == "<COMMAND>":
                 # `overwrite` replaces whatever holds the slot.
                 held = cmd != "<COMMAND>" and not overwrite
@@ -453,7 +510,12 @@ def _fill_dict(
             if overwrite:
                 config[key] = value
             if config[key] == "<COMMAND>":
-                config[key] = command
+                if new_executable is None:
+                    config[key] = new_command
+                    config.pop("args", None)
+                else:
+                    config[key] = new_executable
+                    config["args"] = list(_HOOK_ARGV)
                 stats.added += 1
 
     return stats

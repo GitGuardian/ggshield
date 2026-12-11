@@ -117,6 +117,8 @@ def _redact_strings(value: Any, needles: List[str]) -> Any:
 class Claude(Agent):
     """Behavior specific to Claude Code."""
 
+    hook_exec_form_on_windows = True
+
     agent_activity_sources = [
         ClaudeActivitySource(),
         ClaudeSubagentMetaActivitySource(),

@@ -793,7 +793,7 @@ class TestAreHooksInstalledGlobally:
     """Unit tests for the are_hooks_installed_globally function."""
 
     @patch(
-        "ggshield.verticals.ai.installation.build_hook_command", return_value=COMMAND
+        "ggshield.verticals.ai.installation.hook_executable", return_value="ggshield"
     )
     @patch("ggshield.verticals.ai.installation.get_user_home_dir")
     def test_detects_installed_global_hooks(
@@ -850,11 +850,12 @@ class TestAreHooksInstalledGlobally:
         WHEN the status is read
         THEN it is not installed, and the dead command says why."""
         mock_home.return_value = tmp_path
-        stale = f"{tmp_path / 'ggshield-1.53.0' / 'ggshield'} secret scan ai-hook"
+        stale_executable = str(tmp_path / "ggshield-1.53.0" / "ggshield")
+        stale = f"{stale_executable} secret scan ai-hook"
 
         with patch(
-            "ggshield.verticals.ai.installation.build_hook_command",
-            return_value=stale,
+            "ggshield.verticals.ai.installation.hook_executable",
+            return_value=stale_executable,
         ):
             install_hooks("claude-code", mode="global")
 
@@ -883,6 +884,140 @@ class TestAreHooksInstalledGlobally:
         installed, command = are_hooks_installed_globally("cursor")
         assert installed is False
         assert command is None
+
+
+HOOK_ARGV = ["secret", "scan", "ai-hook"]
+CLAUDE_EVENTS = ("PreToolUse", "PostToolUse", "UserPromptSubmit")
+
+
+def _claude_config(hook: Dict[str, Any]) -> Dict[str, Any]:
+    return {
+        "hooks": {
+            event: [{"matcher": ".*", "hooks": [dict(hook)]}] for event in CLAUDE_EVENTS
+        }
+    }
+
+
+def _claude_hooks(config: Dict[str, Any]) -> List[Dict[str, Any]]:
+    return [config["hooks"][event][0]["hooks"][0] for event in CLAUDE_EVENTS]
+
+
+def _fill_claude(
+    config: Dict[str, Any], command: str, executable: Optional[str]
+) -> InstallationStats:
+    claude = Claude()
+    return _fill_dict(
+        config,
+        claude.settings_template,
+        command,
+        overwrite=False,
+        stats=InstallationStats(),
+        locator=claude.settings_locate,
+        executable=executable,
+    )
+
+
+class TestClaudeExecFormOnWindows:
+    """Claude Code runs a hook's command string through Git Bash on Windows,
+    which drops the backslashes of an unquoted path. There the hook names the
+    executable and its arguments separately, so no shell is involved."""
+
+    WIN_PATH = r"C:\Users\user\AppData\Local\Programs\ggshield\ggshield.exe"
+    EXEC_FORM = {"type": "command", "command": WIN_PATH, "args": HOOK_ARGV}
+
+    def test_install_writes_the_exec_form(self):
+        """GIVEN no Claude Code hook, on Windows
+        WHEN the hooks are installed
+        THEN each hook holds the executable in `command` and the arguments in `args`."""
+        config: Dict[str, Any] = {}
+        with patch("ggshield.verticals.ai.installation.os.name", "nt"):
+            _fill_claude(config, f"{self.WIN_PATH} secret scan ai-hook", self.WIN_PATH)
+
+        assert _claude_hooks(config) == [self.EXEC_FORM] * 3
+
+    def test_shell_form_hook_is_converted(self):
+        """GIVEN a Windows Claude Code hook written as one command string
+        WHEN the hooks are installed again from the same ggshield
+        THEN it is rewritten in the exec form."""
+        command = f"{self.WIN_PATH} secret scan ai-hook"
+        config = _claude_config({"type": "command", "command": command})
+        with patch("ggshield.verticals.ai.installation.os.name", "nt"):
+            _fill_claude(config, command, self.WIN_PATH)
+
+        assert _claude_hooks(config) == [self.EXEC_FORM] * 3
+
+    def test_shell_form_hook_on_another_live_ggshield_keeps_its_binary(
+        self, tmp_path: Path
+    ):
+        """GIVEN a Windows Claude Code hook written as one command string, on another live ggshield
+        WHEN the hooks are installed again
+        THEN it is rewritten in the exec form, still running that other ggshield."""
+        other = str(tmp_path / "ggshield.exe")
+        Path(other).write_text("")
+        config = _claude_config(
+            {"type": "command", "command": f"{other} secret scan ai-hook"}
+        )
+        with patch("ggshield.verticals.ai.installation.os.name", "nt"):
+            stats = _fill_claude(
+                config, f"{self.WIN_PATH} secret scan ai-hook", self.WIN_PATH
+            )
+
+        expected = {"type": "command", "command": other, "args": HOOK_ARGV}
+        assert _claude_hooks(config) == [expected] * 3
+        assert stats.configured == list(CLAUDE_EVENTS)
+
+    @pytest.mark.parametrize(
+        "script", [Path("ggshield-tools") / "run.cmd", Path("ggshield.cmd")]
+    )
+    def test_shell_form_hook_on_a_script_is_left_alone(
+        self, tmp_path: Path, script: Path
+    ):
+        """GIVEN a Windows Claude Code hook running a live script, not a ggshield executable
+        WHEN the hooks are installed again
+        THEN it is kept as one command string: the exec form cannot run a script."""
+        path = tmp_path / script
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("")
+        hook = {"type": "command", "command": f"{path} secret scan ai-hook"}
+        config = _claude_config(hook)
+        with patch("ggshield.verticals.ai.installation.os.name", "nt"):
+            _fill_claude(config, f"{self.WIN_PATH} secret scan ai-hook", self.WIN_PATH)
+
+        assert _claude_hooks(config) == [hook] * 3
+
+    def test_exec_form_hook_is_reported_as_a_command_line(self, tmp_path: Path):
+        """GIVEN a Windows Claude Code hook in the exec form, on a live binary
+        WHEN the hooks are installed again
+        THEN it is kept, counts as configured, and is reported as the command line it runs.
+        """
+        executable = str(tmp_path / "ggshield.exe")
+        Path(executable).write_text("")
+        command = f"{executable} secret scan ai-hook"
+        hook = {"type": "command", "command": executable, "args": HOOK_ARGV}
+        config = _claude_config(hook)
+        with patch("ggshield.verticals.ai.installation.os.name", "nt"):
+            stats = _fill_claude(config, command, executable)
+
+        assert _claude_hooks(config) == [hook] * 3
+        assert (stats.command, stats.configured) == (command, list(CLAUDE_EVENTS))
+
+    def test_dead_exec_form_hook_outside_windows_gets_the_shell_form(
+        self, tmp_path: Path
+    ):
+        """GIVEN a Claude Code hook in the exec form whose binary is gone, outside Windows
+        WHEN the hooks are installed again
+        THEN it is repointed as one command string, without the old `args`."""
+        config = _claude_config(
+            {
+                "type": "command",
+                "command": str(tmp_path / "gone" / "ggshield"),
+                "args": HOOK_ARGV,
+            }
+        )
+        with patch("ggshield.verticals.ai.installation.os.name", "posix"):
+            _fill_claude(config, COMMAND, None)
+
+        assert _claude_hooks(config) == [{"type": "command", "command": COMMAND}] * 3
 
 
 @contextlib.contextmanager
