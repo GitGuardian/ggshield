@@ -94,3 +94,24 @@ def test_zip_get_symlink_target(name: str, target: Optional[Path]):
     with ZipFile(BAD_ZIP_PATH) as zip:
         info = zip.getinfo(name)
         assert _zip_get_symlink_target(zip, info) == target
+
+
+def test_check_tar_content_rejects_escaping_hardlink_from_subdir(tmp_path: Path):
+    """
+    GIVEN a tar archive with a hardlink in a subdirectory whose linkname escapes the root
+    WHEN check_archive_content() is called
+    THEN it raises UnsafeArchive because tar hardlink targets are resolved from the archive root
+    """
+    import tarfile
+
+    archive = tmp_path / "hardlink_escape.tar"
+    with tarfile.open(archive, "w") as tf:
+        info = tarfile.TarInfo(name="a/b/evil-hardlink")
+        info.type = tarfile.LNKTYPE
+        info.linkname = "../outside"
+        tf.addfile(info)
+
+    with pytest.raises(UnsafeArchive) as exc_info:
+        check_archive_content(archive)
+
+    assert (Path("a/b/evil-hardlink"), Path("../outside")) in exc_info.value.bad_links
