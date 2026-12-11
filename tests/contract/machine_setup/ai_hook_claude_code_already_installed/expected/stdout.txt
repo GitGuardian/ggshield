@@ -1,0 +1,4 @@
+AI hooks
+Configuring ggshield AI hooks for 1 assistant: Claude Code
+Claude Code hooks already installed in {{home}}/.claude/settings.json
+Endpoints: skipped (disabled by GGSHIELD_NO_ENDPOINT_REGISTRATION)

@@ -1,0 +1,13 @@
+# Every ggshield hook is already in Cursor's hooks file: nothing is added.
+command:
+  [
+    machine,
+    setup,
+    --agent,
+    cursor,
+    --no-git-hooks,
+    --no-plugins,
+    --no-honeytokens,
+  ]
+env:
+  GGSHIELD_NO_ENDPOINT_REGISTRATION: '1'

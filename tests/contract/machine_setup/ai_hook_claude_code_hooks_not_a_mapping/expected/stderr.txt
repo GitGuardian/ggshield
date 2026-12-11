@@ -1,0 +1,1 @@
+Error: Failed to update {{home}}/.claude/settings.json: 'list' object has no attribute 'setdefault'. Please fix or remove the file before installing hooks.

@@ -1,0 +1,4 @@
+AI hooks
+Configuring ggshield AI hooks for 1 assistant: Cursor
+Cursor hooks successfully added in {{home}}/.cursor/hooks.json
+Endpoints: skipped (disabled by GGSHIELD_NO_ENDPOINT_REGISTRATION)

@@ -1,0 +1,13 @@
+# Comments, layout and other hooks of Vibe's TOML file are kept.
+command:
+  [
+    machine,
+    setup,
+    --agent,
+    vibe,
+    --no-git-hooks,
+    --no-plugins,
+    --no-honeytokens,
+  ]
+env:
+  GGSHIELD_NO_ENDPOINT_REGISTRATION: '1'

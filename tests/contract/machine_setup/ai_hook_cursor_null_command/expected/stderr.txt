@@ -1,0 +1,1 @@
+Error: Failed to update {{home}}/.cursor/hooks.json: argument of type 'NoneType' is not iterable. Please fix or remove the file before installing hooks.

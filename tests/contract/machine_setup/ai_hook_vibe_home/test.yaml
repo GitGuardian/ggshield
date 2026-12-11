@@ -1,0 +1,14 @@
+# VIBE_HOME moves Vibe's folder: the global hooks file is written there.
+command:
+  [
+    machine,
+    setup,
+    --agent,
+    vibe,
+    --no-git-hooks,
+    --no-plugins,
+    --no-honeytokens,
+  ]
+env:
+  GGSHIELD_NO_ENDPOINT_REGISTRATION: '1'
+  VIBE_HOME: '{{home}}/vibe-home'

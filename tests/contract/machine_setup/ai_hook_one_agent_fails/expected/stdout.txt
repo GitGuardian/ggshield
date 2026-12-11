@@ -1,0 +1,2 @@
+AI hooks
+Configuring ggshield AI hooks for 2 assistants: Claude Code, Cursor

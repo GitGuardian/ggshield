@@ -1,0 +1,4 @@
+AI hooks
+Configuring ggshield AI hooks for 1 assistant: Kiro
+Kiro hooks successfully added in {{home}}/.kiro/hooks/ggshield.json
+Endpoints: skipped (disabled by GGSHIELD_NO_ENDPOINT_REGISTRATION)

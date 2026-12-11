@@ -1,0 +1,1 @@
+Error: Failed to update {{home}}/.claude/settings.json: expected a list of objects at 'PreToolUse'. Please fix or remove the file before installing hooks.

@@ -1,0 +1,13 @@
+# A hook whose command is null: the file is not updated, with an error.
+command:
+  [
+    machine,
+    setup,
+    --agent,
+    cursor,
+    --no-git-hooks,
+    --no-plugins,
+    --no-honeytokens,
+  ]
+env:
+  GGSHIELD_NO_ENDPOINT_REGISTRATION: '1'

@@ -1,0 +1,10 @@
+{
+  "version": 2,
+  "hooks": {
+    "stop": [
+      {
+        "command": "./notify.sh"
+      }
+    ]
+  }
+}

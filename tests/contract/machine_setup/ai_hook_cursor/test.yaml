@@ -1,0 +1,13 @@
+# Installs the cursor AI hook in the settings file of the user's home.
+command:
+  [
+    machine,
+    setup,
+    --agent,
+    cursor,
+    --no-git-hooks,
+    --no-plugins,
+    --no-honeytokens,
+  ]
+env:
+  GGSHIELD_NO_ENDPOINT_REGISTRATION: '1'

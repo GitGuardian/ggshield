@@ -1,0 +1,1 @@
+Warning: Codex runs a hook only once you approve it. Start 'codex' and accept the hook review, otherwise these hooks are installed but scan nothing.

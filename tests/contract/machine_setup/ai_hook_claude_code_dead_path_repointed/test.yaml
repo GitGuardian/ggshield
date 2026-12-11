@@ -1,0 +1,14 @@
+# The hooks run a ggshield that no longer exists (a removed versioned bundle):
+# they are repointed at the running ggshield without --force.
+command:
+  [
+    machine,
+    setup,
+    --agent,
+    claude-code,
+    --no-git-hooks,
+    --no-plugins,
+    --no-honeytokens,
+  ]
+env:
+  GGSHIELD_NO_ENDPOINT_REGISTRATION: '1'

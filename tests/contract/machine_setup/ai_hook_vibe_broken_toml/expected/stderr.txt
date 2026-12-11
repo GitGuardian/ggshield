@@ -1,0 +1,1 @@
+Error: Failed to parse {{home}}/.vibe/hooks.toml: Expected ']]' at the end of an array declaration (at line 1, column 8). Please fix or remove the file before installing hooks.

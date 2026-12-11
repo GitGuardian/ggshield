@@ -1,0 +1,14 @@
+# Every ggshield hook is already in Vibe's hooks file: nothing is added. The
+# command is a TOML literal string, so a Windows path needs no escaping.
+command:
+  [
+    machine,
+    setup,
+    --agent,
+    vibe,
+    --no-git-hooks,
+    --no-plugins,
+    --no-honeytokens,
+  ]
+env:
+  GGSHIELD_NO_ENDPOINT_REGISTRATION: '1'

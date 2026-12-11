@@ -1,0 +1,7 @@
+exit_code: 0
+stdout: full
+stderr: full
+files:
+  home/.junie/config.json: data
+file_modes:
+  home/.junie/config.json: '0644'
