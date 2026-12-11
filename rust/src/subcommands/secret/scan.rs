@@ -4,7 +4,6 @@ pub mod config;
 pub mod docset;
 pub mod pre_commit;
 pub mod pre_push;
-pub mod repository_url;
 
 use clap::{ArgMatches, Args, Subcommand};
 

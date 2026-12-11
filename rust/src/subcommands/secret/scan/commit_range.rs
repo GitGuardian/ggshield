@@ -6,16 +6,15 @@ use std::mem::take;
 use gg_fs::has_binary_extension;
 use serde::Serialize;
 
-use crate::config::Sources;
+use crate::config::{Setting, Sources};
 use crate::error::Error;
 use crate::git::{
     FilePatch, GitError, MAX_FILES_PER_GIT_COMMAND, PatchEntry, PatchFileInfo, Repository,
-    parse_patch,
+    parse_patch, simplify_remote_url,
 };
 use crate::scan_pipeline::{
     Exclusions, InputItem, Origin, ReportScan, ScanInput, Scannable, SkipReason, Skipped, SubScan,
 };
-use crate::subcommands::secret::scan::repository_url::repository_url;
 
 /// The SHA that git hooks give in place of a commit that does not exist, such as
 /// the remote commit of a new branch.
@@ -142,6 +141,29 @@ impl RepositoryMetadata {
             machine_hostname,
         })
     }
+}
+
+/// Returns the remote URL of `repository` without its scheme, credentials, port
+/// and `.git` suffix. Without a remote, or if `git remote` fails, the URL of
+/// `GITGUARDIAN_GIT_REMOTE_FALLBACK_URL`, if it is set.
+///
+/// `None` is a repository without a URL. The error is a git failure other than a
+/// failed command, such as a timeout.
+fn repository_url(repository: &Repository, sources: &Sources) -> Result<Option<String>, Error> {
+    let remote_url = match repository.remote_url() {
+        Ok(url) => url,
+        Err(GitError::Failed { .. } | GitError::Io(_)) => None,
+        Err(error) => return Err(error.into()),
+    };
+    if let Some(url) = remote_url {
+        return Ok(Some(simplify_remote_url(&url)));
+    }
+    let fallback_url = sources
+        .setting::<String, _>(Setting::new().variable("GITGUARDIAN_GIT_REMOTE_FALLBACK_URL"))?;
+    Ok(fallback_url
+        .value()
+        .filter(|url| !url.is_empty())
+        .map(|url| simplify_remote_url(url)))
 }
 
 impl<'command> CommitRange<'command> {
