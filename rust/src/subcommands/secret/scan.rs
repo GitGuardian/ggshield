@@ -1,4 +1,5 @@
 pub mod ai_hook;
+pub mod commit_range;
 pub mod config;
 pub mod docset;
 pub mod pre_commit;
@@ -15,6 +16,10 @@ use crate::subcommands::secret::scan::config::SecretScanArgs;
 use crate::subcommands::secret::scan::docset::SecretScanDocsetArgs;
 use crate::subcommands::secret::scan::pre_commit::SecretScanPreCommitArgs;
 use crate::ui::Ui;
+
+/// The hooks of the pre-commit framework that the `SKIP` variable can name to skip
+/// ggshield.
+const SKIPPED_HOOK_NAMES: [&str; 2] = ["ggshield", "ggshield-push"];
 
 /// The arguments of `ggshield secret scan`. Its options are also accepted after the
 /// scan command, as Python accepts them on both.
@@ -132,4 +137,15 @@ fn check_max_commits_for_hook(sources: &Sources, ui: &Ui) -> Result<(), Error> {
         ));
     }
     Ok(())
+}
+
+/// Whether the `SKIP` variable of the pre-commit framework names a ggshield hook.
+/// It holds hook names separated by commas.
+pub fn hook_skip_requested(sources: &Sources) -> Result<bool, Error> {
+    let skip = sources.setting::<String, _>(Setting::new().variable("SKIP"))?;
+    Ok(skip.value().is_some_and(|names| {
+        names
+            .split(',')
+            .any(|name| SKIPPED_HOOK_NAMES.contains(&name.trim().to_lowercase().as_str()))
+    }))
 }

@@ -3,27 +3,21 @@
 use std::mem::take;
 
 use clap::Args;
-use serde::Serialize;
 
 use crate::cli::CommandInfo;
 use crate::config::{Config, Setting, Sources};
 use crate::error::Error;
-use crate::git::{
-    FilePatch, GitError, MAX_FILES_PER_GIT_COMMAND, PatchEntry, Repository, Tree, parse_patch,
-};
+use crate::git::{MAX_FILES_PER_GIT_COMMAND, Repository, Tree};
 use crate::scan_pipeline::{
-    ApiScanner, Exclusions, InputItem, Origin, OutputFormat, Pipeline, ReportScan, ScanInput,
-    Scannable, Scanner, SkipReason, Skipped, Summary, output_handlers,
+    ApiScanner, Exclusions, InputItem, OutputFormat, Pipeline, ReportScan, ScanInput, Scanner,
+    Summary, output_handlers,
 };
 use crate::services::Services;
 use crate::subcommands;
+use crate::subcommands::secret::scan::commit_range::{RepositoryMetadata, patch_items};
 use crate::subcommands::secret::scan::config::{FailOnServerErrorArgs, SecretScanArgs};
-use crate::subcommands::secret::scan::repository_url::repository_url;
+use crate::subcommands::secret::scan::hook_skip_requested;
 use crate::telemetry::{ScanOptions, Telemetry, machine_hostname};
-
-/// The hooks of the pre-commit framework that the `SKIP` variable can name to skip
-/// ggshield.
-const SKIPPED_HOOK_NAMES: [&str; 2] = ["ggshield", "ggshield-push"];
 
 /// The reference of the commit being merged while a merge with conflicts is in
 /// progress.
@@ -77,7 +71,7 @@ pub fn run(
     secret_scan_config.fail_on_server_error = fail_on_server_error;
     let exclusions = Exclusions::new(secret_scan_config.ignored_paths.iter().map(String::as_str))?;
     services.require_token(&secret_scan_config.global)?;
-    if skip_requested(sources)? {
+    if hook_skip_requested(sources)? {
         services
             .ui
             .warning("Skipping ggshield hook based on SKIP environment variable.");
@@ -115,17 +109,6 @@ pub fn run(
     Ok(summary)
 }
 
-/// Whether the `SKIP` variable of the pre-commit framework names the hook. It
-/// holds hook names separated by commas.
-fn skip_requested(sources: &Sources) -> Result<bool, Error> {
-    let skip = sources.setting::<String, _>(Setting::new().variable("SKIP"))?;
-    Ok(skip.value().is_some_and(|names| {
-        names
-            .split(',')
-            .any(|name| SKIPPED_HOOK_NAMES.contains(&name.trim().to_lowercase().as_str()))
-    }))
-}
-
 /// Returns the branch being merged into the current one, if a merge is in
 /// progress and `--scan-all-merge-files` is not set: `MERGE_HEAD` while the merge
 /// has conflicts, or else the last word of `GIT_REFLOG_ACTION` if its first word
@@ -160,21 +143,7 @@ pub struct StagedChanges<'command> {
     exclusions: &'command Exclusions,
     /// During a merge, the paths to read. `None` reads all the staged changes.
     merge_paths: Option<Vec<String>>,
-    /// The URL of the repository, as its remotes give it.
-    repository_url: Option<String>,
-    /// The hostname of the machine, if the scan requests send it.
-    machine_hostname: Option<String>,
-}
-
-/// What a scan reports about the staged changes.
-#[derive(Serialize)]
-pub struct StagedChangesMetadata {
-    #[serde(rename = "mode")]
-    mode: &'static str,
-    #[serde(rename = "GGShield-Repository-URL")]
-    repository_url: Option<String>,
-    #[serde(rename = "GGShield-Machine-Hostname")]
-    machine_hostname: Option<String>,
+    metadata: RepositoryMetadata,
 }
 
 impl<'command> StagedChanges<'command> {
@@ -197,8 +166,7 @@ impl<'command> StagedChanges<'command> {
             repository,
             exclusions,
             merge_paths,
-            repository_url: repository_url(repository, sources)?,
-            machine_hostname,
+            metadata: RepositoryMetadata::new("pre_commit", repository, machine_hostname, sources)?,
         })
     }
 
@@ -206,14 +174,7 @@ impl<'command> StagedChanges<'command> {
     /// without paths.
     fn items(&self, paths: &[String]) -> Result<Vec<InputItem>, Error> {
         let output = self.repository.staged_patch(paths)?;
-        let entries =
-            parse_patch(&output, |path| self.exclusions.is_excluded(path)).map_err(|source| {
-                GitError::InvalidPatch {
-                    revision: STAGED.to_string(),
-                    source,
-                }
-            })?;
-        Ok(entries.into_iter().map(input_item).collect())
+        patch_items(&output, STAGED, self.exclusions, &ReportScan::Command)
     }
 }
 
@@ -239,41 +200,13 @@ fn conflicting_paths(
         .collect())
 }
 
-/// Returns the input item of a patch entry: the hunks of a file, or a skipped
-/// binary file.
-fn input_item(entry: PatchEntry) -> InputItem {
-    let origin = |path: &str| Origin {
-        name: format!("commit://{STAGED}/{path}"),
-        path: Some(path.to_string()),
-        scan: ReportScan::Command,
-    };
-    match entry {
-        PatchEntry::File(FilePatch { path, content, .. }) => {
-            InputItem::Scannable(Scannable::patch(origin(&path), content))
-        }
-        PatchEntry::Binary(path) => {
-            let path = path.unwrap_or_default();
-            InputItem::Skipped(Skipped {
-                origin: origin(&path),
-                reason: SkipReason::Binary {
-                    known_format: gg_fs::has_binary_extension(&path),
-                },
-            })
-        }
-    }
-}
-
 impl ScanInput for StagedChanges<'_> {
-    type Metadata = StagedChangesMetadata;
+    type Metadata = RepositoryMetadata;
 
     const SCAN_TYPE: &'static str = "pre-commit";
 
     fn metadata(&self) -> Self::Metadata {
-        StagedChangesMetadata {
-            mode: "pre_commit",
-            repository_url: self.repository_url.clone(),
-            machine_hostname: self.machine_hostname.clone(),
-        }
+        self.metadata.clone()
     }
 
     fn total(&self) -> Option<usize> {
@@ -296,29 +229,5 @@ impl ScanInput for StagedChanges<'_> {
                 Ok(items) => items.into_iter().map(Ok).collect::<Vec<_>>(),
                 Err(error) => vec![Err(error)],
             })
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use yare::parameterized;
-
-    use super::*;
-
-    /// GIVEN a binary file of a patch
-    /// WHEN it becomes an input item
-    /// THEN it is skipped, as a known format only if its extension is one.
-    #[parameterized(
-        known_format = { "logo.png", true },
-        unknown_format = { "data.dat", false },
-    )]
-    fn a_binary_file_is_skipped(path: &str, known_format: bool) {
-        let InputItem::Skipped(skipped) = input_item(PatchEntry::Binary(Some(path.to_string())))
-        else {
-            panic!("a binary file is skipped");
-        };
-
-        assert_eq!(skipped.origin.name, format!("commit://staged/{path}"));
-        assert_eq!(skipped.reason, SkipReason::Binary { known_format });
     }
 }
