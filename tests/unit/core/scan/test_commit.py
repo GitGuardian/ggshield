@@ -5,6 +5,7 @@ from typing import Callable, List, Tuple
 import pytest
 
 from ggshield.core.filter import init_exclusion_regexes
+from ggshield.core.lines import get_lines_from_content
 from ggshield.core.scan import Commit
 from ggshield.utils.git_shell import Filemode
 from tests.conftest import is_windows
@@ -415,6 +416,37 @@ def test_from_sha_gets_right_content_for_conflicts(tmp_path):
 +Solve conflict
 """.strip()
     )
+
+
+def test_from_sha_line_numbers_of_conflicts_in_several_hunks(tmp_path):
+    """
+    GIVEN a merge commit solving two conflicts far apart in the same file
+    WHEN Commit.get_files() is called
+    THEN the lines of every hunk keep their line number in the file
+    """
+    repo = Repository.create(tmp_path)
+    path = tmp_path / "app.txt"
+
+    def commit_file(changes: dict, ending: str = "\n") -> None:
+        lines = [changes.get(x, f"line {x}") for x in range(1, 41)]
+        path.write_text("\n".join(lines) + ending)
+        repo.add(path)
+        repo.create_commit()
+
+    commit_file({})
+    repo.create_branch("side")
+    commit_file({2: "side 2", 35: "side 35"})
+    repo.checkout("main")
+    commit_file({2: "main 2", 35: "main 35"})
+    with pytest.raises(subprocess.CalledProcessError):
+        repo.git("merge", "side")
+    commit_file({2: "solved 2", 35: "solved 35"})
+
+    (file,) = Commit.from_sha(repo.get_top_sha(), cwd=tmp_path).get_files()
+    lines = get_lines_from_content(file.content, file.filemode)
+
+    added = {x.content: x.post_index for x in lines if x.content.startswith("+")}
+    assert added == {"+solved 2": 2, "+solved 35": 35}
 
 
 def test_from_sha_files_matches_content(tmp_path):
