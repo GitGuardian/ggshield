@@ -38,7 +38,7 @@ def clean_url(url: str, warn: bool = False) -> ParseResult:
     """
     parsed_url = urlparse(url)
     if parsed_url.path.endswith("/"):
-        parsed_url = parsed_url._replace(path=parsed_url.path[:-1])
+        parsed_url = parsed_url._replace(path=parsed_url.path.rstrip("/"))
     if parsed_url.path.endswith("/v1"):
         parsed_url = parsed_url._replace(path=parsed_url.path[:-3])
         if warn:
