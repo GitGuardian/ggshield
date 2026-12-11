@@ -9,6 +9,7 @@ key are turned back into placeholders.
 from __future__ import annotations
 
 import re
+import shlex
 import subprocess
 import threading
 import time
@@ -43,11 +44,16 @@ def run(
     server: MockServer,
     sandbox_root: Path,
 ) -> Outputs:
-    """Run `ggshield` + the test's arguments in a sandbox at `sandbox_root`."""
+    """Run `ggshield` (or the test's `program`) + the test's arguments in a
+    sandbox at `sandbox_root`."""
     sandbox = Sandbox.create(sandbox_root)
     with server as mock:
         placeholders = Placeholders.for_run(sandbox, mock.url).with_value(
             "ggshield", _hook_executable(ggshield)
+        )
+        # The ggshield under test, for a git hook script in work/
+        placeholders = placeholders.with_value(
+            "ggshield_command", _shell_command(ggshield)
         )
         # Requests are matched and recorded with placeholders, as
         # api_calls.yaml stores them
@@ -72,8 +78,9 @@ def run(
             if spec.browser is not None
             else None
         )
+        program = [spec.program] if spec.program else ggshield
         exit_code, stdout, stderr = _run_command(
-            ggshield + placeholders.expand_value(spec.command),
+            program + placeholders.expand_value(spec.command),
             cwd,
             env,
             placeholders.expand(spec.stdin).encode() if spec.stdin else b"",
@@ -121,6 +128,12 @@ def _hook_executable(ggshield: List[str]) -> str:
 
         return str(Path(package.__file__).parent / "__main__.py")
     return str(Path(ggshield[0]).resolve())
+
+
+def _shell_command(argv: List[str]) -> str:
+    """A command as a POSIX shell command line. Git runs hooks with sh on
+    Windows too, so the program is written with forward slashes."""
+    return shlex.join([Path(argv[0]).as_posix(), *argv[1:]])
 
 
 def _run_command(

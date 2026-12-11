@@ -1,0 +1,14 @@
+# Two new commits with max_commits_for_hook: 1 in the local config: only the last
+# one is scanned, so the secret of the first one is not found.
+setup:
+  - [git, init, -q]
+  - [git, add, notes.txt]
+  - [git, commit, -q, -m, base]
+  - [git, update-ref, refs/remotes/origin/main, HEAD]
+  - [git, add, config.env]
+  - [git, commit, -q, -m, add config]
+  - [git, add, CHANGELOG.md]
+  - [git, commit, -q, -m, add changelog]
+command: [secret, scan, pre-push, origin, https://example.com/repo.git]
+stdin: |
+  refs/heads/main e9e465739f892f3fc071b9754335c4ebe1ccf6a0 refs/heads/main 6eaad3d9b1268c8baa4ae402594ddd467d48f700

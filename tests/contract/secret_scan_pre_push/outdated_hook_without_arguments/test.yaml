@@ -1,0 +1,13 @@
+# The hook passes no arguments: a warning says the hook is outdated, and the
+# remote is taken to be origin.
+setup:
+  - [git, init, -q]
+  - [git, add, notes.txt]
+  - [git, commit, -q, -m, base]
+  - [git, update-ref, refs/remotes/origin/main, HEAD]
+  - [git, checkout, -q, -b, feature]
+  - [git, add, config.env]
+  - [git, commit, -q, -m, add config]
+command: [secret, scan, pre-push]
+stdin: |
+  refs/heads/feature 059f25fbc8057f313711cf6cdd42666ffcab77a9 refs/heads/feature 0000000000000000000000000000000000000000

@@ -1,0 +1,11 @@
+# A commit adds a file in Latin-1 with a secret.
+setup:
+  - [git, init, -q]
+  - [git, add, notes.txt]
+  - [git, commit, -q, -m, base]
+  - [git, update-ref, refs/remotes/origin/main, HEAD]
+  - [git, add, legacy.env]
+  - [git, commit, -q, -m, add legacy]
+command: [secret, scan, pre-push, origin, https://example.com/repo.git]
+stdin: |
+  refs/heads/main e1769f74aaba08a552d210a8194eb27f0790902c refs/heads/main 6eaad3d9b1268c8baa4ae402594ddd467d48f700

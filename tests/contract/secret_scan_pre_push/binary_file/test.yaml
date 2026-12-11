@@ -1,0 +1,12 @@
+# A commit adds two binary files next to a text file: data.dat and logo.png are
+# not sent.
+setup:
+  - [git, init, -q]
+  - [git, add, notes.txt]
+  - [git, commit, -q, -m, base]
+  - [git, update-ref, refs/remotes/origin/main, HEAD]
+  - [git, add, data.dat, logo.png, changes.txt]
+  - [git, commit, -q, -m, add files]
+command: [secret, scan, pre-push, origin, https://example.com/repo.git]
+stdin: |
+  refs/heads/main 8d457ae4c1d99afe202235faf656e9b3b041a74d refs/heads/main 6eaad3d9b1268c8baa4ae402594ddd467d48f700

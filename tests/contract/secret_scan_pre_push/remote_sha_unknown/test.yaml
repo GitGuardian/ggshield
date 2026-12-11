@@ -1,0 +1,12 @@
+# The remote SHA is not in the local repository: the push is handled like a new
+# branch, and the commits that no origin branch has are scanned.
+setup:
+  - [git, init, -q]
+  - [git, add, notes.txt]
+  - [git, commit, -q, -m, base]
+  - [git, update-ref, refs/remotes/origin/main, HEAD]
+  - [git, add, config.env]
+  - [git, commit, -q, -m, add config]
+command: [secret, scan, pre-push, origin, https://example.com/repo.git]
+stdin: |
+  refs/heads/main 059f25fbc8057f313711cf6cdd42666ffcab77a9 refs/heads/main 1111111111111111111111111111111111111111

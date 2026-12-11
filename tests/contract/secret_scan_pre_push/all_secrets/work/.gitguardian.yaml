@@ -1,0 +1,5 @@
+version: 2
+secret:
+  ignored_matches:
+    - name: contract test
+      match: 00a48f033f342801618d08ab70903e7a44872edb27ef643acce698ddc6b7d4fe

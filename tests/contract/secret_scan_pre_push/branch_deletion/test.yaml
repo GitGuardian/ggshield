@@ -1,0 +1,11 @@
+# Deletion of a remote branch (local SHA all zeros): nothing is scanned.
+setup:
+  - [git, init, -q]
+  - [git, add, notes.txt]
+  - [git, commit, -q, -m, base]
+  - [git, update-ref, refs/remotes/origin/main, HEAD]
+  - [git, add, config.env]
+  - [git, commit, -q, -m, add config]
+command: [secret, scan, pre-push, origin, https://example.com/repo.git]
+stdin: |
+  (delete) 0000000000000000000000000000000000000000 refs/heads/old 6eaad3d9b1268c8baa4ae402594ddd467d48f700

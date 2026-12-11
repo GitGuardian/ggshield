@@ -1,0 +1,8 @@
+# Run outside a git repository, with refs on stdin: the command fails before
+# calling the API.
+# Python fails with the error of git rev-list, exit code 128, and the path of
+# git: only an error is required. stdout is blank: Python prints two blank
+# lines before the error.
+command: [secret, scan, pre-push, origin, https://example.com/repo.git]
+stdin: |
+  refs/heads/main aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa refs/heads/main bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb

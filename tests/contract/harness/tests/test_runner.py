@@ -138,6 +138,34 @@ def test_command_runs_in_cwd(tmp_path: Path) -> None:
     assert outputs.stdout.replace("\\", "/") == "{{work}}/src/app\n"
 
 
+def test_program_runs_instead_of_ggshield(tmp_path: Path) -> None:
+    """
+    GIVEN a test with `program: git` and a hook script in work/ that runs
+    {{ggshield_command}}
+    WHEN the command runs a git command that calls the hook
+    THEN git runs the hook, and the hook runs the ggshield under test
+    """
+    hook = tmp_path / "test" / "work" / "hooks" / "pre-commit"
+    hook.parent.mkdir(parents=True)
+    hook.write_text("#!/bin/sh\n{{ggshield_command}}\n")
+    hook.chmod(0o755)
+
+    outputs = run(
+        Spec(
+            command=["commit", "-q", "--allow-empty", "-m", "x"],
+            setup=[["git", "init", "-q"], ["git", "config", "core.hooksPath", "hooks"]],
+            program="git",
+        ),
+        tmp_path / "test",
+        [sys.executable, "-c", "print('ggshield under test')"],
+        ReplayMockServer([]),
+        tmp_path / "sandbox",
+    )
+
+    assert outputs.exit_code == 0, outputs.stderr
+    assert outputs.stdout + outputs.stderr == "ggshield under test\n"
+
+
 def test_missing_cwd_is_reported(tmp_path: Path) -> None:
     """
     GIVEN a test whose `cwd` folder does not exist after setup

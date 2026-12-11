@@ -1,0 +1,12 @@
+# SKIP=ggshield is read before the refs: no outdated-hook warning, though the
+# hook passes no arguments, and stdin is not read.
+setup:
+  - [git, init, -q]
+  - [git, add, notes.txt]
+  - [git, commit, -q, -m, base]
+  - [git, update-ref, refs/remotes/origin/main, HEAD]
+  - [git, add, config.env]
+  - [git, commit, -q, -m, add config]
+env:
+  SKIP: ggshield
+command: [secret, scan, pre-push]

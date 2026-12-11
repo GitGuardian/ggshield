@@ -1,0 +1,13 @@
+# The remote ref is all zeros in PRE_COMMIT_TO_REF: every commit up to the local
+# one is scanned, up to max_commits_for_hook.
+setup:
+  - [git, init, -q]
+  - [git, add, notes.txt]
+  - [git, commit, -q, -m, base]
+  - [git, update-ref, refs/remotes/origin/main, HEAD]
+  - [git, add, config.env]
+  - [git, commit, -q, -m, add config]
+env:
+  PRE_COMMIT_FROM_REF: 059f25fbc8057f313711cf6cdd42666ffcab77a9
+  PRE_COMMIT_TO_REF: '0000000000000000000000000000000000000000'
+command: [secret, scan, pre-push]

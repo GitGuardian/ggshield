@@ -58,12 +58,14 @@ record_api: false # optional: api_calls.yaml is hand-written, see below
 browser: # optional: the harness answers a web login, see "OAuth logins"
   code: contract-test-code
 skip_on_windows: hidden prompts read the console on Windows # optional
+program: git # optional: runs `git <command>` instead of ggshield, see "Git hooks"
 ```
 
 Placeholders, replaced as plain text in the command, env, stdin and text files
 of `work/`, and turned back into placeholders in the outputs: `{{work}}`,
 `{{home}}`, `{{config}}`, `{{cache}}`, `{{data}}` (ggshield's folders),
-`{{tmp}}` (the test's temporary root, also `TMPDIR`) and `{{mock_url}}`. The
+`{{tmp}}` (the test's temporary root, also `TMPDIR`), `{{mock_url}}` and
+`{{ggshield_version}}` (`__version__`, which reports such as SARIF name). The
 most specific placeholder wins: a file in the cache shows as `{{cache}}/...`,
 not `{{tmp}}/cache/...`. A value URL-encoded (a URL inside a query) is turned
 back into its own placeholder, `{{mock_url:urlencoded}}` for example, so the
@@ -84,6 +86,18 @@ is the same everywhere: `LOGNAME`, `USER`, `LNAME` and `USERNAME` are set to
 `GGShield-Command-Id` header on every run, and JSON output repeats it. When the
 command sent exactly one id to the mock, that id shows as `{{command_id}}` in
 outputs and written files.
+
+## Git hooks
+
+A hook command (`secret scan pre-push`) can also be run as git runs it. With
+`program: git`, the command runs `git` instead of ggshield, `git push` for
+example. The hook script, in `work/`, calls `{{ggshield_command}}`: the
+ggshield under test, as a shell command line (`<python> -m ggshield` or the
+Rust binary, with forward slashes, since git runs hooks with `sh` on Windows
+too). `{{ggshield}}` is another value: the path ggshield writes into the hooks
+it installs, which Python cannot run on its own. Setup points `core.hooksPath` to the script's folder, and the script
+must be executable. A remote is a bare repository in `{{tmp}}`, which is not
+compared.
 
 ## Running
 

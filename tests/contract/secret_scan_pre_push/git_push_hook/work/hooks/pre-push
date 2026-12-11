@@ -1,0 +1,2 @@
+#!/bin/sh
+{{ggshield_command}} secret scan pre-push "$@"

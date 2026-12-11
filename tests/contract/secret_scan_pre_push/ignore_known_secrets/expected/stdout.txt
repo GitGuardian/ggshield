@@ -1,0 +1,10 @@
+
+commit 059f25fbc8057f313711cf6cdd42666ffcab77a9
+Author: Contract Test <contract-test@example.com>
+Date: Thu Jan 1 00:00:00 2026 +0000
+
+> commit://059f25fbc8057f313711cf6cdd42666ffcab77a9/config.env: 0 secrets detected
+>                                                               1 secret ignored - use the `--all-secrets` option to display it
+
+Warning: 1 secret ignored because it is already known by your GitGuardian dashboard and you used the `--ignore-known-secrets` option.
+

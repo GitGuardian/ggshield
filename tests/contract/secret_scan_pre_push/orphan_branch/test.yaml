@@ -1,0 +1,12 @@
+# Push of a new orphan branch: its root commit has no parent, and is scanned.
+setup:
+  - [git, init, -q]
+  - [git, add, notes.txt]
+  - [git, commit, -q, -m, base]
+  - [git, update-ref, refs/remotes/origin/main, HEAD]
+  - [git, checkout, -q, --orphan, other]
+  - [git, add, config.env]
+  - [git, commit, -q, -m, orphan]
+command: [secret, scan, pre-push, origin, https://example.com/repo.git]
+stdin: |
+  refs/heads/other 0ddf391b254e1dc4b0352928002d2b9df3b0efe0 refs/heads/other 0000000000000000000000000000000000000000

@@ -1,0 +1,13 @@
+# PRE_COMMIT_FROM_REF names a commit that does not exist: the commits can't be
+# listed, a warning is shown and the push is allowed.
+setup:
+  - [git, init, -q]
+  - [git, add, notes.txt]
+  - [git, commit, -q, -m, base]
+  - [git, update-ref, refs/remotes/origin/main, HEAD]
+  - [git, add, config.env]
+  - [git, commit, -q, -m, add config]
+env:
+  PRE_COMMIT_FROM_REF: deadbeefdeadbeefdeadbeefdeadbeefdeadbeef
+  PRE_COMMIT_TO_REF: 059f25fbc8057f313711cf6cdd42666ffcab77a9
+command: [secret, scan, pre-push]

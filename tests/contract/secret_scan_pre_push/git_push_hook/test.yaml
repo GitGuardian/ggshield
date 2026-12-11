@@ -1,0 +1,16 @@
+# git push runs the pre-push hook, which calls the ggshield under test with the
+# arguments and stdin git gives it. The pushed commit adds a secret: ggshield
+# blocks the push, and git fails. With a remote, ggshield also sends its URL in
+# the GGShield-Repository-URL header.
+setup:
+  - [git, init, -q]
+  - [git, init, -q, --bare, '{{tmp}}/remote.git']
+  - [git, remote, add, origin, '{{tmp}}/remote.git']
+  - [git, add, notes.txt]
+  - [git, commit, -q, -m, base]
+  - [git, push, -q, origin, main]
+  - [git, config, core.hooksPath, hooks]
+  - [git, add, config.env]
+  - [git, commit, -q, -m, add config]
+program: git
+command: [push, origin, main]
