@@ -565,6 +565,10 @@ class Agent(ABC):
         """
         return iter(())
 
+    hook_exec_form_on_windows: ClassVar[bool] = False
+    """Whether, on Windows, the hook is written as an executable and its
+    arguments, which the agent runs without a shell."""
+
     agent_activity_sources: ClassVar[List["ActivitySource"]] = []
     """Subclasses set this to the list of agent-activity sources they expose.
 
