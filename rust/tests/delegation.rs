@@ -239,6 +239,44 @@ mod unix {
         assert_eq!(out.stderr, "on-stderr\n");
     }
 
+    /// GIVEN a fake `ggshield-py` next to the dispatcher
+    /// WHEN the native hook command runs with `GGSHIELD_FORCE_PYTHON` unset, off and on
+    /// THEN only a value other than empty, `0` or `false` sends it to `ggshield-py`.
+    #[test]
+    fn the_force_python_variable_delegates_native_commands() {
+        let bundle = fake_bundle(0);
+        let config = tempfile::tempdir().expect("tempdir");
+
+        let run_hook = |force_python: Option<&str>| {
+            let mut command = std::process::Command::new(bundle.path().join("ggshield"));
+            command
+                .args(["secret", "scan", "ai-hook"])
+                .env("GG_CONFIG_DIR", config.path())
+                .env("GG_CACHE_DIR", config.path().join("cache"))
+                .env("GITGUARDIAN_API_KEY", "")
+                .env("GITGUARDIAN_DONT_LOAD_ENV", "1")
+                .env_remove("GGSHIELD_FORCE_PYTHON")
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::piped());
+            if let Some(value) = force_python {
+                command.env("GGSHIELD_FORCE_PYTHON", value);
+            }
+            let out = super::spawn_once_written(&mut command)
+                .wait_with_output()
+                .expect("run");
+            String::from_utf8_lossy(&out.stdout).to_string()
+        };
+
+        for off in [None, Some(""), Some("0"), Some("false"), Some("FALSE")] {
+            assert!(!run_hook(off).contains("argv:"), "{off:?} delegated");
+        }
+        assert_eq!(
+            run_hook(Some("1")),
+            "argv:secret\nargv:scan\nargv:ai-hook\nstdin:\n"
+        );
+    }
+
     /// GIVEN a symlink in an unrelated directory pointing at the bundled dispatcher
     /// WHEN the dispatcher is invoked through that symlink
     /// THEN the launcher next to the symlink's *target* is the one that runs, argv
