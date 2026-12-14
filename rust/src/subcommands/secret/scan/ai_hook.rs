@@ -14,6 +14,8 @@
 mod api;
 mod binary_extensions;
 mod censor;
+#[cfg(unix)]
+mod codex_sqlite;
 pub mod config;
 mod context;
 mod debounce;

@@ -82,6 +82,9 @@ yaml-edit = { version = "0.3.6", default-features = false }
 # tree transitively; std exposes none of them.
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
+# The AI hook's session helper rewrites Codex's SQLite copies of a thread.
+# `bundled` compiles SQLite in: the static musl build has none to link.
+rusqlite = { version = "0.44", features = ["bundled"] }
 
 # Ctrl-C has to be handed to the child, which needs SetConsoleCtrlHandler. The
 # machine identity reads the hostname and username as Python does
