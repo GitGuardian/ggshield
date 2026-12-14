@@ -87,7 +87,7 @@ struct Job {
 
 /// The agents whose session files the helper knows, on the systems it writes on.
 fn supports(agent: Agent) -> bool {
-    cfg!(unix) && matches!(agent, Agent::Claude | Agent::Codex)
+    cfg!(unix) && matches!(agent, Agent::Claude | Agent::Codex | Agent::Cursor)
 }
 
 /// Starts the helper for `secrets` without waiting for it, and returns whether
@@ -117,7 +117,18 @@ fn job(payloads: &[Payload], secrets: &[Secret]) -> Option<Vec<u8>> {
         .map(|payload| &payload.raw)
         .find(|raw| non_empty_str(raw, "/transcript_path").is_some())?;
     let transcript_path = PathBuf::from(non_empty_str(raw, "/transcript_path")?);
-    let session_id = non_empty_str(raw, "/session_id").unwrap_or("");
+    // Cursor names its session a conversation.
+    let session_id = match agent {
+        Agent::Cursor => non_empty_str(raw, "/conversation_id"),
+        _ => non_empty_str(raw, "/session_id"),
+    }
+    .unwrap_or("");
+    // The hook says it cleans the file, so the helper must accept it.
+    if agent == Agent::Cursor
+        && !super::cursor_transcript::is_transcript(&transcript_path, session_id)
+    {
+        return None;
+    }
     let subagent_transcript_path = match (agent, non_empty_str(raw, "/agent_id")) {
         (Agent::Claude, Some(agent_id)) if !session_id.is_empty() => Some(
             transcript_path
@@ -287,12 +298,14 @@ fn session_root(agent: Agent) -> Option<PathBuf> {
     match agent {
         Agent::Claude => Some(config_dir("CLAUDE_CONFIG_DIR", ".claude")?.join("projects")),
         Agent::Codex => Some(config_dir("CODEX_HOME", ".codex")?.join("sessions")),
+        Agent::Cursor => super::cursor_transcript::root(),
         _ => None,
     }
 }
 
-/// Codex names a rollout `rollout-<timestamp>-<session_id>.jsonl`, and the
-/// sessions folder holds nothing else of the event's.
+/// Whether the transcript is the event's own. Codex names a rollout
+/// `rollout-<timestamp>-<session_id>.jsonl`, and the sessions folder holds
+/// nothing else of the event's.
 fn is_session_file_name(agent: Agent, job: &Job) -> bool {
     match agent {
         Agent::Codex => {
@@ -302,6 +315,9 @@ fn is_session_file_name(agent: Agent, job: &Job) -> bool {
                     .file_name()
                     .and_then(|name| name.to_str())
                     .is_some_and(|name| name.ends_with(&format!("-{}.jsonl", job.session_id)))
+        }
+        Agent::Cursor => {
+            super::cursor_transcript::is_transcript(&job.transcript_path, &job.session_id)
         }
         _ => true,
     }
@@ -547,7 +563,7 @@ mod tests {
     /// GIVEN a Claude Code PostToolUse whose large output was saved to a file
     /// WHEN the hook builds the job
     /// THEN it names the transcript, the session and that file, and carries the
-    /// values; a Cursor event or one without a transcript gives none.
+    /// values; a Vibe event or one without a transcript gives none.
     #[test]
     fn job_reads_the_session_files_from_the_event() {
         let raw = json!({
@@ -582,7 +598,7 @@ mod tests {
         let codex = super::job(&[payload(Agent::Codex, raw.clone())], &secrets).expect("job");
         let codex: Job = serde_json::from_slice(&codex).expect("job json");
         assert_eq!(codex.subagent_transcript_path, None);
-        assert!(super::job(&[payload(Agent::Cursor, raw)], &secrets).is_none());
+        assert!(super::job(&[payload(Agent::Vibe, raw)], &secrets).is_none());
         let no_transcript = json!({"session_id": "abc", "transcript_path": null});
         assert!(super::job(&[payload(Agent::Codex, no_transcript)], &secrets).is_none());
     }
@@ -816,6 +832,69 @@ mod tests {
             .query_row("SELECT item_json FROM thread_items", [], |row| row.get(0))
             .expect("item");
         assert!(!item.contains("FakeValue"), "{item}");
+    }
+
+    /// GIVEN a Cursor postToolUse naming its conversation transcript, which
+    /// holds the value in a tool input, and a reply quoting it appended later
+    /// WHEN the hook builds the job and the helper runs
+    /// THEN both copies become stars, every line still parses, and the
+    /// transcript of another conversation in the same project is untouched.
+    #[test]
+    fn redacts_the_cursor_transcript() {
+        let root = tempfile::tempdir().expect("tempdir");
+        let id = "75fed8a8-2078-4e49-80d2-776b20d441c3";
+        let folder = root.path().join("home-u-foo/agent-transcripts");
+        let transcript = folder.join(id).join(format!("{id}.jsonl"));
+        let other = folder.join("other/other.jsonl");
+        for path in [&transcript, &other] {
+            fs::create_dir_all(path.parent().expect("parent")).expect("mkdir");
+        }
+        let tool_use = json!({"role": "assistant", "message": {"content": [
+            {"type": "tool_use", "name": "Shell", "input": {"command": format!("echo {VALUE}")}},
+        ]}});
+        let line = |value: &Value| format!("{value}\n");
+        fs::write(&transcript, line(&tool_use)).expect("write");
+        fs::write(&other, line(&tool_use)).expect("write");
+
+        let raw = json!({
+            "conversation_id": id,
+            "hook_event_name": "postToolUse",
+            "cursor_version": "2.5.25",
+            "transcript_path": transcript,
+        });
+        let bytes = job(
+            &[payload(Agent::Cursor, raw)],
+            &[secret(&[("apikey", VALUE)])],
+        )
+        .expect("job");
+        let job: Job = serde_json::from_slice(&bytes).expect("job json");
+        assert_eq!(job.session_id, id);
+
+        let reply = json!({"role": "assistant", "message": {"content": [
+            {"type": "text", "text": format!("The key is {VALUE}.")},
+        ]}});
+        let cursor = {
+            let transcript = transcript.clone();
+            let reply = line(&reply);
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(50));
+                let mut file = OpenOptions::new()
+                    .append(true)
+                    .open(&transcript)
+                    .expect("open");
+                file.write_all(reply.as_bytes()).expect("append");
+            })
+        };
+        redact_under(Agent::Cursor, &job, root.path(), None, &QUICK);
+        cursor.join().expect("cursor");
+
+        let redacted = fs::read_to_string(&transcript).expect("read");
+        assert_eq!(redacted.len(), line(&tool_use).len() + line(&reply).len());
+        for line in redacted.lines() {
+            serde_json::from_str::<Value>(line).expect("valid JSON");
+            assert!(!line.contains("FakeValue"), "{line}");
+        }
+        assert_eq!(fs::read_to_string(&other).expect("read"), line(&tool_use));
     }
 
     /// GIVEN a command standing in for the helper

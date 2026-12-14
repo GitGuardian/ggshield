@@ -18,6 +18,7 @@ mod censor;
 mod codex_sqlite;
 pub mod config;
 mod context;
+mod cursor_transcript;
 mod debounce;
 pub mod error;
 mod exclusion;
