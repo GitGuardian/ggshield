@@ -1,0 +1,10 @@
+# Records current behavior that contradicts the --config-path help ("Ignores local and global config files"): the global user config in {{home}} is written and the file named by the option is left unchanged.
+command:
+  [
+    --config-path,
+    '{{work}}/custom.yaml',
+    config,
+    set,
+    instance,
+    'https://dashboard.example.com',
+  ]

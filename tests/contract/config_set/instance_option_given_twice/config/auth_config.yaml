@@ -1,0 +1,17 @@
+# An instance with a name, and a second instance (fabricated tokens).
+instances:
+- url: https://dashboard.example.com
+  name: prod
+  accounts:
+  - workspace_id: 1
+    token: contract-test-fake-token
+    type: PAT
+    token_name: contract-test-token
+    expire_at: null
+- url: https://other.example.com
+  accounts:
+  - workspace_id: 2
+    token: contract-test-fake-token-other
+    type: PAT
+    token_name: contract-test-token
+    expire_at: null

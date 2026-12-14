@@ -1,0 +1,2 @@
+# Sets the default instance in an existing global user config ({{home}}/.gitguardian.yaml): the old instance is replaced and the other keys are kept.
+command: [config, set, instance, 'https://dashboard.example.com']

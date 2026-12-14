@@ -1,0 +1,10 @@
+# The top-level --instance is not read by config set: the global lifetime in auth_config.yaml is set and the instance lifetime is left unchanged.
+command:
+  [
+    --instance,
+    'https://dashboard.example.com',
+    config,
+    set,
+    default_token_lifetime,
+    '30',
+  ]
