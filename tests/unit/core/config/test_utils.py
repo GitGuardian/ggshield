@@ -183,3 +183,38 @@ def test_load_yaml_dict_several_documents(tmp_path: Path):
     with pytest.raises(ValueError, match="is not a valid YAML file") as exc_info:
         load_yaml_dict(path)
     assert str(path) in str(exc_info.value)
+
+
+@pytest.mark.parametrize("strict_mapping", [False, True])
+@pytest.mark.parametrize("encoding", ["utf-8", "utf-8-sig"])
+def test_load_yaml_dict_non_ascii(tmp_path: Path, encoding: str, strict_mapping: bool):
+    """
+    GIVEN a UTF-8 YAML file with non-ASCII characters, with or without a BOM
+    WHEN load_yaml_dict() reads it
+    THEN it returns the characters as written, whatever the locale encoding
+    (cp1252 on most Windows machines)
+    """
+    path = tmp_path / "config.yaml"
+    path.write_text(
+        "version: 2\nsecret:\n  ignored_paths:\n    - Données/**\n    - 名前/**\n",
+        encoding=encoding,
+    )
+
+    assert load_yaml_dict(path, strict_mapping=strict_mapping) == {
+        "version": 2,
+        "secret": {"ignored_paths": ["Données/**", "名前/**"]},
+    }
+
+
+def test_load_yaml_dict_not_utf8(tmp_path: Path):
+    """
+    GIVEN a YAML file which is not UTF-8
+    WHEN load_yaml_dict() reads it
+    THEN it raises a ValueError naming the file
+    """
+    path = tmp_path / "config.yaml"
+    path.write_bytes("version: 2\nexit_zero: é\n".encode("cp1252"))
+
+    with pytest.raises(ValueError, match="is not a valid YAML file") as exc_info:
+        load_yaml_dict(path)
+    assert str(path) in str(exc_info.value)
