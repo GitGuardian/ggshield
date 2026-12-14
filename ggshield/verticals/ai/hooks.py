@@ -90,6 +90,7 @@ TOOL_NAME_TO_TOOL = {
     "bash": Tool.BASH,  # Claude Code, Mistral Vibe
     "git_bash": Tool.BASH,  # Mistral Vibe
     "powershell": Tool.BASH,  # Mistral Vibe, on Windows
+    "process.start": Tool.BASH,  # Mistral Vibe 3, background process
     "run_in_terminal": Tool.BASH,  # Copilot
     "read": Tool.READ,  # Claude/Cursor
     "read_file": Tool.READ,  # Copilot

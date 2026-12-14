@@ -408,8 +408,9 @@ fn parse_tool(data: &Value) -> Tool {
         // `git_bash` and `powershell` are Vibe's other two shells; mapping them to
         // Bash is what gets their command parsed for file reads.
         // `execute_bash`, its `execute_cmd` alias and `execute_pwsh` are Kiro's.
+        // `process.start` is Vibe 3's background process, with its `command`.
         "shell" | "bash" | "git_bash" | "powershell" | "run_in_terminal" | "execute_bash"
-        | "execute_cmd" | "execute_pwsh" => Tool::Bash,
+        | "execute_cmd" | "execute_pwsh" | "process.start" => Tool::Bash,
         // `fs_read` is Kiro's CLI reader, `read_file` its IDE one. Its plural
         // `read_files` is deliberately absent: it takes several paths in an
         // unverified shape, and a Read payload whose path lookup finds nothing
@@ -889,13 +890,14 @@ mod tests {
         assert_eq!(payloads[0].content, "");
     }
 
-    /// GIVEN a `cat` command from each of Vibe's three shells
+    /// GIVEN a `cat` command from each of Vibe's three shells and from Vibe 3's
+    /// background `process.start`
     /// WHEN it is parsed
-    /// THEN all three are Bash, so the command is parsed for the file read rather
+    /// THEN all four are Bash, so the command is parsed for the file read rather
     /// than scanned as an opaque tool input.
     #[test]
     fn vibe_shell_tools_are_all_bash() {
-        for tool_name in ["bash", "git_bash", "powershell"] {
+        for tool_name in ["bash", "git_bash", "powershell", "process.start"] {
             let raw = vibe(json!({
                 "hook_event_name": "pre_tool",
                 "tool_name": tool_name,

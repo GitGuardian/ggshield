@@ -2880,10 +2880,13 @@ class TestAIHookScannerParseInput:
         assert payload.content == "failure output"
         assert isinstance(payload.agent, Vibe)
 
-    @pytest.mark.parametrize("tool_name", ["bash", "git_bash", "powershell"])
+    @pytest.mark.parametrize(
+        "tool_name", ["bash", "git_bash", "powershell", "process.start"]
+    )
     def test_vibe_shell_tools_are_bash(self, tool_name: str):
-        """Every Vibe shell tool is treated as BASH, so the command is parsed for
-        file reads instead of being scanned as an opaque tool input."""
+        """Every Vibe shell tool, Vibe 3's background `process.start` included,
+        is treated as BASH, so the command is parsed for file reads instead of
+        being scanned as an opaque tool input."""
         data = {
             "session_id": "session-123",
             "transcript_path": "/home/user/.vibe/logs/session-123.jsonl",
