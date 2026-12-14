@@ -791,6 +791,44 @@ def test_get_default_branch_without_remote(tmp_path):
     assert default_branch == "foo"
 
 
+def test_get_default_branch_without_remote_from_user_git_config(tmp_path, monkeypatch):
+    """
+    GIVEN a repository without a remote
+    AND a user git config which sets init.defaultBranch
+    WHEN getting the default branch
+    THEN it is the one of the user git config
+    """
+    local_repository = Repository.create(tmp_path / "repo", initial_branch="foo")
+    user_git_config = tmp_path / "gitconfig"
+    user_git_config.write_text("[init]\n\tdefaultBranch = foo\n")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(user_git_config))
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+
+    default_branch = get_default_branch(local_repository.path)
+
+    assert default_branch == "foo"
+
+
+def test_get_default_branch_without_remote_nor_init_default_branch(
+    tmp_path, monkeypatch
+):
+    """
+    GIVEN a repository without a remote
+    AND no git config setting init.defaultBranch
+    WHEN getting the default branch
+    THEN it is `master`, the name git gives to the first branch in this case
+    """
+    local_repository = Repository.create(tmp_path / "repo", initial_branch="master")
+    user_git_config = tmp_path / "gitconfig"
+    user_git_config.touch()
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(user_git_config))
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+
+    default_branch = get_default_branch(local_repository.path)
+
+    assert default_branch == "master"
+
+
 def test_git_ls_unstaged(tmp_path):
     # GIVEN a repository
     repo = Repository.create(tmp_path)
