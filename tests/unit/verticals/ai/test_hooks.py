@@ -5,7 +5,7 @@ import subprocess
 import time
 from collections import Counter
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Set
+from typing import Any, Dict, List, Optional, Set, Tuple
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -2880,10 +2880,13 @@ class TestAIHookScannerParseInput:
         assert payload.content == "failure output"
         assert isinstance(payload.agent, Vibe)
 
-    @pytest.mark.parametrize("tool_name", ["bash", "git_bash", "powershell"])
+    @pytest.mark.parametrize(
+        "tool_name", ["bash", "git_bash", "powershell", "process.start"]
+    )
     def test_vibe_shell_tools_are_bash(self, tool_name: str):
-        """Every Vibe shell tool is treated as BASH, so the command is parsed for
-        file reads instead of being scanned as an opaque tool input."""
+        """Every Vibe shell tool, Vibe 3's background `process.start` included,
+        is treated as BASH, so the command is parsed for file reads instead of
+        being scanned as an opaque tool input."""
         data = {
             "session_id": "session-123",
             "transcript_path": "/home/user/.vibe/logs/session-123.jsonl",
@@ -2900,6 +2903,65 @@ class TestAIHookScannerParseInput:
         assert payloads[-1].identifier == "cat /tmp/secret.txt"
         # The command references a file, so it is also scanned as a read.
         assert Tool.READ in {payload.tool for payload in payloads}
+
+    @pytest.mark.parametrize(
+        "tool_name, tool_input, expected",
+        [
+            ("file_system.read_file", {"file_path": "/tmp/secret.txt"}, Tool.READ),
+            ("file_system.bash", {"command": "cat /tmp/secret.txt"}, Tool.BASH),
+        ],
+    )
+    def test_vibe_namespaced_tools_map_like_the_bare_names(
+        self, tool_name: str, tool_input: Dict[str, Any], expected: Tool
+    ):
+        """Vibe 3.1.4 prefixes its tool names with `file_system.` in hook
+        payloads; the file must still be read and scanned before the tool runs."""
+        data = {
+            "session_id": "session-123",
+            "transcript_path": "/home/user/.vibe/logs/session-123.jsonl",
+            "cwd": "/home/user/project",
+            "hook_event_name": "pre_tool",
+            "tool_name": tool_name,
+            "tool_call_id": "call-123",
+            "tool_input": tool_input,
+        }
+
+        payloads = parse_hook_input(json.dumps(data))
+
+        assert payloads[-1].tool == expected
+        assert Tool.READ in {payload.tool for payload in payloads}
+
+    @pytest.mark.parametrize(
+        "extra, expected",
+        [
+            ({}, None),
+            # `offset` counts from zero, like Kiro's.
+            ({"offset": 49, "limit": 11}, (50, 60)),
+            ({"offset": 0, "limit": 5}, (1, 5)),
+            ({"offset": 500}, (501, None)),
+            # -1 is the last line, so the whole file is scanned.
+            ({"offset": -1, "limit": 1}, None),
+            ({"offset": -3, "limit": 0}, None),
+        ],
+    )
+    def test_vibe_read_range(
+        self, extra: Dict[str, Any], expected: Optional[Tuple[int, Optional[int]]]
+    ):
+        """Vibe 3's read_file is scanned over the lines it returns, so a ranged
+        read of a file over the scanner's size limit is still scanned."""
+        data = {
+            "session_id": "session-123",
+            "transcript_path": "/home/user/.vibe/logs/session-123.jsonl",
+            "cwd": "/home/user/project",
+            "hook_event_name": "pre_tool",
+            "tool_name": "file_system.read_file",
+            "tool_call_id": "call-123",
+            "tool_input": {"file_path": "/tmp/secret.txt", **extra},
+        }
+
+        payload = parse_hook_input(json.dumps(data))[0]
+
+        assert payload.read_range == expected
 
     def test_vibe_wins_over_claude_when_path_contains_claude(self):
         """Vibe's event names are unambiguous, so they take precedence over
