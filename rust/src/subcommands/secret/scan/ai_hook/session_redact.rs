@@ -102,7 +102,12 @@ struct Job {
 fn supports(agent: Agent, event_type: EventType) -> bool {
     cfg!(any(unix, windows))
         && match agent {
-            Agent::Claude | Agent::Codex | Agent::Copilot | Agent::Junie | Agent::VsCode => true,
+            Agent::Claude
+            | Agent::Codex
+            | Agent::Copilot
+            | Agent::Junie
+            | Agent::Kiro
+            | Agent::VsCode => true,
             Agent::Vibe => match event_type {
                 // A withheld output.
                 EventType::PostToolUse => true,
@@ -389,6 +394,7 @@ fn session_root(agent: Agent) -> Option<PathBuf> {
         Agent::Vibe => Some(vibe::config_folder()?.join("logs/session/unified")),
         Agent::Copilot => Some(config_dir("COPILOT_HOME", ".copilot")?.join("session-state")),
         Agent::Junie => Some(config_dir("JUNIE_HOME", ".junie")?.join("sessions")),
+        Agent::Kiro => Some(config_dir("KIRO_HOME", ".kiro")?.join("sessions")),
         _ => None,
     }
 }
@@ -406,7 +412,7 @@ fn is_session_file_name(agent: Agent, job: &Job) -> bool {
                     .and_then(|name| name.to_str())
                     .is_some_and(|name| name.ends_with(&format!("-{}.jsonl", job.session_id)))
         }
-        Agent::Copilot | Agent::Junie | Agent::VsCode => {
+        Agent::Copilot | Agent::Junie | Agent::Kiro | Agent::VsCode => {
             session_paths::is_session_file(agent, &job.transcript_path, &job.session_id)
         }
         _ => true,
@@ -730,7 +736,7 @@ mod tests {
     /// GIVEN a Claude Code PostToolUse whose large output was saved to a file
     /// WHEN the hook builds the job
     /// THEN it names the transcript, the session and that file, and carries the
-    /// values; a Cursor or Kiro event or one without a transcript gives none.
+    /// values; a Cursor event or one without a transcript gives none.
     #[test]
     fn job_reads_the_session_files_from_the_event() {
         let raw = json!({
@@ -771,8 +777,6 @@ mod tests {
         let mut pre_tool = payload(Agent::Vibe, raw);
         pre_tool.event_type = EventType::PreToolUse;
         assert!(super::job(&[pre_tool], &secrets).is_none());
-        let id_only = json!({"session_id": "s1"});
-        assert!(super::job(&[payload(Agent::Kiro, id_only)], &secrets).is_none());
         let no_transcript = json!({"session_id": "abc", "transcript_path": null});
         assert!(super::job(&[payload(Agent::Codex, no_transcript)], &secrets).is_none());
     }
@@ -917,26 +921,29 @@ mod tests {
         assert_eq!(fs::read_to_string(&outside).expect("read"), content);
     }
 
-    /// GIVEN a Copilot CLI, Junie or VS Code event whose session file holds the
-    /// value
+    /// GIVEN a Copilot CLI, Junie, Kiro (v3 or v2) or VS Code event whose session
+    /// file, at that path under the agent's sessions folder, holds the value
     /// WHEN the hook builds the job and the helper runs it
     /// THEN the file becomes stars of the same length and another session's
     /// file is left alone; no job is built while the session folder is missing.
     #[parameterized(
-        copilot = { Agent::Copilot },
-        junie = { Agent::Junie },
-        vscode = { Agent::VsCode },
+        copilot = { Agent::Copilot, "s1/events.jsonl", "s2/events.jsonl" },
+        junie = { Agent::Junie, "s1/events.jsonl", "s2/events.jsonl" },
+        kiro_v3 = { Agent::Kiro, "e9671acd244849c5/s1/messages.jsonl", "e9671acd244849c5/s2/messages.jsonl" },
+        kiro_v2 = { Agent::Kiro, "cli/s1.jsonl", "cli/s2.jsonl" },
+        vscode = { Agent::VsCode, "", "" },
     )]
-    fn redacts_the_session_file_the_event_names(agent: Agent) {
+    fn redacts_the_session_file_the_event_names(agent: Agent, file: &str, other_file: &str) {
         let _guard = crate::utils::test_utils::exclusive();
         let base = tempfile::tempdir().expect("tempdir");
-        let saved: Vec<_> = ["COPILOT_HOME", "JUNIE_HOME"]
+        let saved: Vec<_> = ["COPILOT_HOME", "JUNIE_HOME", "KIRO_HOME"]
             .map(|name| (name, std::env::var_os(name)))
             .into();
         // SAFETY: `exclusive()` serializes the tests that touch the environment.
         unsafe {
             std::env::set_var("COPILOT_HOME", base.path().join("copilot"));
             std::env::set_var("JUNIE_HOME", base.path().join("junie"));
+            std::env::set_var("KIRO_HOME", base.path().join("kiro"));
         }
         let (path, other, raw) = match agent {
             Agent::VsCode => {
@@ -949,10 +956,9 @@ mod tests {
             }
             _ => {
                 let root = session_root(agent).expect("root");
-                let path = root.join("s1/events.jsonl");
                 (
-                    path,
-                    root.join("s2/events.jsonl"),
+                    root.join(file),
+                    root.join(other_file),
                     json!({"session_id": "s1"}),
                 )
             }
