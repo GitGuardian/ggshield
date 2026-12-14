@@ -21,7 +21,7 @@ from ggshield.core.config.token_store import (
 )
 from ggshield.core.dirs import get_cache_dir
 from ggshield.core.errors import AuthError
-from ggshield.core.filter import censor_match
+from ggshield.core.filter import censor_match, censor_string
 from ggshield.core.scan import Scannable, ScannerProtocol
 from ggshield.core.scan import SecretProtocol as Secret
 from ggshield.core.scanner_ui import create_message_only_scanner_ui
@@ -782,14 +782,135 @@ _GENERIC_REASON_LINE = (
 )
 
 
-def _secret_lines(secrets: List[Secret], escape_markdown: bool) -> List[str]:
-    """One line per secret, plus why a generic one was reported and its incident
-    URL when it is a known secret:
+# How many characters of the document a snippet shows on each side of a match.
+_SNIPPET_CONTEXT = 20
+
+
+def _match_location(
+    match: Any, document: str, values: List[str], line_offset: int, quote: bool
+) -> Optional[str]:
+    """The line of `document` holding `match` and the text around it (the line
+    alone without `quote`), or None when there is nothing to show or the API gave
+    no position, or one that does not point at `match`."""
+    start, end = match.index_start, match.index_end
+    if start is None or end is None or start < 0:
+        return None
+    if document[start : end + 1] != match.match:
+        return None
+    line = document.count("\n", 0, start) + 1 + line_offset
+    if "\n" not in document:
+        return f"    {_snippet(document, start, end, values)}" if quote else None
+    if not quote:
+        return f"    line {line}"
+    return f"    line {line}: {_snippet(document, start, end, values)}"
+
+
+def _json_strings(document: str) -> Optional[List[str]]:
+    """The string values of a one-line JSON dump, such as a tool's structured
+    output, in document order. Its positions and punctuation are not what the
+    user saw, and the two implementations serialise it differently."""
+    if "\n" in document:
+        return None
+    try:
+        value = json.loads(document)
+    except ValueError:
+        return None
+    if not isinstance(value, (dict, list)):
+        return None
+    strings: List[str] = []
+
+    def collect(item: Any) -> None:
+        if isinstance(item, str):
+            strings.append(item)
+        elif isinstance(item, list):
+            for child in item:
+                collect(child)
+        elif isinstance(item, dict):
+            for child in item.values():
+                collect(child)
+
+    collect(value)
+    return strings
+
+
+def _json_location(
+    match: Any, strings: List[str], values: List[str], quote: bool
+) -> Optional[str]:
+    """Where the first occurrence of `match` is in the string values of a JSON
+    dump: the snippet around it, or without `quote` its line in a multi-line
+    value, such as a command's stdout."""
+    if not match.match:
+        return None
+    for text in strings:
+        start = text.find(match.match)
+        if start >= 0:
+            end = start + len(match.match) - 1
+            if quote:
+                return f"    {_snippet(text, start, end, values)}"
+            if "\n" not in text:
+                return None
+            line = text.count("\n", 0, start) + 1
+            return f"    line {line}"
+    return None
+
+
+def _snippet(text: str, start: int, end: int, values: List[str]) -> str:
+    """The text around `text[start : end + 1]` on its line, every match value in
+    it censored. A match spanning lines is cut at its first line break."""
+
+    def breaks_before(i: int) -> bool:
+        return i == 0 or text[i - 1] in "\r\n"
+
+    def breaks_at(i: int) -> bool:
+        return i >= len(text) or text[i] in "\r\n"
+
+    first = start
+    while first > max(0, start - _SNIPPET_CONTEXT) and not breaks_before(first):
+        first -= 1
+    last = start
+    while last <= end + _SNIPPET_CONTEXT and not breaks_at(last):
+        last += 1
+    shown = list(text[first:last])
+    # By value, not by the reported positions: that also hides a duplicate the
+    # scan dropped and a match whose position is wrong.
+    for value in values:
+        if not value or len(value) > len(text):
+            continue
+        censored = censor_string(value)
+        lowest = max(0, first - len(value) + 1)
+        for at in range(lowest, min(last, len(text) - len(value) + 1)):
+            if not text.startswith(value, at):
+                continue
+            for i in range(max(at, first), min(at + len(value), last)):
+                if censored[i - at] == "*":
+                    shown[i - first] = "*"
+    return (
+        ("" if breaks_before(first) else "…")
+        + "".join(shown)
+        + ("" if last > end and breaks_at(last) else "…")
+    )
+
+
+def _secret_lines(
+    secrets: List[Secret],
+    escape_markdown: bool,
+    document: str = "",
+    line_offset: int = 0,
+    quote: bool = True,
+) -> List[str]:
+    """One line per secret, then why a generic one was reported, where each
+    match is in `document`, and its incident URL when it is a known secret:
 
     - Generic High Entropy Secret (**it works**): byIvS••••TXHU
       Reported as a random-looking value next to a name like `api_key` or `token`.
+      line 6: …resume token: byIvS••••TXHU
       Incident URL: https://dashboard.gitguardian.com/workspace/1/incidents/9
+
+    `line_offset` is the number of file lines before a ranged read's slice;
+    `quote` shows the text around each match.
     """
+    values = [m.match for secret in secrets for m in secret.matches]
+    strings = _json_strings(document)
     lines: List[str] = []
     for secret in secrets:
         validity_id = "unknown" if secret.validity is None else secret.validity
@@ -802,6 +923,15 @@ def _secret_lines(secrets: List[Secret], escape_markdown: bool) -> List[str]:
         lines.append(f"  - {secret.detector_display_name} ({validity}): {match_str}")
         if secret.detector_display_name == _GENERIC_HIGH_ENTROPY_DETECTOR:
             lines.append(_GENERIC_REASON_LINE)
+        for m in secret.matches:
+            if strings is None:
+                location = _match_location(m, document, values, line_offset, quote)
+            else:
+                location = _json_location(m, strings, values, quote)
+            if location is not None:
+                lines.append(
+                    location.replace("*", "•") if escape_markdown else location
+                )
         if secret.known_secret and secret.incident_url:
             lines.append(f"    Incident URL: {secret.incident_url}")
     return lines
@@ -1228,7 +1358,18 @@ class AIHookScanner:
             them=pluralize("it", count, "them"),
             identifier=payload.identifier,
             file_path=_tool_file_path(payload),
-            secret_lines="\n".join(_secret_lines(secrets, escape_markdown)),
+            secret_lines="\n".join(
+                _secret_lines(
+                    secrets,
+                    escape_markdown,
+                    _content_or_empty(payload.scannable),
+                    max(0, payload.read_range[0] - 2) if payload.read_range else 0,
+                    # Only what the user or the agent wrote: a file or a tool output
+                    # can reach the model through this message before it reads it.
+                    payload.tool != Tool.READ
+                    and payload.event_type != EventType.POST_TOOL_USE,
+                )
+            ),
             post_remediation_steps=_post_remediation_steps(secrets),
             agent_instructions=_AGENT_INSTRUCTIONS.format(
                 secrets=pluralize("secret", count), them=pluralize("it", count, "them")

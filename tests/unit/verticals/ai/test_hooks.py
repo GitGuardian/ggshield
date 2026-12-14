@@ -50,6 +50,7 @@ from ggshield.verticals.ai.hooks import (
     _cannot_scan_warning,
     _false_positive_block,
     _mcp_server,
+    _secret_lines,
     _send_desktop_notification,
     build_agent_headers,
     find_filepaths,
@@ -139,9 +140,11 @@ def _make_secret(
 ):
     """Minimal Secret for tests; _message_from_secrets only uses
     detector_display_name, validity, matches[].match, matches[].match_type,
-    known_secret and incident_url."""
+    matches[].index_start, matches[].index_end, known_secret and incident_url."""
     mock_match = MagicMock()
     mock_match.match = match_str
+    mock_match.index_start = None
+    mock_match.index_end = None
     # get_ignore_sha() hashes "<match>,<match_type>": a MagicMock would hash its
     # repr, unique per instance, and the sha reaches the message.
     mock_match.match_type = "client_secret"
@@ -1606,6 +1609,129 @@ class TestMCPActivityOverlap:
 
         assert result.block
         assert result.payload is blocked
+
+
+_TOKEN = "local_4f0c8a2e-1b7d-4c3e-9a6f-2d5b8e1a2f38"
+
+
+def _located(document: str, *values: str):
+    """A secret whose matches carry the positions the API gives for `document`."""
+    secret = _make_secret(values[0], validity="no_checker")
+    secret.matches = []
+    for value in values:
+        match = MagicMock()
+        match.match = value
+        match.match_type = "client_secret"
+        match.index_start = document.index(value)
+        match.index_end = match.index_start + len(value) - 1
+        secret.matches.append(match)
+    return secret
+
+
+class TestMatchLocation:
+    """Where each match is, mirrored by `message.rs`."""
+
+    def test_a_match_is_located_by_line_with_its_surroundings_censored(self):
+        document = (
+            "hello\nplease resume the session, résumé token: "
+            f"{_TOKEN} and key AKIAsomething ok\nbye"
+        )
+        lines = _secret_lines(
+            [_located(document, _TOKEN), _located(document, "AKIAsomething")],
+            escape_markdown=True,
+            document=document,
+        )
+        assert lines[1] == (
+            "    line 2: …sion, résumé token: "
+            "local_4•••••••-••••-••••-••••-•••••e1a2f38 and key AKI•••••••i…"
+        )
+        assert lines[3] == "    line 2: …••••e1a2f38 and key AKI•••••••ing ok"
+
+    def test_a_ranged_read_shows_the_line_in_the_file_only(self, tmp_path: Path):
+        env = tmp_path / ".env"
+        env.write_text(
+            "".join(f"line{n}\n" for n in range(1, 10)) + f"token: {_TOKEN}\n"
+        )
+        payload = HookPayload(
+            event_type=EventType.PRE_TOOL_USE,
+            tool=Tool.READ,
+            content="",
+            identifier=str(env),
+            agent=Cursor(),
+            raw={},
+            read_range=(9, 11),
+        )
+        document = payload.scannable.content
+        message = AIHookScanner._message_from_secrets(
+            [_located(document, _TOKEN)], payload, escape_markdown=True
+        )
+        assert "e1a2f38  \n    line 10\n" in message
+        assert "token: local" not in message
+
+    def test_a_read_of_no_file_offsets_no_line(self):
+        payload = HookPayload(
+            event_type=EventType.POST_TOOL_USE,
+            tool=Tool.READ,
+            content=f"a\ntoken: {_TOKEN}",
+            identifier="/does/not/exist",
+            agent=Cursor(),
+            raw={},
+            read_range=(200, None),
+        )
+        message = AIHookScanner._message_from_secrets(
+            [_located(payload.content, _TOKEN)], payload, escape_markdown=True
+        )
+        assert "    line 2\n" in message
+
+    def test_a_json_dump_shows_the_snippet_without_a_line(self):
+        document = json.dumps(
+            {"stdout": f"total 0\nresume token: {_TOKEN}\ndone\n"},
+            separators=(",", ":"),
+        )
+        lines = _secret_lines([_located(document, _TOKEN)], True, document=document)
+        assert lines[1:] == [
+            "    resume token: local_4•••••••-••••-••••-••••-•••••e1a2f38"
+        ]
+
+    def test_a_json_command_output_shows_the_line_in_its_value_only(self):
+        output = {"stdout": f"total 0\nresume token: {_TOKEN}\ndone\n"}
+        payload = HookPayload(
+            event_type=EventType.POST_TOOL_USE,
+            tool=Tool.BASH,
+            content=json.dumps(output),
+            identifier="ls",
+            agent=Cursor(),
+            raw={},
+        )
+        message = AIHookScanner._message_from_secrets(
+            [_located(payload.content, _TOKEN)], payload, escape_markdown=True
+        )
+        assert "e1a2f38  \n    line 2\n" in message
+        assert "resume token" not in message
+
+    def test_a_match_without_a_usable_position_is_not_located(self):
+        document = f"token: {_TOKEN}"
+        secret = _located(document, _TOKEN)
+        assert _secret_lines([secret], True, document="")[1:] == []
+        secret.matches[0].index_start = 1
+        assert _secret_lines([secret], True, document=document)[1:] == []
+        secret.matches[0].index_start = None
+        assert _secret_lines([secret], True, document=document)[1:] == []
+
+    def test_the_message_locates_matches_in_the_scanned_prompt(self):
+        prompt = f"first line\ntoken: {_TOKEN}"
+        payload = HookPayload(
+            event_type=EventType.USER_PROMPT,
+            tool=None,
+            content=prompt,
+            identifier="prompt",
+            agent=Cursor(),
+            raw={},
+        )
+        message = AIHookScanner._message_from_secrets(
+            [_located(prompt, _TOKEN)], payload, escape_markdown=True
+        )
+        assert "    line 2: token: local_4•••" in message
 
 
 class TestMessageFromSecrets:
