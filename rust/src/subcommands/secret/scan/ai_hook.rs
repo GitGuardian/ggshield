@@ -30,6 +30,7 @@ mod output;
 mod payload;
 mod probe;
 mod secure_file;
+mod session_copies;
 mod session_paths;
 mod session_redact;
 mod status;
