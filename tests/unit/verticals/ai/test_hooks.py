@@ -1756,6 +1756,29 @@ class TestMessageFromSecrets:
             in message
         )
 
+    def test_message_spells_out_validity_and_why_a_generic_secret_was_reported(
+        self,
+    ):
+        """Validity reads as plain words, and only a Generic High Entropy Secret
+        gets a line saying why it was reported."""
+        payload = self._payload(event_type=EventType.USER_PROMPT, tool=None)
+        generic = _make_secret("0f1e2d3c4b5a", validity="no_checker")
+        generic.detector_display_name = "Generic High Entropy Secret"
+        provider = _make_secret("AKIAsomethingXYZ", validity="invalid")
+        message = AIHookScanner._message_from_secrets(
+            [generic, provider], payload, escape_markdown=True
+        )
+        reason = (
+            "    Reported as a random-looking value next to a name like"
+            " `api_key` or `token`."
+        )
+        assert (
+            "  - Generic High Entropy Secret (GitGuardian cannot check whether it"
+            f" works): 0f••••••••5a  \n{reason}  \n  - dummy-detector (it does not"
+            " work): "
+        ) in message
+        assert message.count(reason) == 1
+
     def test_message_omits_incident_url_for_unknown_secret(self):
         """A secret that isn't a known incident never gets an Incident URL line."""
         payload = self._payload(event_type=EventType.POST_TOOL_USE, tool=Tool.BASH)
@@ -1893,9 +1916,9 @@ class TestMessageFromSecrets:
             ),
             (
                 ["valid", "no_checker"],
-                "If the secret not marked valid is a false positive, do not run "
+                "If the secret not marked as working is a false positive, do not run "
                 "ggshield secret ignore --last-found: it would also ignore any "
-                "secret marked valid.",
+                "secret marked as working.",
             ),
         ],
     )
@@ -1990,7 +2013,7 @@ class TestMessageFromSecrets:
             ),
             (
                 [valid, unchecked],
-                "> If the secret not marked valid is a false positive, "
+                "> If the secret not marked as working is a false positive, "
                 "add to secret.ignored_matches",
             ),
         ]

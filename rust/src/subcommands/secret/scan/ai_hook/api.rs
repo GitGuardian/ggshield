@@ -96,16 +96,17 @@ pub enum Validity {
 }
 
 impl Validity {
-    /// The label the block message uses, which is always lower case.
+    /// The plain words the block message uses for the validity.
     pub fn label(&self) -> String {
         match self {
-            Validity::Unknown => "unknown",
-            Validity::CannotCheck => "cannot check",
-            Validity::NoChecker => "no checker",
-            Validity::FailedToCheck => "failed to check",
-            Validity::NotChecked => "not checked",
-            Validity::Invalid => "invalid",
-            Validity::Valid => "valid",
+            Validity::Unknown => "GitGuardian does not know whether it works",
+            Validity::CannotCheck | Validity::NoChecker => {
+                "GitGuardian cannot check whether it works"
+            }
+            Validity::FailedToCheck => "GitGuardian failed to check whether it works",
+            Validity::NotChecked => "GitGuardian has not checked whether it works",
+            Validity::Invalid => "it does not work",
+            Validity::Valid => "it works",
             Validity::Other(raw) => return raw.to_lowercase(),
         }
         .to_string()
@@ -1225,8 +1226,19 @@ fn validity_labels_cover_the_known_ids_and_keep_unknown_ones() {
             .expect("any string is a validity")
             .label()
     };
-    assert_eq!(label("valid"), "valid");
-    assert_eq!(label("cannot_check"), "cannot check");
-    assert_eq!(label("failed_to_check"), "failed to check");
+    assert_eq!(label("valid"), "it works");
+    assert_eq!(label("invalid"), "it does not work");
+    assert_eq!(
+        label("no_checker"),
+        "GitGuardian cannot check whether it works"
+    );
+    assert_eq!(
+        label("cannot_check"),
+        "GitGuardian cannot check whether it works"
+    );
+    assert_eq!(
+        label("failed_to_check"),
+        "GitGuardian failed to check whether it works"
+    );
     assert_eq!(label("Something-New"), "something-new");
 }
