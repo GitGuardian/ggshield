@@ -5,7 +5,7 @@ import subprocess
 import time
 from collections import Counter
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Set
+from typing import Any, Dict, List, Optional, Set, Tuple
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -2930,6 +2930,38 @@ class TestAIHookScannerParseInput:
 
         assert payloads[-1].tool == expected
         assert Tool.READ in {payload.tool for payload in payloads}
+
+    @pytest.mark.parametrize(
+        "extra, expected",
+        [
+            ({}, None),
+            # `offset` counts from zero, like Kiro's.
+            ({"offset": 49, "limit": 11}, (50, 60)),
+            ({"offset": 0, "limit": 5}, (1, 5)),
+            ({"offset": 500}, (501, None)),
+            # -1 is the last line, so the whole file is scanned.
+            ({"offset": -1, "limit": 1}, None),
+            ({"offset": -3, "limit": 0}, None),
+        ],
+    )
+    def test_vibe_read_range(
+        self, extra: Dict[str, Any], expected: Optional[Tuple[int, Optional[int]]]
+    ):
+        """Vibe 3's read_file is scanned over the lines it returns, so a ranged
+        read of a file over the scanner's size limit is still scanned."""
+        data = {
+            "session_id": "session-123",
+            "transcript_path": "/home/user/.vibe/logs/session-123.jsonl",
+            "cwd": "/home/user/project",
+            "hook_event_name": "pre_tool",
+            "tool_name": "file_system.read_file",
+            "tool_call_id": "call-123",
+            "tool_input": {"file_path": "/tmp/secret.txt", **extra},
+        }
+
+        payload = parse_hook_input(json.dumps(data))[0]
+
+        assert payload.read_range == expected
 
     def test_vibe_wins_over_claude_when_path_contains_claude(self):
         """Vibe's event names are unambiguous, so they take precedence over

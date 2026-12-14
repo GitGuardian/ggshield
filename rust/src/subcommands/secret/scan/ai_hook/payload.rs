@@ -283,7 +283,18 @@ impl Agent {
             // `positive`, which reads 0 as absent. Its CLI `fs_read` names its
             // files under `operations` and carries no bounds we have seen, so
             // it arrives here with neither parameter and reads whole files.
-            Agent::Kiro => {
+            // Vibe 3's `read_file` documents the same zero-indexed `offset` and
+            // `limit`; Vibe 2's carries only `path`. Its `offset` -1 means the
+            // last line, which only the whole file covers.
+            Agent::Vibe
+                if tool_input
+                    .get("offset")
+                    .and_then(Value::as_i64)
+                    .is_some_and(|offset| offset < 0) =>
+            {
+                None
+            }
+            Agent::Kiro | Agent::Vibe => {
                 let offset = tool_input.get("offset").and_then(Value::as_u64);
                 let first = offset.unwrap_or(0).saturating_add(1);
                 match positive("limit") {
@@ -292,9 +303,8 @@ impl Agent {
                     None => Some((first, None)),
                 }
             }
-            // No range ever seen from these four: Copilot CLI's `view` carries
-            // only `path`, Cursor's Read has no range keys, Codex shells out, and
-            // Vibe's `read_file` carries only `path`.
+            // No range ever seen from these three: Copilot CLI's `view` carries
+            // only `path`, Cursor's Read has no range keys, and Codex shells out.
             //
             // Junie is here for a different reason: its ranged reader `open`
             // reaches a hook as Claude's `Read` and carries `file_path` with an
@@ -302,7 +312,7 @@ impl Agent {
             // the file anyway. Constraint: whole-file means a read of a file over
             // `maximum_document_size` is skipped by the scanner entirely, which
             // the `offset` alone cannot narrow.
-            Agent::Codex | Agent::Copilot | Agent::Cursor | Agent::Vibe | Agent::Junie => None,
+            Agent::Codex | Agent::Copilot | Agent::Cursor | Agent::Junie => None,
         }
     }
 }
@@ -987,6 +997,25 @@ mod tests {
         let payloads = parse(&read).expect("parses");
         assert_eq!(payloads[0].tool, Some(Tool::Read));
         assert_eq!(payloads[0].identifier, native("/tmp/secret.txt"));
+        assert_eq!(payloads[0].read_range, None);
+
+        // Its `offset` counts from zero, like Kiro's.
+        let ranged = vibe(json!({
+            "hook_event_name": "pre_tool",
+            "tool_name": "file_system.read_file",
+            "tool_call_id": "call_1",
+            "tool_input": {"file_path": "/tmp/secret.txt", "offset": 49, "limit": 11},
+        }));
+        assert_eq!(read_range_of(&ranged), Some((50, Some(60))));
+
+        // `offset` -1 is the last line: the whole file is scanned.
+        let last_line = vibe(json!({
+            "hook_event_name": "pre_tool",
+            "tool_name": "file_system.read_file",
+            "tool_call_id": "call_1",
+            "tool_input": {"file_path": "/tmp/secret.txt", "offset": -1, "limit": 1},
+        }));
+        assert_eq!(read_range_of(&last_line), None);
 
         let bash = vibe(json!({
             "hook_event_name": "pre_tool",

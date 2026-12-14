@@ -14,6 +14,7 @@ from ..models import (
     HookPayload,
     HookResult,
     MCPConfiguration,
+    ReadRange,
     Scope,
     Tool,
     Transport,
@@ -195,6 +196,19 @@ class Vibe(Agent):
                 url=entry.get("url"),
                 headers=headers,
             )
+
+    def read_range(self, tool_input: Dict[str, Any]) -> Optional[ReadRange]:
+        """Vibe 3's `read_file` takes a zero-indexed `offset` and a `limit`;
+        Vibe 2's carries only `path`, and reads the whole file."""
+        offset = tool_input.get("offset")
+        limit = tool_input.get("limit")
+        if isinstance(offset, int) and offset < 0:
+            # -1 means the last line, which only the whole file covers.
+            return None
+        first = (offset if isinstance(offset, int) and offset >= 0 else 0) + 1
+        if isinstance(limit, int) and limit > 0:
+            return first, first + limit - 1
+        return None if first == 1 else (first, None)
 
     def post_process_payload(self, payload: HookPayload):
         if payload.tool not in {Tool.MCP, Tool.OTHER}:
