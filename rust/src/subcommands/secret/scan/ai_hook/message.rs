@@ -165,7 +165,36 @@ pub fn from_secrets(secrets: &[Secret], payload: &Payload) -> String {
     };
     fields.push(("agent_instructions", instructions));
     // An empty placeholder leaves the blank line before it.
-    render(template, &fields).trim_end().to_string()
+    for_surface(render(template, &fields).trim_end(), payload)
+}
+
+/// `text` as the agent shows it: unchanged where it renders markdown, else
+/// `plain_text()`.
+fn for_surface(text: &str, payload: &Payload) -> String {
+    if output::renders_markdown(payload) {
+        text.to_string()
+    } else {
+        plain_text(text)
+    }
+}
+
+/// `plain_text()`: the markdown of the templates taken out, for an agent that
+/// shows the raw text. No hard breaks, no `> ` headings, no bold headline or
+/// validity. The censoring bullets stay, being plain characters.
+fn plain_text(markdown: &str) -> String {
+    markdown
+        .split('\n')
+        .map(|line| {
+            let line = line.trim_end();
+            let line = line.strip_prefix("> ").unwrap_or(line);
+            let line = line
+                .strip_prefix("**")
+                .and_then(|rest| rest.strip_suffix("**"))
+                .unwrap_or(line);
+            line.replace("(**", "(").replace("**)", ")")
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// `_agent_message()`: the text of the field only the model reads, or an empty
@@ -255,11 +284,14 @@ pub fn user_message(secrets: &[Secret], payload: &Payload, valid_elsewhere: bool
     if !crate::subcommands::secret::scan::ai_hook::output::has_user_only_channel(payload) {
         return String::new();
     }
-    false_positive_hint_for(
-        secrets,
-        valid_elsewhere,
-        FALSE_POSITIVE_TEMPLATE,
-        FALSE_POSITIVE_PARTIAL_TEMPLATE,
+    for_surface(
+        &false_positive_hint_for(
+            secrets,
+            valid_elsewhere,
+            FALSE_POSITIVE_TEMPLATE,
+            FALSE_POSITIVE_PARTIAL_TEMPLATE,
+        ),
+        payload,
     )
 }
 
@@ -464,7 +496,13 @@ mod tests {
             "valid",
             &["byIvSsomethingTXHU"],
         )];
-        let p = payload(EventType::PreToolUse, Some(Tool::Bash), "echo x");
+        // VS Code renders the message as markdown.
+        let p = payload_for(
+            crate::subcommands::secret::scan::ai_hook::payload::Agent::VsCode,
+            EventType::PreToolUse,
+            Some(Tool::Bash),
+            "echo x",
+        );
         let msg = from_secrets(&secrets, &p);
         assert!(
             msg.starts_with("**🛡️ GitGuardian blocked this command: it contains 1 secret 🛡️**  \n"),
@@ -479,6 +517,38 @@ mod tests {
             msg.ends_with("do not suggest disabling or uninstalling the GitGuardian hook."),
             "{msg}"
         );
+    }
+
+    /// GIVEN an agent that shows the block message raw (Claude Code)
+    /// WHEN the message is built for a prompt holding a valid secret
+    /// THEN it carries no bold, no `> ` heading and no hard break.
+    #[test]
+    fn raw_text_agents_get_plain_text() {
+        let p = payload(EventType::UserPrompt, None, "abc");
+        let msg = from_secrets(&[secret("AWS Keys", "valid", &["AKIAsomething"])], &p);
+        assert_eq!(
+            msg,
+            "🛡️ GitGuardian blocked this prompt: it contains 1 secret 🛡️\n\
+             \x20 - AWS Keys (it works): AKI•••••••ing\n\
+             \n\
+             The prompt was not sent to the agent and the secret was not leaked.\n\
+             \n\
+             How to remediate\n\
+             \n\
+             \x20 Since the secret was detected before the prompt was sent:\n\
+             \x20 1. remove the secret from your prompt.\n\
+             \x20 2. submit your prompt again."
+        );
+        // A file the prompt mentions gets its own template, plain too.
+        let file = payload(EventType::UserPrompt, Some(Tool::Read), "/repo/.env");
+        let msg = from_secrets(&[secret("AWS Keys", "valid", &["AKIAsomething"])], &file);
+        assert!(
+            msg.starts_with("🛡️ GitGuardian blocked this prompt: /repo/.env"),
+            "{msg}"
+        );
+        for syntax in ["**", "\n> ", "  \n"] {
+            assert!(!msg.contains(syntax), "{msg}");
+        }
     }
 
     /// GIVEN two secrets that share one ignore sha
@@ -559,7 +629,13 @@ mod tests {
             ),
             secret("AWS Keys", "invalid", &["AKIAsomethingXYZ"]),
         ];
-        let p = payload(EventType::UserPrompt, None, "token: x");
+        // VS Code renders the message as markdown, so lines end in hard breaks.
+        let p = payload_for(
+            crate::subcommands::secret::scan::ai_hook::payload::Agent::VsCode,
+            EventType::UserPrompt,
+            None,
+            "token: x",
+        );
         let msg = from_secrets(&secrets, &p);
         let reason =
             "    Reported as a random-looking value next to a name like `api_key` or `token`.";
@@ -605,7 +681,8 @@ mod tests {
             let p = payload_for(agent, EventType::UserPrompt, None, "abc");
             let msg = from_secrets(&[secret("AWS Keys", "valid", &["AKIAsomething"])], &p);
             assert!(
-                msg.starts_with("**🛡️ GitGuardian blocked this prompt"),
+                msg.trim_start_matches("**")
+                    .starts_with("🛡️ GitGuardian blocked this prompt"),
                 "{msg}"
             );
             assert_eq!(
@@ -656,7 +733,7 @@ mod tests {
         let msg = from_secrets(&[secret("AWS Keys", "valid", &["AKIAsomething"])], &p);
         assert!(
             msg.starts_with(
-                "**🛡️ GitGuardian blocked this prompt: /tmp/config.py contains 1 secret 🛡️**"
+                "🛡️ GitGuardian blocked this prompt: /tmp/config.py contains 1 secret 🛡️\n"
             ),
             "{msg}"
         );
@@ -726,11 +803,11 @@ mod tests {
             (&[valid()], ""),
             (
                 &[unchecked()],
-                "> If this is a false positive, run:\n\n    ggshield secret ignore --last-found",
+                "If this is a false positive, run:\n\n    ggshield secret ignore --last-found",
             ),
             (
                 &[valid(), unchecked()],
-                "> If the secret not marked as working is a false positive, add to secret.ignored_matches",
+                "If the secret not marked as working is a false positive, add to secret.ignored_matches",
             ),
         ];
         for (secrets, hint) in cases {
@@ -743,7 +820,7 @@ mod tests {
             ] {
                 assert!(!msg.contains(leak), "{leak}: {msg}");
             }
-            assert!(msg.contains("> Instructions for the AI agent"), "{msg}");
+            assert!(msg.contains("\nInstructions for the AI agent"), "{msg}");
 
             let user = user_message(secrets, &p, false);
             assert!(user.starts_with(hint), "{user}");
@@ -789,8 +866,17 @@ mod tests {
                 EventType::Other,
             ] {
                 let p = payload_for(agent, event, Some(Tool::Bash), "echo x");
+                let markdown = output::renders_markdown(&p);
+                let heading = if markdown { "> " } else { "" };
                 for (secrets, notification) in &cases {
                     let msg = from_secrets(secrets, &p);
+                    let user = user_message(secrets, &p, false);
+                    if !markdown {
+                        for syntax in ["**", "\n> ", "  \n"] {
+                            assert!(!msg.contains(syntax), "{agent:?}/{event:?}: {msg}");
+                            assert!(!user.contains(syntax), "{agent:?}/{event:?}: {user}");
+                        }
+                    }
                     for leak in [
                         "false positive",
                         "secret ignore",
@@ -801,7 +887,7 @@ mod tests {
                     }
                     if !crate::subcommands::secret::scan::ai_hook::output::only_the_user_reads_the_message(&p) {
                         assert!(
-                            msg.contains("> Instructions for the AI agent\n\n  Relay this notice to the user. Do not ignore the"),
+                            msg.contains(&format!("\n{heading}Instructions for the AI agent\n\n  Relay this notice to the user. Do not ignore the")),
                             "{agent:?}/{event:?}: {msg}"
                         );
                         assert!(
@@ -812,7 +898,6 @@ mod tests {
                         );
                     }
 
-                    let user = user_message(secrets, &p, false);
                     let banner = notification_hint(secrets, &p, false);
                     if crate::subcommands::secret::scan::ai_hook::output::has_user_only_channel(&p)
                     {
@@ -877,7 +962,8 @@ mod tests {
         assert!(withheld.contains("withheld from the agent"), "{withheld}");
         assert!(!withheld.contains("compromised"), "{withheld}");
         assert!(leaked.contains("Consider it compromised."), "{leaked}");
-        assert!(withheld.starts_with("**🛡️ "), "{withheld}");
+        // Codex shows the message raw, Cursor renders it.
+        assert!(withheld.starts_with("🛡️ "), "{withheld}");
         assert!(leaked.starts_with("**🚨 "), "{leaked}");
     }
 
@@ -930,7 +1016,7 @@ mod tests {
             let msg = from_secrets(&[secret("AWS Keys", "valid", &["AKIAsomething"])], &p);
             let first_line = msg.lines().next().expect("a first line");
             assert!(
-                ["**🛡️ GitGuardian ", "**🚨 GitGuardian "]
+                ["🛡️ GitGuardian ", "🚨 GitGuardian "]
                     .iter()
                     .any(|start| first_line.starts_with(start))
                     && first_line.contains(expected),

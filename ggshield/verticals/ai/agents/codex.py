@@ -114,6 +114,10 @@ class Codex(Agent):
             EventType.POST_TOOL_USE,
         )
 
+    def renders_markdown(self, event_type: EventType) -> bool:
+        # Raw on every event in the Codex 0.177.4 TUI.
+        return False
+
     def output_result(self, result: HookResult) -> int:
         response: Dict[str, Any] = {}
         if result.block:

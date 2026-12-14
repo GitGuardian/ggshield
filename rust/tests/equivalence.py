@@ -1086,7 +1086,7 @@ def compare_valid_elsewhere(tmp):
             failures.append("valid_elsewhere (user-only fields differ)")
             print(f"  [DIFF ] valid_elsewhere: {hints}")
         for side, fields in hints.items():
-            hint = fields.get("systemMessage", "")
+            hint = "\n".join(fields.values())
             if "- match:" not in hint or "--last-found" in hint:
                 failures.append(f"valid_elsewhere ({side} hint: {hint!r})")
                 print(f"        ^ {side} offered --last-found or no entry")
@@ -1611,18 +1611,30 @@ def _verdict(out):
         return out.stdout.decode(errors="replace")
 
 
+def _user_only_keys(verdict):
+    """USER_ONLY_KEYS, plus the `reason` of a Claude Code blocked prompt: the
+    prompt never reaches the model, and Claude Code shows no `systemMessage`
+    there. `suppressOriginalPrompt` marks that block and no other."""
+    hook = verdict.get("hookSpecificOutput")
+    if isinstance(hook, dict) and hook.get("suppressOriginalPrompt"):
+        return USER_ONLY_KEYS + ("reason",)
+    return USER_ONLY_KEYS
+
+
 def user_only_fields(out):
     verdict = _verdict(out)
     if not isinstance(verdict, dict):
         return {}
-    return {k: v for k, v in verdict.items() if k in USER_ONLY_KEYS}
+    keys = _user_only_keys(verdict)
+    return {k: v for k, v in verdict.items() if k in keys}
 
 
 def hint_reaches_the_model(out):
     """Whether a verdict hands the model a way to ignore the secret."""
     verdict = _verdict(out)
     if isinstance(verdict, dict):
-        verdict = {k: v for k, v in verdict.items() if k not in USER_ONLY_KEYS}
+        keys = _user_only_keys(verdict)
+        verdict = {k: v for k, v in verdict.items() if k not in keys}
     seen = json.dumps(verdict) + out.stderr.decode(errors="replace")
     return any(leak in seen for leak in ("secret ignore", "- match:"))
 
