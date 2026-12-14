@@ -3184,7 +3184,18 @@ def main():
         # implementation now. They all go away with it. Anything new still has
         # to be justified here, so the gate keeps catching accidental drift in
         # the parsing, the request body and the other agents' contracts.
+        quoted_command = (
+            "Rust also sends the Bash command, in the request that scans its output, "
+            "when the agent cannot replace that output: the leak notification quotes "
+            "the command, and censors the secrets found in it. Python scans the output "
+            "alone. Remove with the Python ai-hook, which is being retired; Rust is the "
+            "reference implementation and this change is not back-ported."
+        )
         known_divergences = {
+            "clean/cursor/post_bash": quoted_command,
+            "clean/vscode/post_bash": quoted_command,
+            "secret/cursor/post_bash": quoted_command,
+            "secret/vscode/post_bash": quoted_command,
             "secret/vibe/post_bash": (
                 "Vibe already replaced `tool_output_text` with the reason, so the "
                 "secret reached the model on neither side. Rust says the output "
