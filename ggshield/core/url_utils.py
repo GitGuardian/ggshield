@@ -74,7 +74,7 @@ def dashboard_to_api_url(dashboard_url: str, warn: bool = False) -> str:
 
     if is_saas_netloc(parsed_url.netloc):
         parsed_url = parsed_url._replace(
-            netloc=parsed_url.netloc.replace("dashboard", "api")
+            netloc=parsed_url.netloc.replace("dashboard", "api", 1)
         )
     else:
         parsed_url = parsed_url._replace(
@@ -89,7 +89,10 @@ def api_to_dashboard_url(api_url: str, warn: bool = False) -> str:
     handles the SaaS edge case where the host changes instead of the path
     """
     parsed_url = clean_url(api_url, warn=warn)
-    if parsed_url.scheme != "https" and not parsed_url.netloc.startswith("localhost"):
+    if parsed_url.scheme != "https" and not (
+        parsed_url.netloc.startswith("localhost")
+        or parsed_url.netloc.startswith("127.0.0.1")
+    ):
         raise UsageError(f"Invalid scheme for API URL '{api_url}', expected HTTPS")
     if is_saas_netloc(parsed_url.netloc):  # SaaS
         if parsed_url.path:
@@ -97,7 +100,7 @@ def api_to_dashboard_url(api_url: str, warn: bool = False) -> str:
                 f"Invalid API URL '{api_url}', got an unexpected path '{parsed_url.path}'"
             )
         parsed_url = parsed_url._replace(
-            netloc=parsed_url.netloc.replace("api", "dashboard")
+            netloc=parsed_url.netloc.replace("api", "dashboard", 1)
         )
     elif parsed_url.path.endswith(ON_PREMISE_API_URL_PATH_PREFIX):
         parsed_url = parsed_url._replace(
