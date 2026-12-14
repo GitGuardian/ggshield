@@ -222,7 +222,7 @@ class TestAIHookScannerScanContent:
         )
         result = hook_scanner._scan_content(payload)
         assert result.nbr_secrets == 2
-        assert "Detected 2 secrets" in result.message
+        assert "GitGuardian detected 2 secrets" in result.message
         assert result.message.count("dummy-detector") == 2
 
 
@@ -667,7 +667,10 @@ class TestBatchedPayloadScan:
         assert result.payload is payloads[1]
         assert result.nbr_secrets == 1
         # The exact wording of the PreToolUse/Read block.
-        assert f"Detected 1 secret in {payloads[1].identifier}" in result.message
+        assert (
+            f"GitGuardian blocked access to {payloads[1].identifier}: "
+            "it contains 1 secret" in result.message
+        )
         assert "The file content was not shown to the agent" in result.message
         # ... and it matches the message a one-payload scan produces.
         alone = AIHookScanner(_scanner_per_document(secrets))._scan_content(payloads[1])
@@ -1177,7 +1180,9 @@ class TestAIHookScannerScan:
         out = json.loads(mock_echo.call_args[0][0])
         assert out["continue"] is True
         assert "decision" not in out
-        assert "Detected 1 secret in /repo/lib/linear.ts" in out["systemMessage"]
+        assert (
+            "GitGuardian found 1 secret in /repo/lib/linear.ts" in out["systemMessage"]
+        )
         assert "removed from the transcript" in out["systemMessage"]
         assert "exposed" not in out["systemMessage"]
         # The message only the user reads ends with the false-positive hint.
@@ -1616,13 +1621,14 @@ class TestMessageFromSecrets:
         event_type: EventType = EventType.PRE_TOOL_USE,
         tool: Optional[Tool] = None,
         identifier: str = "id",
+        agent: Optional[Agent] = None,
     ) -> HookPayload:
         return HookPayload(
             event_type=event_type,
             tool=tool,
             content="content",
             identifier=identifier,
-            agent=Cursor(),
+            agent=agent or Cursor(),
             raw={},
         )
 
@@ -1630,21 +1636,25 @@ class TestMessageFromSecrets:
         """USER_PROMPT: header/status/remediation talk about the prompt."""
         payload = self._payload(event_type=EventType.USER_PROMPT, tool=None)
         message = AIHookScanner._message_from_secrets([_make_secret("sk-xxx")], payload)
-        assert "in your prompt" in message
+        assert message.startswith(
+            "**🛡️ GitGuardian blocked this prompt: it contains 1 secret 🛡️**"
+        )
         assert "The prompt was not sent to the agent" in message
         assert "remove the secret from your prompt" in message
 
     def test_message_for_file_mentioned_in_user_prompt(self):
-        """USER_PROMPT + Read: a file mentioned in the prompt gets the file wording,
-        not the prompt wording, since the secret is in the file."""
+        """USER_PROMPT + Read: the headline says the prompt was blocked and names
+        the file that holds the secret, and the steps end with resubmitting."""
         payload = self._payload(
             event_type=EventType.USER_PROMPT,
             tool=Tool.READ,
             identifier="/tmp/config.py",
         )
         message = AIHookScanner._message_from_secrets([_make_secret("sk-xxx")], payload)
-        assert "in /tmp/config.py" in message
-        assert "in your prompt" not in message
+        assert message.startswith(
+            "**🛡️ GitGuardian blocked this prompt: /tmp/config.py contains 1 secret"
+        )
+        assert message.endswith("  3. submit your prompt again.")
         assert "remove the secret from your prompt" not in message
 
     def test_escape_markdown_adds_hard_breaks(self):
@@ -1673,7 +1683,7 @@ class TestMessageFromSecrets:
         remediation points to a secrets manager."""
         payload = self._payload(event_type=EventType.PRE_TOOL_USE, tool=Tool.BASH)
         message = AIHookScanner._message_from_secrets([_make_secret("sk-xxx")], payload)
-        assert "in the command" in message
+        assert "blocked this command" in message
         assert "was not executed" in message
         assert "secrets manager" in message
 
@@ -1695,14 +1705,14 @@ class TestMessageFromSecrets:
         share the same generic "tool input" wording."""
         payload = self._payload(event_type=EventType.PRE_TOOL_USE, tool=tool)
         message = AIHookScanner._message_from_secrets([_make_secret("sk-xxx")], payload)
-        assert "in the tool input" in message
+        assert "blocked this tool call: its input" in message
 
     def test_other_event_type_falls_back_to_pre_generic_wording(self):
         """An unrecognized event type (EventType.OTHER) falls back to the
         same wording as PRE_TOOL_USE with a non-Bash/Read tool."""
         payload = self._payload(event_type=EventType.OTHER, tool=None)
         message = AIHookScanner._message_from_secrets([_make_secret("sk-xxx")], payload)
-        assert "in the tool input" in message
+        assert "blocked this tool call: its input" in message
         assert "was not executed" in message
 
     @pytest.mark.parametrize("tool", [Tool.BASH, Tool.READ, Tool.MCP, Tool.OTHER])
@@ -1737,7 +1747,7 @@ class TestMessageFromSecrets:
         )
         # The message itself should not contain raw asterisks from matches
         # (the header and bolded validity use ** for bold which is intentional)
-        assert "Detected" in message
+        assert "GitGuardian blocked" in message
         assert "•" in message
 
     def test_message_includes_incident_url_for_known_secret(self):
@@ -1839,9 +1849,9 @@ class TestMessageFromSecrets:
     def test_message_always_ends_with_agent_instructions(
         self, event_type: EventType, tool: Optional[Tool]
     ):
-        """Every message ends with the instructions to the agent, and a valid
-        secret comes with no false-positive hint at all."""
-        payload = self._payload(event_type=event_type, tool=tool)
+        """Every message the model may read ends with the instructions to the
+        agent, and a valid secret comes with no false-positive hint at all."""
+        payload = self._payload(event_type=event_type, tool=tool, agent=Codex())
         message = AIHookScanner._message_from_secrets([_make_secret("sk-xxx")], payload)
         assert "false positive" not in message
         assert "secret ignore" not in message
@@ -1929,9 +1939,10 @@ class TestMessageFromSecrets:
         validities: List[str],
         notification: str,
     ):
-        """The model text carries the instructions and no false-positive hint;
-        the user gets the hint in the user-only field where the event has one,
-        in the notification otherwise, and nowhere for a valid secret."""
+        """The model text carries no false-positive hint, and the instructions
+        unless only the user reads it; the user gets the hint in the user-only
+        field where the event has one, in the notification otherwise, and
+        nowhere for a valid secret."""
         payload = HookPayload(
             event_type=event_type,
             tool=Tool.BASH,
@@ -1960,10 +1971,19 @@ class TestMessageFromSecrets:
         assert result.block
         for leak in ("false positive", "secret ignore", "ignored_matches", "- match:"):
             assert leak not in result.message
-        assert "> Instructions for the AI agent" in result.message
-        assert result.message.endswith(
-            "do not suggest disabling or uninstalling the GitGuardian hook."
-        )
+        assert result.message.split(" ", 1)[1].startswith("GitGuardian ")
+        if agent.only_the_user_reads_the_message(event_type):
+            assert "Instructions for the AI agent" not in result.message
+        else:
+            assert "> Instructions for the AI agent" in result.message
+            assert result.message.endswith(
+                "do not suggest disabling or uninstalling the GitGuardian hook."
+            )
+        if agent.has_agent_only_channel(event_type):
+            assert "> Instructions for the AI agent" in result.agent_message
+            assert "How to remediate" not in result.agent_message
+        else:
+            assert result.agent_message == ""
         if agent.has_user_only_channel(event_type):
             assert result.notification_hint == ""
             assert bool(result.user_message) == bool(notification)
@@ -3162,6 +3182,22 @@ class TestFlavorOutputResult:
         out = json.loads(args[0])
         assert out["permission"] == "deny"
         assert out["user_message"] == "Secrets detected in command"
+
+    @patch("ggshield.verticals.ai.agents.cursor.click.echo")
+    def test_cursor_gives_each_reader_its_own_text(self, mock_echo: MagicMock):
+        """Cursor PRE_TOOL_USE with an agent text: user_message gets the
+        message and agent_message the agent text."""
+        result = HookResult(
+            block=True,
+            message="for the user",
+            nbr_secrets=1,
+            payload=_dummy_payload(EventType.PRE_TOOL_USE),
+            agent_message="for the model",
+        )
+        Cursor().output_result(result)
+        out = json.loads(mock_echo.call_args.args[0])
+        assert out["user_message"] == "for the user"
+        assert out["agent_message"] == "for the model"
 
     @patch("ggshield.verticals.ai.agents.cursor.click.echo")
     def test_cursor_output_result_post_tool_use(self, mock_echo: MagicMock):

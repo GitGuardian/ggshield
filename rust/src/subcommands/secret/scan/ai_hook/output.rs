@@ -24,6 +24,9 @@ pub struct HookResult<'a> {
     /// Shown to the user on a block, never to the model. Only set for agents
     /// where `has_user_only_channel()` holds.
     pub user_message: String,
+    /// The text of the field only the model reads, where
+    /// `has_agent_only_channel()` holds. Empty: the field gets `message`.
+    pub agent_message: String,
     /// The matched values, for an output that is redacted rather than replaced
     /// whole (see `Payload::is_file_change`).
     pub matches: Vec<String>,
@@ -38,6 +41,7 @@ impl<'a> HookResult<'a> {
             payload,
             warning: String::new(),
             user_message: String::new(),
+            agent_message: String::new(),
             matches: Vec::new(),
         }
     }
@@ -57,6 +61,7 @@ impl<'a> HookResult<'a> {
             payload,
             warning: String::new(),
             user_message: String::new(),
+            agent_message: String::new(),
             matches: Vec::new(),
         }
     }
@@ -178,6 +183,25 @@ pub fn has_user_only_channel(payload: &Payload) -> bool {
         // has no JSON protocol.
         Agent::Copilot | Agent::Junie | Agent::Kiro => false,
     }
+}
+
+/// Whether only the user reads the block message, so it carries no
+/// instructions for the agent. Where it is unknown whether the model reads it
+/// (Codex's reason, Copilot's blocked prompt, Kiro's stderr, Vibe's pre_tool
+/// reason), the message keeps them.
+pub fn only_the_user_reads_the_message(payload: &Payload) -> bool {
+    has_agent_only_channel(payload)
+        || payload.event_type == EventType::UserPrompt
+            // A blocked prompt never reaches the model. VS Code's
+            // `continue: false` stops the run before any model turn. Junie
+            // repeats the reason as `additionalContext`, which the model reads.
+            && matches!(payload.agent, Agent::Claude | Agent::Cursor | Agent::VsCode)
+}
+
+/// `Agent.has_agent_only_channel()`: whether a block carries a second field
+/// that only the model reads: Cursor's `agent_message` on a tool call.
+pub fn has_agent_only_channel(payload: &Payload) -> bool {
+    payload.agent == Agent::Cursor && payload.event_type == EventType::PreToolUse
 }
 
 /// `user_message` added to a block under the agent's user-only key. A no-op when
@@ -491,7 +515,15 @@ pub fn emission(result: &HookResult) -> Emission {
                             if result.block { "deny" } else { "allow" }.into(),
                         ),
                         ("user_message", for_user.into()),
-                        ("agent_message", message.into()),
+                        (
+                            "agent_message",
+                            if result.agent_message.is_empty() {
+                                message
+                            } else {
+                                &result.agent_message
+                            }
+                            .into(),
+                        ),
                     ]),
                     0,
                 ),
@@ -820,6 +852,18 @@ mod tests {
         assert_eq!(
             blocked(Agent::Cursor, EventType::PreToolUse).as_deref(),
             Some(r#"{"permission":"deny","user_message":"nope","agent_message":"nope"}"#)
+        );
+        // A block with a text for the model sends each reader its own.
+        let p = payload(Agent::Cursor, EventType::PreToolUse);
+        let result = HookResult {
+            agent_message: "for the model".into(),
+            ..HookResult::block(&p, "for the user".into(), 1)
+        };
+        assert_eq!(
+            emitted(&result).as_deref(),
+            Some(
+                r#"{"permission":"deny","user_message":"for the user","agent_message":"for the model"}"#
+            )
         );
         // Cursor cannot block after the fact: PostToolUse is always a bare {}.
         assert_eq!(

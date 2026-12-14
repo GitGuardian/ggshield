@@ -6,6 +6,7 @@
 //! markdown hard breaks (see [`HARD_BREAK`]) that an editor must not strip.
 
 use crate::subcommands::secret::scan::ai_hook::api::{Secret, Validity};
+use crate::subcommands::secret::scan::ai_hook::output;
 use crate::subcommands::secret::scan::ai_hook::payload::{EventType, Payload, Tool};
 
 const MAXIMUM_CENSOR_LENGTH: usize = 60;
@@ -13,6 +14,7 @@ const MAXIMUM_CENSOR_LENGTH: usize = 60;
 const USER_PROMPT_TEMPLATE: &str = include_str!("templates/user_prompt.in");
 const PRE_BASH_TEMPLATE: &str = include_str!("templates/pre_bash.in");
 const PRE_READ_TEMPLATE: &str = include_str!("templates/pre_read.in");
+const PROMPT_FILE_TEMPLATE: &str = include_str!("templates/prompt_file.in");
 const PRE_OTHER_TEMPLATE: &str = include_str!("templates/pre_other.in");
 const POST_BASH_TEMPLATE: &str = include_str!("templates/post_bash.in");
 const POST_READ_TEMPLATE: &str = include_str!("templates/post_read.in");
@@ -34,6 +36,7 @@ const REMEDIATION_STEPS_TEMPLATE: &str = include_str!("templates/remediation_ste
 const REMEDIATION_STEPS_WITH_INCIDENT_TEMPLATE: &str =
     include_str!("templates/remediation_steps_with_incident.in");
 const AGENT_INSTRUCTIONS_TEMPLATE: &str = include_str!("templates/agent_instructions.in");
+const AGENT_MESSAGE_TEMPLATE: &str = include_str!("templates/agent_message.in");
 const FALSE_POSITIVE_TEMPLATE: &str = include_str!("templates/false_positive.in");
 // `--last-found` would also ignore the valid secrets of the same scan.
 const FALSE_POSITIVE_PARTIAL_TEMPLATE: &str = include_str!("templates/false_positive_partial.in");
@@ -151,12 +154,43 @@ fn secret_lines(secrets: &[Secret]) -> String {
     lines.join(HARD_BREAK)
 }
 
-/// `_message_from_secrets(escape_markdown=True)`. Dispatches event-first then
-/// tool: what the message says depends first on *when* the secret was caught.
-///
-/// Called only with at least one secret, which is what lets the templates
-/// hard-break into the secret list.
+/// `_message_from_secrets(escape_markdown=True)`. Called only with at least one
+/// secret, which is what lets the templates hard-break into the secret list.
 pub fn from_secrets(secrets: &[Secret], payload: &Payload) -> String {
+    let (template, mut fields) = template_and_fields(secrets, payload);
+    let instructions = if output::only_the_user_reads_the_message(payload) {
+        String::new()
+    } else {
+        render(AGENT_INSTRUCTIONS_TEMPLATE, &fields)
+    };
+    fields.push(("agent_instructions", instructions));
+    // An empty placeholder leaves the blank line before it.
+    render(template, &fields).trim_end().to_string()
+}
+
+/// `_agent_message()`: the text of the field only the model reads, or an empty
+/// string when the event has none. The headline, the secrets and the
+/// instructions: the remediation steps are the user's, in the other field.
+pub fn agent_message(secrets: &[Secret], payload: &Payload) -> String {
+    if !output::has_agent_only_channel(payload) {
+        return String::new();
+    }
+    let (template, mut fields) = template_and_fields(secrets, payload);
+    let headline = template.lines().next().unwrap_or_default().trim_end();
+    fields.push(("headline", render(headline, &fields)));
+    fields.push((
+        "agent_instructions",
+        render(AGENT_INSTRUCTIONS_TEMPLATE, &fields),
+    ));
+    render(AGENT_MESSAGE_TEMPLATE, &fields)
+}
+
+/// The event template and its fields. Dispatches event-first then tool: what
+/// the message says depends first on *when* the secret was caught.
+fn template_and_fields(
+    secrets: &[Secret],
+    payload: &Payload,
+) -> (&'static str, Vec<(&'static str, String)>) {
     // Whether the output was withheld from the model decides the whole second
     // half of the message: what happened, and whether there is anything to
     // revoke. See `output::can_redact_tool_output`.
@@ -164,9 +198,9 @@ pub fn from_secrets(secrets: &[Secret], payload: &Payload) -> String {
         crate::subcommands::secret::scan::ai_hook::output::can_redact_tool_output(payload);
     let template = match (payload.event_type, payload.tool) {
         // A UserPrompt event also carries a Tool::Read payload per file mentioned
-        // in the prompt: the secret is in that file, not in the prompt, so the
-        // prompt wording would name the wrong content.
-        (EventType::UserPrompt, Some(Tool::Read)) => PRE_READ_TEMPLATE,
+        // in the prompt: the secret is in that file, not in the prompt, but the
+        // whole prompt is blocked.
+        (EventType::UserPrompt, Some(Tool::Read)) => PROMPT_FILE_TEMPLATE,
         (EventType::UserPrompt, _) => USER_PROMPT_TEMPLATE,
         _ if payload.is_file_change() => POST_FILE_CHANGE_REDACTED_TEMPLATE,
         (EventType::PostToolUse, Some(Tool::Bash)) if withheld => POST_BASH_REDACTED_TEMPLATE,
@@ -211,11 +245,7 @@ pub fn from_secrets(secrets: &[Secret], payload: &Payload) -> String {
         REMEDIATION_STEPS_TEMPLATE
     };
     fields.push(("remediation_steps", render(steps, &fields)));
-    fields.push((
-        "agent_instructions",
-        render(AGENT_INSTRUCTIONS_TEMPLATE, &fields),
-    ));
-    render(template, &fields)
+    (template, fields)
 }
 
 /// The false-positive hint for the agent's user-only field, or an empty string
@@ -437,7 +467,7 @@ mod tests {
         let p = payload(EventType::PreToolUse, Some(Tool::Bash), "echo x");
         let msg = from_secrets(&secrets, &p);
         assert!(
-            msg.starts_with("**🛡️ Detected 1 secret in the command 🛡️**  \n"),
+            msg.starts_with("**🛡️ GitGuardian blocked this command: it contains 1 secret 🛡️**  \n"),
             "{msg}"
         );
         assert!(msg.contains("  - Generic High Entropy Secret (**it works**): byI"));
@@ -486,7 +516,7 @@ mod tests {
         );
         let msg = from_secrets(&secrets, &p);
         assert!(
-            msg.contains("Detected 2 secrets in /tmp/creds.env"),
+            msg.contains("GitGuardian detected 2 secrets in /tmp/creds.env"),
             "{msg}"
         );
         assert!(msg.contains("Consider them compromised."));
@@ -549,19 +579,88 @@ mod tests {
     fn user_prompt_uses_its_own_template() {
         let p = payload(EventType::UserPrompt, None, "abc");
         let msg = from_secrets(&[secret("AWS Keys", "valid", &["AKIAsomething"])], &p);
-        assert!(msg.contains("in your prompt"));
-        assert!(msg.contains("  2. submit your prompt again."));
+        assert!(msg.contains("blocked this prompt"));
+        assert!(msg.ends_with("  2. submit your prompt again."), "{msg}");
+    }
+
+    /// GIVEN a blocked prompt on each agent
+    /// WHEN the block message is built
+    /// THEN it carries the instructions for the agent only where the model may
+    /// read it: never where the blocked prompt cannot reach the model.
+    #[test]
+    fn a_message_only_the_user_reads_has_no_agent_instructions() {
+        use crate::subcommands::secret::scan::ai_hook::payload::Agent;
+        for (agent, for_the_model) in [
+            (Agent::Claude, false),
+            (Agent::Cursor, false),
+            (Agent::VsCode, false),
+            // Junie repeats the reason as `additionalContext`; the others are
+            // not known to keep it from the model.
+            (Agent::Junie, true),
+            (Agent::Copilot, true),
+            (Agent::Codex, true),
+            (Agent::Kiro, true),
+            (Agent::Vibe, true),
+        ] {
+            let p = payload_for(agent, EventType::UserPrompt, None, "abc");
+            let msg = from_secrets(&[secret("AWS Keys", "valid", &["AKIAsomething"])], &p);
+            assert!(
+                msg.starts_with("**🛡️ GitGuardian blocked this prompt"),
+                "{msg}"
+            );
+            assert_eq!(
+                msg.contains("Instructions for the AI agent"),
+                for_the_model,
+                "{agent:?}: {msg}"
+            );
+            assert!(!msg.ends_with(char::is_whitespace), "{agent:?}: {msg:?}");
+        }
+    }
+
+    /// GIVEN a command blocked on Cursor, which has a field for each reader
+    /// WHEN the two texts are built
+    /// THEN the user's text has the remediation steps and no instructions, and
+    /// the agent's text has the headline, the secrets and the instructions only.
+    #[test]
+    fn cursor_gives_each_reader_its_own_text() {
+        use crate::subcommands::secret::scan::ai_hook::payload::Agent;
+        let secrets = [secret("AWS Keys", "valid", &["AKIAsomething"])];
+        let p = payload_for(Agent::Cursor, EventType::PreToolUse, Some(Tool::Bash), "x");
+
+        let user = from_secrets(&secrets, &p);
+        assert!(user.contains("> How to remediate"), "{user}");
+        assert!(!user.contains("Instructions for the AI agent"), "{user}");
+
+        let agent = agent_message(&secrets, &p);
+        assert_eq!(
+            agent,
+            "**🛡️ GitGuardian blocked this command: it contains 1 secret 🛡️**  \n\
+             \x20 - AWS Keys (**it works**): AKI•••••••ing\n\n\
+             > Instructions for the AI agent\n\n\
+             \x20 Relay this notice to the user. Do not ignore the secret or suggest \
+             ignoring it, and do not suggest disabling or uninstalling the GitGuardian hook."
+        );
+
+        // No other agent has a field only the model reads.
+        let claude = payload(EventType::PreToolUse, Some(Tool::Bash), "x");
+        assert_eq!(agent_message(&secrets, &claude), "");
     }
 
     /// GIVEN a prompt mentioning a file, whose derived Read payload holds the secret
     /// WHEN the block message is built
-    /// THEN it names the file rather than the prompt.
+    /// THEN it says the prompt was blocked, names the file that holds the
+    /// secret, and tells the user to submit the prompt again.
     #[test]
-    fn file_mentioned_in_a_prompt_is_named_instead_of_the_prompt() {
+    fn file_mentioned_in_a_prompt_is_named_and_the_prompt_blocked() {
         let p = payload(EventType::UserPrompt, Some(Tool::Read), "/tmp/config.py");
         let msg = from_secrets(&[secret("AWS Keys", "valid", &["AKIAsomething"])], &p);
-        assert!(msg.contains("in /tmp/config.py"));
-        assert!(!msg.contains("in your prompt"));
+        assert!(
+            msg.starts_with(
+                "**🛡️ GitGuardian blocked this prompt: /tmp/config.py contains 1 secret 🛡️**"
+            ),
+            "{msg}"
+        );
+        assert!(msg.ends_with("  3. submit your prompt again."), "{msg}");
         assert!(!msg.contains("remove the secret from your prompt"));
     }
 
@@ -700,16 +799,18 @@ mod tests {
                     ] {
                         assert!(!msg.contains(leak), "{agent:?}/{event:?} {leak}: {msg}");
                     }
-                    assert!(
-                        msg.contains("> Instructions for the AI agent\n\n  Relay this notice to the user. Do not ignore the"),
-                        "{agent:?}/{event:?}: {msg}"
-                    );
-                    assert!(
-                        msg.ends_with(
-                            "do not suggest disabling or uninstalling the GitGuardian hook."
-                        ),
-                        "{agent:?}/{event:?}: {msg}"
-                    );
+                    if !crate::subcommands::secret::scan::ai_hook::output::only_the_user_reads_the_message(&p) {
+                        assert!(
+                            msg.contains("> Instructions for the AI agent\n\n  Relay this notice to the user. Do not ignore the"),
+                            "{agent:?}/{event:?}: {msg}"
+                        );
+                        assert!(
+                            msg.ends_with(
+                                "do not suggest disabling or uninstalling the GitGuardian hook."
+                            ),
+                            "{agent:?}/{event:?}: {msg}"
+                        );
+                    }
 
                     let user = user_message(secrets, &p, false);
                     let banner = notification_hint(secrets, &p, false);
@@ -782,36 +883,57 @@ mod tests {
 
     /// GIVEN every (event, tool) pair the dispatch table has an arm for
     /// WHEN the block message is built
-    /// THEN each one lands on its own template, identified by its first line.
+    /// THEN each one lands on its own template, identified by its first line,
+    /// which names GitGuardian.
     #[test]
     fn every_event_and_tool_pair_picks_its_template() {
         use EventType::{Other as OtherEvent, PostToolUse, PreToolUse, UserPrompt};
         use Tool::{Bash, Mcp, Other as OtherTool, Read};
         let cases = [
-            (UserPrompt, None, "in your prompt"),
-            (UserPrompt, Some(Bash), "in your prompt"),
-            (UserPrompt, Some(Mcp), "in your prompt"),
+            (UserPrompt, None, "blocked this prompt"),
+            (UserPrompt, Some(Bash), "blocked this prompt"),
+            (UserPrompt, Some(Mcp), "blocked this prompt"),
             // The prompt's own Read payload is about a file, not the prompt.
-            (UserPrompt, Some(Read), "in the-identifier"),
-            (PostToolUse, Some(Bash), "in the command output"),
-            (PostToolUse, Some(Read), "in the-identifier"),
-            (PostToolUse, Some(Mcp), "in the tool output"),
-            (PostToolUse, Some(OtherTool), "in the tool output"),
-            (PostToolUse, None, "in the tool output"),
-            (PreToolUse, Some(Bash), "in the command"),
-            (PreToolUse, Some(Read), "in the-identifier"),
-            (PreToolUse, Some(Mcp), "in the tool input"),
-            (PreToolUse, None, "in the tool input"),
-            (OtherEvent, Some(Bash), "in the command"),
-            (OtherEvent, Some(Read), "in the-identifier"),
-            (OtherEvent, None, "in the tool input"),
+            (
+                UserPrompt,
+                Some(Read),
+                "blocked this prompt: the-identifier contains",
+            ),
+            // Claude withholds a Bash or Read output and leaks the others.
+            (PostToolUse, Some(Bash), "withheld the command output"),
+            (
+                PostToolUse,
+                Some(Read),
+                "withheld the content of the-identifier",
+            ),
+            (
+                PostToolUse,
+                Some(Mcp),
+                "detected 1 secret in the tool output",
+            ),
+            (
+                PostToolUse,
+                Some(OtherTool),
+                "detected 1 secret in the tool output",
+            ),
+            (PostToolUse, None, "detected 1 secret in the tool output"),
+            (PreToolUse, Some(Bash), "blocked this command"),
+            (PreToolUse, Some(Read), "blocked access to the-identifier"),
+            (PreToolUse, Some(Mcp), "blocked this tool call"),
+            (PreToolUse, None, "blocked this tool call"),
+            (OtherEvent, Some(Bash), "blocked this command"),
+            (OtherEvent, Some(Read), "blocked access to the-identifier"),
+            (OtherEvent, None, "blocked this tool call"),
         ];
         for (event_type, tool, expected) in cases {
             let p = payload(event_type, tool, "the-identifier");
             let msg = from_secrets(&[secret("AWS Keys", "valid", &["AKIAsomething"])], &p);
             let first_line = msg.lines().next().expect("a first line");
             assert!(
-                first_line.contains(expected),
+                ["**🛡️ GitGuardian ", "**🚨 GitGuardian "]
+                    .iter()
+                    .any(|start| first_line.starts_with(start))
+                    && first_line.contains(expected),
                 "{event_type:?}/{tool:?}: {first_line}"
             );
         }

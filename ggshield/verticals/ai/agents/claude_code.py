@@ -142,6 +142,10 @@ class Claude(Agent):
         # (checked against the request bodies sent to the model).
         return True
 
+    def only_the_user_reads_the_message(self, event_type: EventType) -> bool:
+        # A blocked prompt never reaches the model.
+        return event_type == EventType.USER_PROMPT
+
     def is_file_change(self, payload: HookPayload) -> bool:
         # The model gets one "updated successfully" line for an Edit or a Write,
         # while the transcript keeps the whole tool_response, original file and

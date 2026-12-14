@@ -120,6 +120,9 @@ class HookResult:
     # Shown to the user on a block, never to the model. Only set where
     # Agent.has_user_only_channel() holds for the event.
     user_message: str = ""
+    # The text of the field only the model reads, where
+    # Agent.has_agent_only_channel() holds. Empty: the field gets `message`.
+    agent_message: str = ""
     # The false-positive hint for the desktop notification, where
     # Agent.has_user_only_channel() does not hold for the event.
     notification_hint: str = ""
@@ -272,6 +275,18 @@ class Agent(ABC):
         Only true where the agent's code or a live session shows it: a field that
         also reached the model would hand it the very command we keep from it.
         """
+        return False
+
+    def only_the_user_reads_the_message(self, event_type: EventType) -> bool:
+        """Whether only the user reads the block message, so it carries no
+        instructions for the agent.
+
+        False where it is unknown whether the model reads it.
+        """
+        return self.has_agent_only_channel(event_type)
+
+    def has_agent_only_channel(self, event_type: EventType) -> bool:
+        """Whether a block carries a second field that only the model reads."""
         return False
 
     def is_file_change(self, payload: HookPayload) -> bool:
