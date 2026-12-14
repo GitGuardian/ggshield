@@ -26,6 +26,10 @@ const POST_FILE_CHANGE_REDACTED_TEMPLATE: &str =
     include_str!("templates/post_file_change_redacted.in");
 const SECRET_LINE_TEMPLATE: &str = include_str!("templates/secret_line.in");
 const INCIDENT_URL_LINE_TEMPLATE: &str = include_str!("templates/incident_url_line.in");
+const GENERIC_REASON_LINE_TEMPLATE: &str = include_str!("templates/generic_reason_line.in");
+// The only detector whose trigger the reason line describes: a random-looking
+// value is reported next to a name like `api_key`, not on its own.
+const GENERIC_HIGH_ENTROPY_DETECTOR: &str = "Generic High Entropy Secret";
 const REMEDIATION_STEPS_TEMPLATE: &str = include_str!("templates/remediation_steps.in");
 const REMEDIATION_STEPS_WITH_INCIDENT_TEMPLATE: &str =
     include_str!("templates/remediation_steps_with_incident.in");
@@ -102,8 +106,9 @@ fn ignore_shas(secrets: &[&Secret]) -> String {
         .join("\n")
 }
 
-/// One bullet per secret, plus its incident URL when we know one. The censoring
-/// asterisks become bullets, which markdown would otherwise read as emphasis.
+/// One bullet per secret, plus why a generic one was reported and its incident
+/// URL when we know one. The censoring asterisks become bullets, which markdown
+/// would otherwise read as emphasis.
 fn secret_lines(secrets: &[Secret]) -> String {
     let mut lines: Vec<String> = Vec::new();
     for secret in secrets {
@@ -112,7 +117,7 @@ fn secret_lines(secrets: &[Secret]) -> String {
             .as_ref()
             .unwrap_or(&Validity::Unknown)
             .label();
-        let validity = if label == "valid" {
+        let validity = if is_valid(secret) {
             format!("**{label}**")
         } else {
             label
@@ -131,6 +136,9 @@ fn secret_lines(secrets: &[Secret]) -> String {
                 ("matches", matches),
             ],
         ));
+        if secret.detector_display_name == GENERIC_HIGH_ENTROPY_DETECTOR {
+            lines.push(GENERIC_REASON_LINE_TEMPLATE.to_string());
+        }
         if secret.known_secret
             && let Some(url) = &secret.incident_url
         {
@@ -276,9 +284,9 @@ fn false_positive_hint(secrets: &[Secret], template: &str) -> Option<String> {
         )
     } else {
         pluralize(
-            "the secret not marked valid is a false positive",
+            "the secret not marked as working is a false positive",
             count,
-            Some("the secrets not marked valid are false positives"),
+            Some("the secrets not marked as working are false positives"),
         )
     };
     Some(render(
@@ -432,7 +440,7 @@ mod tests {
             msg.starts_with("**🛡️ Detected 1 secret in the command 🛡️**  \n"),
             "{msg}"
         );
-        assert!(msg.contains("  - Generic High Entropy Secret (**valid**): byI"));
+        assert!(msg.contains("  - Generic High Entropy Secret (**it works**): byI"));
         // The censoring asterisks are rendered as bullets.
         assert!(!msg.contains("): byI*"), "{msg}");
         assert!(msg.contains("The command was not executed and the secret was not leaked."));
@@ -506,6 +514,32 @@ mod tests {
         assert!(
             msg.contains("  3. resolve the incident linked above in your GitGuardian dashboard.")
         );
+    }
+
+    /// GIVEN a generic high entropy secret and a provider secret
+    /// WHEN the block message is built
+    /// THEN only the generic one says why it was reported, in plain words.
+    #[test]
+    fn only_generic_high_entropy_secrets_explain_why_they_were_reported() {
+        let secrets = [
+            secret(
+                "Generic High Entropy Secret",
+                "no_checker",
+                &["0f1e2d3c4b5a"],
+            ),
+            secret("AWS Keys", "invalid", &["AKIAsomethingXYZ"]),
+        ];
+        let p = payload(EventType::UserPrompt, None, "token: x");
+        let msg = from_secrets(&secrets, &p);
+        let reason =
+            "    Reported as a random-looking value next to a name like `api_key` or `token`.";
+        assert!(
+            msg.contains(&format!(
+                "  - Generic High Entropy Secret (GitGuardian cannot check whether it works): 0f••••••••5a{HARD_BREAK}{reason}{HARD_BREAK}  - AWS Keys (it does not work): "
+            )),
+            "{msg}"
+        );
+        assert_eq!(msg.matches(reason).count(), 1, "{msg}");
     }
 
     /// GIVEN a secret in the prompt itself
@@ -597,7 +631,7 @@ mod tests {
             ),
             (
                 &[valid(), unchecked()],
-                "> If the secret not marked valid is a false positive, add to secret.ignored_matches",
+                "> If the secret not marked as working is a false positive, add to secret.ignored_matches",
             ),
         ];
         for (secrets, hint) in cases {
@@ -645,7 +679,7 @@ mod tests {
             ),
             (
                 &[valid(), unchecked()],
-                "If the secret not marked valid is a false positive, do not run ggshield secret ignore --last-found: it would also ignore any secret marked valid.",
+                "If the secret not marked as working is a false positive, do not run ggshield secret ignore --last-found: it would also ignore any secret marked as working.",
             ),
         ];
         for agent in crate::subcommands::secret::scan::ai_hook::payload::AGENTS {

@@ -25,7 +25,7 @@ from ggshield.core.filter import censor_match
 from ggshield.core.scan import Scannable, ScannerProtocol
 from ggshield.core.scan import SecretProtocol as Secret
 from ggshield.core.scanner_ui import create_message_only_scanner_ui
-from ggshield.core.text_utils import pluralize, translate_validity
+from ggshield.core.text_utils import pluralize
 from ggshield.utils.files import is_path_excluded
 from ggshield.utils.os import getenv_bool
 from ggshield.verticals.ai.mcp import is_mcp_activity_payload, send_mcp_activity
@@ -761,21 +761,44 @@ def _tool_file_path(payload: HookPayload) -> str:
     return path if isinstance(path, str) else payload.identifier
 
 
-def _secret_lines(secrets: List[Secret], escape_markdown: bool) -> List[str]:
-    """One line per secret, plus its incident URL when it is a known secret:
+_VALIDITY_WORDS = {
+    "unknown": "GitGuardian does not know whether it works",
+    "cannot_check": "GitGuardian cannot check whether it works",
+    "no_checker": "GitGuardian cannot check whether it works",
+    "failed_to_check": "GitGuardian failed to check whether it works",
+    "not_checked": "GitGuardian has not checked whether it works",
+    "invalid": "it does not work",
+    "valid": "it works",
+}
 
-    - Generic High Entropy Secret (**valid**): byIvS••••TXHU
+# The only detector whose trigger the reason line describes: a random-looking
+# value is reported next to a name like `api_key`, not on its own.
+_GENERIC_HIGH_ENTROPY_DETECTOR = "Generic High Entropy Secret"
+_GENERIC_REASON_LINE = (
+    "    Reported as a random-looking value next to a name like `api_key` or `token`."
+)
+
+
+def _secret_lines(secrets: List[Secret], escape_markdown: bool) -> List[str]:
+    """One line per secret, plus why a generic one was reported and its incident
+    URL when it is a known secret:
+
+    - Generic High Entropy Secret (**it works**): byIvS••••TXHU
+      Reported as a random-looking value next to a name like `api_key` or `token`.
       Incident URL: https://dashboard.gitguardian.com/workspace/1/incidents/9
     """
     lines: List[str] = []
     for secret in secrets:
-        validity = translate_validity(secret.validity).lower()
-        if validity == "valid":
+        validity_id = "unknown" if secret.validity is None else secret.validity
+        validity = _VALIDITY_WORDS.get(validity_id, validity_id.lower())
+        if validity_id == "valid":
             validity = f"**{validity}**"
         match_str = ", ".join(censor_match(m) for m in secret.matches)
         if escape_markdown:
             match_str = match_str.replace("*", "•")
         lines.append(f"  - {secret.detector_display_name} ({validity}): {match_str}")
+        if secret.detector_display_name == _GENERIC_HIGH_ENTROPY_DETECTOR:
+            lines.append(_GENERIC_REASON_LINE)
         if secret.known_secret and secret.incident_url:
             lines.append(f"    Incident URL: {secret.incident_url}")
     return lines
@@ -822,9 +845,9 @@ def _this_is_a_false_positive(secrets: Sequence[Secret]) -> str:
             "this is a false positive", len(unchecked), "these are false positives"
         )
     return pluralize(
-        "the secret not marked valid is a false positive",
+        "the secret not marked as working is a false positive",
         len(unchecked),
-        "the secrets not marked valid are false positives",
+        "the secrets not marked as working are false positives",
     )
 
 
@@ -874,7 +897,7 @@ def _notification_hint(secrets: Sequence[Secret], valid_elsewhere: bool = False)
     if len(unchecked) < len(secrets) or valid_elsewhere:
         return (
             f"If {this_is_a_false_positive}, do not run ggshield secret ignore "
-            "--last-found: it would also ignore any secret marked valid."
+            "--last-found: it would also ignore any secret marked as working."
         )
     return f"If {this_is_a_false_positive}, run: ggshield secret ignore --last-found"
 
