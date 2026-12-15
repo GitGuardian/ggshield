@@ -87,7 +87,9 @@ struct Job {
 
 /// The agents whose session files the helper knows, on the systems it writes on.
 fn supports(agent: Agent) -> bool {
-    cfg!(unix) && matches!(agent, Agent::Claude | Agent::Codex | Agent::Cursor)
+    // Cursor stays off until a live run shows that it only appends to its
+    // transcript: the helper's writes rely on that.
+    cfg!(unix) && matches!(agent, Agent::Claude | Agent::Codex)
 }
 
 /// Starts the helper for `secrets` without waiting for it, and returns whether
@@ -563,7 +565,7 @@ mod tests {
     /// GIVEN a Claude Code PostToolUse whose large output was saved to a file
     /// WHEN the hook builds the job
     /// THEN it names the transcript, the session and that file, and carries the
-    /// values; a Vibe event or one without a transcript gives none.
+    /// values; a Cursor event or one without a transcript gives none.
     #[test]
     fn job_reads_the_session_files_from_the_event() {
         let raw = json!({
@@ -598,7 +600,7 @@ mod tests {
         let codex = super::job(&[payload(Agent::Codex, raw.clone())], &secrets).expect("job");
         let codex: Job = serde_json::from_slice(&codex).expect("job json");
         assert_eq!(codex.subagent_transcript_path, None);
-        assert!(super::job(&[payload(Agent::Vibe, raw)], &secrets).is_none());
+        assert!(super::job(&[payload(Agent::Cursor, raw)], &secrets).is_none());
         let no_transcript = json!({"session_id": "abc", "transcript_path": null});
         assert!(super::job(&[payload(Agent::Codex, no_transcript)], &secrets).is_none());
     }
@@ -836,7 +838,7 @@ mod tests {
 
     /// GIVEN a Cursor postToolUse naming its conversation transcript, which
     /// holds the value in a tool input, and a reply quoting it appended later
-    /// WHEN the hook builds the job and the helper runs
+    /// WHEN the helper runs on it
     /// THEN both copies become stars, every line still parses, and the
     /// transcript of another conversation in the same project is untouched.
     #[test]
@@ -856,19 +858,8 @@ mod tests {
         fs::write(&transcript, line(&tool_use)).expect("write");
         fs::write(&other, line(&tool_use)).expect("write");
 
-        let raw = json!({
-            "conversation_id": id,
-            "hook_event_name": "postToolUse",
-            "cursor_version": "2.5.25",
-            "transcript_path": transcript,
-        });
-        let bytes = job(
-            &[payload(Agent::Cursor, raw)],
-            &[secret(&[("apikey", VALUE)])],
-        )
-        .expect("job");
-        let job: Job = serde_json::from_slice(&bytes).expect("job json");
-        assert_eq!(job.session_id, id);
+        let mut job = job_for(&transcript, id, &[VALUE]);
+        job.agent = Agent::Cursor.name().into();
 
         let reply = json!({"role": "assistant", "message": {"content": [
             {"type": "text", "text": format!("The key is {VALUE}.")},
