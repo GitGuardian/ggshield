@@ -92,7 +92,8 @@ class Sandbox:
     def seed(self, test_folder: Path, expand: Callable[..., str]) -> None:
         """Copy the test's input folders into the tracked folders of the same
         name, expanding placeholders in UTF-8 text files only (with forward
-        slashes in git config files, see is_git_config()).
+        slashes in git config files, see is_git_config(), and JSON-escaped in
+        .json files).
 
         Copied files get the modes git stores (0644, or 0755 when executable),
         not the ones of the checkout, which depend on the umask of whoever
@@ -115,7 +116,11 @@ class Sandbox:
                 if text is None:
                     continue  # binary file: copied as is
                 path.write_bytes(
-                    expand(text, posix=is_git_config(path.name)).encode("utf-8")
+                    expand(
+                        text,
+                        posix=is_git_config(path.name),
+                        json_text=path.suffix == ".json",
+                    ).encode("utf-8")
                 )
 
     def snapshot(self) -> Dict[str, FileState]:
