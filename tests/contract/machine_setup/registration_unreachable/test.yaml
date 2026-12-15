@@ -10,3 +10,4 @@ command:
   ]
 env:
   GITGUARDIAN_API_URL: http://localhost:1/exposed
+skip_on_windows: the 5 s registration budget includes the machine id lookup, where WMIC and PowerShell may time out under load (see END-1860)
