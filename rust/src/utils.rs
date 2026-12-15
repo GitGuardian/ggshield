@@ -1,3 +1,4 @@
+use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use gitguardian_api::http::HeaderValue;
@@ -6,6 +7,21 @@ pub mod browser;
 pub mod interrupt;
 #[cfg(test)]
 pub mod test_utils;
+
+/// Returns `path` with a leading `~` replaced with `home`, as Python's
+/// `Path.expanduser` does for the current user. `~user` is not expanded.
+pub fn expand_tilde(path: &Path, home: &Path) -> PathBuf {
+    let Some(text) = path.to_str() else {
+        return path.to_path_buf();
+    };
+    match text.strip_prefix('~') {
+        Some("") => home.to_path_buf(),
+        Some(rest) if rest.starts_with(['/', '\\']) => {
+            home.join(rest.trim_start_matches(['/', '\\']))
+        }
+        _ => path.to_path_buf(),
+    }
+}
 
 /// Returns the current time in seconds since the Unix epoch.
 pub fn now() -> f64 {

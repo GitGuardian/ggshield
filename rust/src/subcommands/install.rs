@@ -2,7 +2,6 @@
 
 use std::path::PathBuf;
 
-use anstyle::{AnsiColor, Style};
 use clap::{ArgMatches, Args, ValueEnum};
 
 use crate::config::{Logging, Sources};
@@ -10,10 +9,10 @@ use crate::error::{Cause, Error};
 use crate::exit_code::{ExitCode, ExitCodePolicy, Failure};
 use crate::git::Git;
 use crate::git_hooks::{
-    ExistingHook, GitHookError, HookType, LocalHook, configure_global_hooks_dir, create_hook,
-    local_hooks_dir,
+    ExistingHook, GitHookError, HookReaders, HookType, HooksScope, LocalHook, configure_hooks_dir,
+    create_hook, local_hooks_dir,
 };
-use crate::output::{Output, styled};
+use crate::output::{Output, styled_path};
 use crate::subcommands::{git, start};
 
 /// The options of `ggshield install`. They declare no help flag, so that
@@ -61,10 +60,7 @@ fn install(args: &InstallArgs, matches: ArgMatches) -> Result<ExitCode, Error> {
     let sources = Sources::load(matches)?;
     start(&Logging::load(&sources)?, sources.warnings())?;
     let hook_path = install_hook(&git(&sources)?, args)?;
-    let path = styled(
-        &hook_path.display().to_string(),
-        Style::new().fg_color(Some(AnsiColor::Yellow.into())).bold(),
-    );
+    let path = styled_path(&hook_path);
     Output::new(None).text(&format!(
         "{} successfully added in {path}",
         args.hook_type.name()
@@ -84,12 +80,24 @@ fn install_hook(git: &Git, args: &InstallArgs) -> Result<PathBuf, GitHookError> 
     };
     match args.mode {
         InstallMode::Global => {
-            let hooks_dir = configure_global_hooks_dir(&git.user_config()?)?;
-            create_hook(&hooks_dir, args.hook_type, LocalHook::Run, existing)
+            let hooks_dir = configure_hooks_dir(&git.user_config()?, HooksScope::Global)?;
+            create_hook(
+                &hooks_dir,
+                args.hook_type,
+                LocalHook::Run,
+                existing,
+                HookReaders::Owner,
+            )
         }
         InstallMode::Local => {
             let hooks_dir = local_hooks_dir(&git.current_repository()?)?;
-            create_hook(&hooks_dir, args.hook_type, LocalHook::Ignore, existing)
+            create_hook(
+                &hooks_dir,
+                args.hook_type,
+                LocalHook::Ignore,
+                existing,
+                HookReaders::Owner,
+            )
         }
     }
 }

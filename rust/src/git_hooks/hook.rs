@@ -9,14 +9,49 @@ use std::path::{Path, PathBuf};
 
 use clap::ValueEnum;
 use gg_fs::{
-    Access, DirOptions, File, Mode, OpenOptions, WriteOptions, create_dir_all_with, write_with,
+    Access, DirOptions, File, Mode, OpenOptions, WriteOptions, create_dir_all_with, read,
+    read_to_string, write_with,
 };
+use regex::{NoExpand, Regex, escape};
 
 use crate::git::GitError;
 
 /// The version stamp of the ggshield lines of a hook script, changed whenever
 /// they change.
 const HOOK_VERSION: u32 = 2;
+
+/// The text that every hook script of ggshield holds.
+const GGSHIELD_HOOK_MARKER: &str = "ggshield secret scan";
+
+/// The pattern of the version stamp line. A hook without one is version 0.
+const HOOK_STAMP_PATTERN: &str = r"(?m)^# ggshield-hook-version: *(\d+)";
+
+/// The pattern of the version stamp line as `hook_body` writes it.
+const HOOK_STAMP_LINE_PATTERN: &str = r"\n# ggshield-hook-version: *\d+\n";
+
+/// The lines that ran the hook of the repository first, in the hooks that earlier
+/// versions of ggshield wrote, byte for byte. `{hook_type}` is replaced with the
+/// hook name. The last one is `LOCAL_HOOK_SNIPPET`, written without a version
+/// stamp.
+const LEGACY_LOCAL_HOOK_SNIPPETS: [&str; 3] = [
+    r#"
+if [[ -f .git/hooks/{hook_type} ]]; then
+    if ! .git/hooks/{hook_type} $@; then
+        echo 'Local {hook_type} hook failed, please see output above'
+        exit 1
+    fi
+fi
+"#,
+    r#"
+if [ -f .git/hooks/{hook_type} ]; then
+    if ! .git/hooks/{hook_type} "$@"; then
+        echo 'Local {hook_type} hook failed, please see output above'
+        exit 1
+    fi
+fi
+"#,
+    LOCAL_HOOK_SNIPPET,
+];
 
 /// The POSIX shell lines that run the hook of the repository first. `{hook_type}`
 /// is replaced with the hook name.
@@ -65,6 +100,15 @@ pub enum LocalHook {
     Ignore,
 }
 
+/// Who can read and run a hook script and its directory.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HookReaders {
+    /// Its owner only (0700).
+    Owner,
+    /// Every user (0755), for the hooks directory of the system config.
+    Everyone,
+}
+
 /// What `create_hook` does with a hook script that already exists.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ExistingHook {
@@ -111,8 +155,7 @@ impl HookType {
 }
 
 /// Creates `hooks_dir` if it is missing, and writes the hook script of
-/// `hook_type` in it, executable by its owner only (0700). Returns the path of
-/// the script.
+/// `hook_type` in it, executable by `readers`. Returns the path of the script.
 ///
 /// A new script starts with a `/bin/sh` shebang. Appending to a script that
 /// does not exist writes a new script.
@@ -122,10 +165,17 @@ pub fn create_hook(
     hook_type: HookType,
     local_hook: LocalHook,
     existing: ExistingHook,
+    readers: HookReaders,
 ) -> Result<PathBuf, GitHookError> {
     // An empty `core.hooksPath` names the current directory, which exists.
     if !hooks_dir.as_os_str().is_empty() {
         create_dir_all_with(hooks_dir, &DirOptions { mode: Mode::Umask })?;
+    }
+    // As in Python, a failure to make the directory readable by every user is
+    // ignored.
+    #[cfg(unix)]
+    if readers == HookReaders::Everyone {
+        let _ = set_permissions(hooks_dir, Permissions::from_mode(0o755));
     }
     let hook_path = hooks_dir.join(hook_type.name());
     if hook_path.is_dir() {
@@ -148,11 +198,15 @@ pub fn create_hook(
     if cfg!(windows) {
         text = text.replace('\n', "\r\n");
     }
+    let mode = match readers {
+        HookReaders::Owner => 0o700,
+        HookReaders::Everyone => 0o755,
+    };
     if append {
-        append_to_hook(&hook_path, &text)?;
+        append_to_hook(&hook_path, &text, mode)?;
     } else {
         let options = WriteOptions {
-            mode: Mode::Exact(0o700),
+            mode: Mode::Exact(mode),
             follow_symlinks: true,
             in_place: true,
             ..WriteOptions::default()
@@ -163,8 +217,8 @@ pub fn create_hook(
 }
 
 /// Adds `text` at the end of the hook script at `hook_path`, without reading
-/// it, and makes the script executable by its owner only (0700).
-fn append_to_hook(hook_path: &Path, text: &str) -> Result<(), GitHookError> {
+/// it, and gives the script `mode`.
+fn append_to_hook(hook_path: &Path, text: &str, mode: u32) -> Result<(), GitHookError> {
     let options = OpenOptions {
         access: Access::Append,
         ..OpenOptions::default()
@@ -176,8 +230,96 @@ fn append_to_hook(hook_path: &Path, text: &str) -> Result<(), GitHookError> {
     let mut file = File::open_with(hook_path, &options)?;
     file.write_all(text.as_bytes()).map_err(write_error)?;
     #[cfg(unix)]
-    set_permissions(hook_path, Permissions::from_mode(0o700)).map_err(write_error)?;
+    set_permissions(hook_path, Permissions::from_mode(mode)).map_err(write_error)?;
+    #[cfg(not(unix))]
+    let _ = mode;
     Ok(())
+}
+
+/// Whether `hook_path` is a hook script that runs ggshield. A file that cannot
+/// be read is not.
+pub fn hook_invokes_ggshield(hook_path: &Path) -> bool {
+    read_lossy(hook_path).is_some_and(|text| text.contains(GGSHIELD_HOOK_MARKER))
+}
+
+/// Whether `hook_path`, a hook script of ggshield as `hook_invokes_ggshield`
+/// tells, was written by an earlier version: its version stamp is missing or
+/// older. Panics if `HOOK_STAMP_PATTERN` is not a valid pattern, which is a bug.
+pub fn hook_is_outdated(hook_path: &Path) -> bool {
+    let Some(text) = read_lossy(hook_path) else {
+        return false;
+    };
+    let stamp = Regex::new(HOOK_STAMP_PATTERN).expect("the stamp pattern is valid");
+    let version = stamp
+        .captures(&text)
+        .and_then(|captures| captures[1].parse::<u32>().ok())
+        .unwrap_or(0);
+    version < HOOK_VERSION
+}
+
+/// Replaces the lines that an earlier version of ggshield wrote in the hook
+/// script at `hook_path` with the current ones, and keeps the other lines.
+/// Returns `false`, and leaves the script unchanged, when it holds none of the
+/// lines that earlier versions wrote, or cannot be read as UTF-8.
+/// Panics if a legacy pattern is not valid, which is a bug.
+pub fn upgrade_hook(hook_path: &Path, hook_type: HookType) -> Result<bool, GitHookError> {
+    let Ok(text) = read_to_string(hook_path) else {
+        return Ok(false);
+    };
+    // As in Python, which reads and writes the script in text mode, lines end
+    // with CRLF on Windows.
+    let text = if cfg!(windows) {
+        text.replace("\r\n", "\n")
+    } else {
+        text
+    };
+    let current = hook_body(hook_type, LocalHook::Run);
+    for legacy in legacy_hook_bodies(hook_type) {
+        let pattern = format!("(?:{HOOK_STAMP_LINE_PATTERN})?{}", escape(&legacy));
+        let pattern = Regex::new(&pattern).expect("an escaped body is a valid pattern");
+        if !pattern.is_match(&text) {
+            continue;
+        }
+        let mut upgraded = pattern.replace(&text, NoExpand(&current)).into_owned();
+        if cfg!(windows) {
+            upgraded = upgraded.replace('\n', "\r\n");
+        }
+        // In place: the script keeps its mode and owner.
+        let options = WriteOptions {
+            follow_symlinks: true,
+            in_place: true,
+            ..WriteOptions::default()
+        };
+        write_with(hook_path, upgraded, &options)?;
+        return Ok(true);
+    }
+    Ok(false)
+}
+
+/// The lines that earlier versions of ggshield wrote in a hook script, without
+/// their version stamp.
+fn legacy_hook_bodies(hook_type: HookType) -> Vec<String> {
+    let name = hook_type.name();
+    let mut bodies: Vec<String> = LEGACY_LOCAL_HOOK_SNIPPETS
+        .iter()
+        .map(|snippet| {
+            snippet.replace("{hook_type}", name)
+                + "\n"
+                + &format!("ggshield secret scan {name} \"$@\"\n")
+        })
+        .collect();
+    if hook_type == HookType::PrePush {
+        bodies.push(LOCAL_HOOK_PUSH_SNIPPET.replace("{hook_type}", name));
+    }
+    bodies
+}
+
+/// The text of `path`, with invalid UTF-8 dropped, or `None` if it cannot be
+/// read.
+fn read_lossy(path: &Path) -> Option<String> {
+    read(path)
+        .ok()
+        .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
 }
 
 /// The lines of ggshield in a hook script, starting with a newline so that

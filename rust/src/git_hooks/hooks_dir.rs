@@ -5,22 +5,119 @@ use std::path::{Component, Path, PathBuf};
 
 use gg_fs::locations::{Dir, Locations};
 
-use crate::git::{GitError, Repository, UserConfig};
-use crate::git_hooks::GitHookError;
+use crate::git::{Git, GitError, Repository, UserConfig};
+use crate::git_hooks::{GitHookError, HookType, hook_invokes_ggshield};
+use crate::utils;
 
 /// The git setting that names the hooks directory.
 const HOOKS_PATH_KEY: &str = "core.hooksPath";
 
-/// The hooks directory of a global install: the global `core.hooksPath`, with
-/// `~` expanded, or else `git-hooks` in the data directory of ggshield, which
-/// this function then sets as the global `core.hooksPath`.
-pub fn configure_global_hooks_dir(user_config: &UserConfig) -> Result<PathBuf, GitHookError> {
-    if let Some(hooks_path) = user_config.global_value(HOOKS_PATH_KEY)? {
-        return Ok(expand_tilde(&hooks_path));
+/// The git config whose `core.hooksPath` a hooks directory is set in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HooksScope {
+    /// The global config of the person, for their repositories.
+    Global,
+    /// The system config, for the repositories of every user of the machine.
+    System,
+}
+
+impl HooksScope {
+    /// The name of the scope, as git names its config files.
+    pub fn name(self) -> &'static str {
+        match self {
+            HooksScope::Global => "global",
+            HooksScope::System => "system",
+        }
     }
-    let hooks_dir = Locations::current().dir(Dir::Data)?.join("git-hooks");
-    user_config.set_global_value(HOOKS_PATH_KEY, hooks_dir.as_os_str())?;
+}
+
+/// The hooks directory of `scope`: its `core.hooksPath`, with `~` expanded, or
+/// else the default hooks directory, which this function then sets as its
+/// `core.hooksPath`.
+pub fn configure_hooks_dir(
+    user_config: &UserConfig,
+    scope: HooksScope,
+) -> Result<PathBuf, GitHookError> {
+    if let Some(hooks_dir) = configured_hooks_dir(user_config, scope)? {
+        return Ok(hooks_dir);
+    }
+    let hooks_dir = default_hooks_dir(scope)?;
+    set_hooks_dir(user_config, scope, &hooks_dir)?;
     Ok(hooks_dir)
+}
+
+/// The `core.hooksPath` of `scope`, with `~` expanded, or `None` if it is unset.
+/// An unset `core.hooksPath` is not an error, and a failed git call is.
+pub fn configured_hooks_dir(
+    user_config: &UserConfig,
+    scope: HooksScope,
+) -> Result<Option<PathBuf>, GitError> {
+    let value = match scope {
+        HooksScope::Global => user_config.global_value(HOOKS_PATH_KEY)?,
+        HooksScope::System => user_config.system_value(HOOKS_PATH_KEY)?,
+    };
+    Ok(value.as_deref().map(expand_tilde))
+}
+
+/// The hooks directory that ggshield uses for `scope` when its `core.hooksPath`
+/// is unset: `git-hooks` in the data directory of ggshield, or in the data
+/// directory shared by all users for the system scope.
+pub fn default_hooks_dir(scope: HooksScope) -> Result<PathBuf, gg_fs::Error> {
+    let dir = match scope {
+        HooksScope::Global => Dir::Data,
+        HooksScope::System => Dir::SystemData,
+    };
+    Ok(Locations::current().dir(dir)?.join("git-hooks"))
+}
+
+/// Sets `hooks_dir` as the `core.hooksPath` of `scope`.
+pub fn set_hooks_dir(
+    user_config: &UserConfig,
+    scope: HooksScope,
+    hooks_dir: &Path,
+) -> Result<(), GitError> {
+    match scope {
+        HooksScope::Global => user_config.set_global_value(HOOKS_PATH_KEY, hooks_dir.as_os_str()),
+        HooksScope::System => user_config.set_system_value(HOOKS_PATH_KEY, hooks_dir.as_os_str()),
+    }
+}
+
+/// The `core.hooksPath` that git uses in the current directory, when it names a
+/// directory without ggshield hooks: such a setting of the repository or of the
+/// person takes precedence over the hooks of ggshield. A relative path is
+/// anchored at the root of the repository. `None` if git uses the hooks of
+/// ggshield, if no `core.hooksPath` is set, or if git cannot be asked.
+pub fn shadowing_hooks_dir(git: &Git) -> Option<PathBuf> {
+    let hooks_path = git.user_config().ok()?.value(HOOKS_PATH_KEY).ok()??;
+    let mut hooks_dir = expand_tilde(&hooks_path);
+    if hooks_dir.is_relative()
+        && let Ok(root) = git
+            .current_repository()
+            .and_then(|repository| repository.root())
+    {
+        hooks_dir = root.join(hooks_dir);
+    }
+    if is_ggshield_hooks_dir(&hooks_dir) {
+        return None;
+    }
+    Some(hooks_dir)
+}
+
+/// Whether `hooks_dir` holds a hook script that runs ggshield. For a Husky
+/// `.husky/_` directory, whose scripts run those of the parent directory, the
+/// parent directory is searched too.
+fn is_ggshield_hooks_dir(hooks_dir: &Path) -> bool {
+    let mut dirs = vec![hooks_dir];
+    if is_husky_hooks_path(hooks_dir)
+        && let Some(parent) = hooks_dir.parent()
+    {
+        dirs.push(parent);
+    }
+    dirs.iter().any(|dir| {
+        [HookType::PreCommit, HookType::PrePush]
+            .iter()
+            .any(|hook_type| hook_invokes_ggshield(&dir.join(hook_type.name())))
+    })
 }
 
 /// The hooks directory of a local install: the `core.hooksPath` of the
@@ -59,16 +156,9 @@ fn is_husky_hooks_path(path: &Path) -> bool {
 // `Locations::expand_tilde` is not used, because it leaves a path outside the
 // home, such as `~/../hooks`, unexpanded, where git and Python expand it.
 fn expand_tilde(path: &str) -> PathBuf {
-    let rest = match path.strip_prefix('~') {
-        Some(rest) if rest.is_empty() || rest.starts_with(['/', '\\']) => rest,
-        _ => return PathBuf::from(path),
-    };
-    let Some(home) = home_dir() else {
-        return PathBuf::from(path);
-    };
-    match rest.trim_start_matches(['/', '\\']) {
-        "" => home,
-        rest => home.join(rest),
+    match home_dir() {
+        Some(home) => utils::expand_tilde(Path::new(path), &home),
+        None => PathBuf::from(path),
     }
 }
 
