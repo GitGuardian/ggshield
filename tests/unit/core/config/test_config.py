@@ -209,6 +209,39 @@ class TestConfig:
 
         assert config.api_key == expected_api_key
 
+    @pytest.mark.parametrize(
+        ("auth_config_url", "user_config_instance"),
+        [
+            ("https://gg.example.com", "https://gg.example.com/"),
+            ("https://gg.example.com/", "https://gg.example.com"),
+        ],
+    )
+    def test_api_key_instance_trailing_slash(
+        self, auth_config_url: str, user_config_instance: str
+    ):
+        """
+        GIVEN an instance in the auth config and the same instance in the user
+        config, with a trailing slash in only one of them
+        WHEN reading the API key
+        THEN the token of the instance is used
+        """
+        config = Config()
+        config.user_config.instance = user_config_instance
+        config.auth_config.instances.append(
+            InstanceConfig(
+                url=auth_config_url,
+                account=AccountConfig(
+                    workspace_id=1,
+                    token="api_key_gg.example.com",
+                    type="PAT",
+                    token_name="name",
+                    expire_at=None,
+                ),
+            )
+        )
+
+        assert config.api_key == "api_key_gg.example.com"
+
     def test_user_config_url_no_configured_instance(self):
         """
         GIVEN a bare auth config, but urls configured in the user config

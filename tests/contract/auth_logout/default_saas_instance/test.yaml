@@ -1,0 +1,9 @@
+# With the environment cleared, the default instance is the SaaS dashboard.
+# --no-revoke, so no request to the real API is made.
+command: [auth, logout, --no-revoke]
+env:
+  {
+    GITGUARDIAN_API_KEY: null,
+    GITGUARDIAN_API_URL: null,
+    GITGUARDIAN_INSTANCE: null,
+  }

@@ -1,0 +1,13 @@
+calls:
+- request:
+    method: GET
+    uri: /v1/quotas
+    headers:
+      Authorization: Token {{api_key}}
+      User-Agent: '*'
+    body: null
+  response:
+    status: 401
+    headers:
+      Content-Type: application/json
+    body: '{"detail": "Invalid API key."}'

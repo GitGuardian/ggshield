@@ -1,0 +1,4 @@
+# --all wins over --instance: every saved instance is logged out, not only the
+# one named. --no-revoke: no API call.
+command: [auth, logout, --all, --instance, '{{mock_url}}', --no-revoke]
+env: { GITGUARDIAN_API_KEY: null }

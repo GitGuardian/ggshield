@@ -7,7 +7,7 @@ import sys
 import tempfile
 from collections.abc import MutableMapping
 from copy import deepcopy
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Literal, Optional, Sequence, Tuple
 
@@ -31,16 +31,21 @@ from ggshield.core.errors import UnexpectedError
 from ggshield.core.text_utils import pluralize
 
 from .agents import AGENTS, Agent
+from .models import SETUP_WARM_UP_SESSION_ID
+from .status import mark_configured
 
 
 @dataclass
 class InstallationStats:
     added: int = 0
     already_present: int = 0
-    # Slots repointed away from a live binary. They count in `added`, yet the
-    # command they held scans every prompt: see `are_hooks_installed_globally`.
-    repointed_live: int = 0
     command: str = ""
+    # Expected events, by where their hook slot stands. A slot repointed away
+    # from a live binary counts in `added`, yet is configured: it scans.
+    configured: List[str] = field(default_factory=list)
+    missing: List[str] = field(default_factory=list)
+    # Slots another command holds, which ggshield leaves in place.
+    foreign: List[str] = field(default_factory=list)
 
 
 @dataclass
@@ -52,6 +57,7 @@ class BuildConfigResult:
 
 
 _HOOK_ARGS = "secret scan ai-hook"
+_HOOK_ARGV = _HOOK_ARGS.split()
 
 
 def build_hook_command() -> str:
@@ -178,14 +184,32 @@ def _hook_command_executable(command: str) -> Optional[str]:
     return parts[0].strip('"') if windows else parts[0]
 
 
-def _is_outdated_hook_command(existing: str, command: str) -> bool:
+def _entry_command(entry: MutableMapping[str, Any], key: str) -> Optional[str]:
+    """The command line a hook entry runs, for an entry in either form.
+
+    An entry in the exec form names the executable in ``key`` and its arguments
+    in ``args``. None when ``args`` is not a list of strings.
+    """
+    command = entry[key]
+    args = entry.get("args")
+    if args is None:
+        return command
+    if not isinstance(args, list) or not all(isinstance(arg, str) for arg in args):
+        return None
+    argv = [command, *args]
+    return subprocess.list2cmdline(argv) if os.name == "nt" else shlex.join(argv)
+
+
+def _is_outdated_hook_command(
+    existing: str, command: str, form_changed: bool = False
+) -> bool:
     """Whether an installed hook command should be repointed at `command`.
 
     True for a ggshield command whose binary is gone (a versioned bundle
-    directory an upgrade removed) or that reaches the same binary through a less
-    stable path. Anything else belongs to the user and is left alone.
+    directory an upgrade removed), or that reaches the same binary through a
+    less stable path or in the other form.
     """
-    if existing == command:
+    if existing == command and not form_changed:
         return False
     installed = _hook_command_executable(existing)
     new = _hook_command_executable(command)
@@ -238,7 +262,13 @@ def install_hooks(
 
     # Report what happened
     styled_path = click.style(settings_path, fg="yellow", bold=True)
-    if stats.added == 0 and stats.already_present > 0:
+    if stats.foreign:
+        ui.display_warning(
+            f"Another command holds the {display_name} hook slot for "
+            f"{', '.join(stats.foreign)} in {settings_path}: ggshield left it in "
+            "place. Remove it, then run this command again."
+        )
+    elif stats.added == 0 and stats.already_present > 0:
         click.echo(f"{display_name} hooks already installed in {styled_path}")
     elif stats.added > 0 and stats.already_present > 0:
         click.echo(f"{display_name} hooks updated in {styled_path}")
@@ -248,7 +278,16 @@ def install_hooks(
     if warning := result.agent.post_install_warning(mode):
         ui.display_warning(warning)
 
+    if mode == "global":
+        mark_configured(name)
+    # A slot another command holds is only warned about: doctor reports it, and one
+    # agent must not fail setup, and skip its auth preflight, for every other agent.
     return 0
+
+
+def _settings_file(agent: Agent, mode: Literal["local", "global"]) -> Path:
+    base_dir = get_user_home_dir() if mode == "global" else Path(".")
+    return base_dir / agent.settings_path(mode)
 
 
 def build_hook_config(
@@ -268,10 +307,14 @@ def build_hook_config(
     except KeyError:
         raise ValueError(f"Unsupported agent: {name}")
 
-    base_dir = get_user_home_dir() if mode == "global" else Path(".")
-    settings_path = base_dir / agent.settings_path(mode)
+    settings_path = _settings_file(agent, mode)
 
     command = build_hook_command()
+    executable = (
+        hook_executable()
+        if agent.hook_exec_form_on_windows and os.name == "nt"
+        else None
+    )
 
     # Load existing config or create new one
     existing_config: MutableMapping[str, Any] = (
@@ -318,9 +361,11 @@ def build_hook_config(
             overwrite=force,
             stats=stats,
             locator=agent.settings_locate,
+            executable=executable,
         )
-    except ValueError as e:
-        # The file parsed but does not have the shape we can merge into.
+    except (ValueError, AttributeError, TypeError) as e:
+        # The file parsed but does not have the shape we can merge into: a list
+        # where an object belongs, or a command that is not a string.
         raise UnexpectedError(
             f"Failed to update {settings_path}: {e}. "
             "Please fix or remove the file before installing hooks."
@@ -341,6 +386,8 @@ def _fill_dict(
     overwrite: bool,
     stats: InstallationStats,
     locator: Callable[[List[Dict[str, Any]], Dict[str, Any]], Optional[Dict[str, Any]]],
+    event: str = "",
+    executable: Optional[str] = None,
 ) -> InstallationStats:
     """
     Recursively fill a dictionary with the template, leaving other keys untouched.
@@ -355,12 +402,26 @@ def _fill_dict(
         command: The command to use
         overwrite: Whether to overwrite existing keys
         stats: The statistics to update
+        event: The agent event the current subtree configures
+        executable: The executable of `command`, to write the hook in the exec
+            form: the executable in the command slot and the arguments in `args`.
+            A hook on another live ggshield belongs to the user: only its form
+            changes, and only for an executable the exec form can start.
     """
     for key, value in template.items():
         # Dictionary: recurse
         if isinstance(value, dict):
             new_config = config.setdefault(key, {})
-            _fill_dict(new_config, value, command, overwrite, stats, locator)
+            _fill_dict(
+                new_config,
+                value,
+                command,
+                overwrite,
+                stats,
+                locator,
+                event,
+                executable,
+            )
         # List: locate the correct object
         elif isinstance(value, list):
             config_list = config.setdefault(key, [])
@@ -372,6 +433,13 @@ def _fill_dict(
             for template_item in value:
                 if not isinstance(template_item, dict):
                     raise ValueError(f"Expected objects in template list for {key}")
+                # A slot's event is the key holding its list (`hooks.PreToolUse`),
+                # or the trigger of a top-level hook entry (Kiro, Vibe).
+                item_event = event or (
+                    template_item.get("trigger") or template_item.get("type") or key
+                    if key == "hooks"
+                    else key
+                )
                 existing_value = locator(candidates, template_item)
                 if existing_value is not None:
                     # Found it. Continue with this object.
@@ -382,6 +450,8 @@ def _fill_dict(
                         overwrite,
                         stats,
                         locator,
+                        item_event,
+                        executable,
                     )
                 else:
                     # Not found. Add a new object.
@@ -393,6 +463,8 @@ def _fill_dict(
                         overwrite,
                         stats,
                         locator,
+                        item_event,
+                        executable,
                     )
 
         # Scalar value: if template is the string "<COMMAND>", replace it with the command.
@@ -403,60 +475,190 @@ def _fill_dict(
             # installed. Other scalars may legitimately contain "ggshield" — a hook
             # name, for instance — and must not be counted as an existing install.
             cmd = config.get(key, "")
+            new_command, new_executable = command, executable
             if value == "<COMMAND>" and isinstance(cmd, str) and "ggshield" in cmd:
+                existing = _entry_command(config, key)
                 stats.already_present += 1
-                stats.command = cmd
-                # An upgrade invalidates a versioned bundle path, and the hook
-                # then fails open: every prompt goes unscanned.
-                if _is_outdated_hook_command(cmd, command):
-                    config[key] = "<COMMAND>"
-                    installed = _hook_command_executable(cmd)
-                    if installed and os.path.exists(installed):
-                        stats.repointed_live += 1
+                if existing is None:
+                    stats.missing.append(event)
+                else:
+                    installed = _hook_command_executable(existing)
+                    stats.command = existing
+                    live = True
+                    form_changed = ("args" in config) != (executable is not None)
+                    # An upgrade invalidates a versioned bundle path, and the hook
+                    # then fails open: every prompt goes unscanned.
+                    if _is_outdated_hook_command(existing, command, form_changed):
+                        config[key] = "<COMMAND>"
+                        live = bool(installed) and os.path.exists(str(installed))
+                    elif (
+                        form_changed
+                        and not overwrite
+                        and installed
+                        and "ggshield" in os.path.basename(installed)
+                        and (executable is None or installed.lower().endswith(".exe"))
+                    ):
+                        config[key] = "<COMMAND>"
+                        new_command = existing
+                        new_executable = None if executable is None else installed
+                    (stats.configured if live else stats.missing).append(event)
+            elif value == "<COMMAND>":
+                # `overwrite` replaces whatever holds the slot.
+                held = cmd != "<COMMAND>" and not overwrite
+                (stats.foreign if held else stats.missing).append(event)
             # Update if needed
             if overwrite:
                 config[key] = value
             if config[key] == "<COMMAND>":
-                config[key] = command
+                if new_executable is None:
+                    config[key] = new_command
+                    config.pop("args", None)
+                else:
+                    config[key] = new_executable
+                    config["args"] = list(_HOOK_ARGV)
                 stats.added += 1
 
     return stats
 
 
 def are_hooks_installed_globally(agent_name: str) -> Tuple[bool, Optional[str]]:
-    """Whether the ggshield AI hooks are installed in this agent's global settings file.
+    """Whether this agent's global settings file holds a ggshield hook for every
+    expected event, and the ggshield command found there, if any.
 
-    A slot repointed at a stabler path holds a hook that scans every prompt, so it
-    reads as installed; only a missing or dead command leaves the agent
-    unprotected. The command comes back either way, to tell a dead path from a
-    config that never had a hook.
+    The command comes back either way, to tell a dead path from a config that
+    never had a hook.
     """
-    stats = build_hook_config(agent_name, "global").stats
-    return stats.added == stats.repointed_live, stats.command or None
+    status = hook_file_status(agent_name, "global")
+    return status.state == "configured", status.command
+
+
+HookState = Literal["configured", "partial", "unreadable", "not configured"]
+
+
+@dataclass
+class HookFileStatus:
+    """Which expected events of one settings file hold a recognized ggshield command."""
+
+    path: str
+    state: HookState
+    missing: List[str] = field(default_factory=list)
+    # Events whose slot another command holds.
+    foreign: List[str] = field(default_factory=list)
+    command: Optional[str] = None
+    error: str = ""
+
+
+def hook_file_status(
+    agent_name: str, mode: Literal["local", "global"]
+) -> HookFileStatus:
+    """Read-only check of the agent's hook settings file for ``mode``."""
+    path = str(_settings_file(AGENTS[agent_name], mode))
+    try:
+        stats = build_hook_config(agent_name, mode).stats
+    except (UnexpectedError, OSError) as exc:
+        return HookFileStatus(path, "unreadable", error=str(exc))
+    if not stats.missing and not stats.foreign:
+        state: HookState = "configured"
+    else:
+        state = "partial" if stats.configured else "not configured"
+    return HookFileStatus(
+        path, state, stats.missing, stats.foreign, stats.command or None
+    )
 
 
 @dataclass
 class AgentHookStatus:
-    """Whether the ggshield AI hook is installed for one detected assistant."""
+    """The AI hook configuration of one detected assistant.
 
-    display_name: str
-    installed: bool
-
-
-def ai_hook_posture() -> List[AgentHookStatus]:
-    """Read-only AI-hook status: for each detected assistant, is the hook installed?
-
-    Only assistants present on this machine are reported; it never writes anything.
-    Used by ``ggshield machine doctor``.
+    ``project`` is the current directory's own hook file. ``disabled_reason`` names
+    the setting that turns every hook off, if one does. ``hint`` is a doubt
+    that never fails the check, such as a hook the agent may still need the user
+    to approve.
     """
+
+    name: str
+    display_name: str
+    user: HookFileStatus
+    project: Optional[HookFileStatus] = None
+    disabled_reason: Optional[str] = None
+    hint: Optional[str] = None
+
+    @property
+    def ok(self) -> bool:
+        return self.user.state == "configured" and self.disabled_reason is None
+
+
+def ai_hook_posture(project: bool = True) -> List[AgentHookStatus]:
+    """Read-only AI-hook status of each assistant detected on this machine.
+
+    With ``project``, the current directory is checked too. It never writes anything.
+    """
+    cwd = Path(".")
     statuses = []
     for agent in AGENTS.values():
-        if agent.is_present():
-            installed, _command = are_hooks_installed_globally(agent.name)
-            statuses.append(
-                AgentHookStatus(display_name=agent.display_name, installed=installed)
-            )
-    return statuses
+        if not agent.is_present():
+            continue
+        status = AgentHookStatus(
+            agent.name, agent.display_name, hook_file_status(agent.name, "global")
+        )
+        status.disabled_reason = agent.hooks_disabled_reason(cwd if project else None)
+        if status.user.state == "configured":
+            status.hint = agent.hook_approval_hint()
+        if project:
+            local = _settings_file(agent, "local")
+            if local.exists() and local.resolve() != Path(status.user.path).resolve():
+                local_status = hook_file_status(agent.name, "local")
+                # A project file with no hook slot of ours is just its settings.
+                if local_status.state != "not configured" or local_status.foreign:
+                    status.project = local_status
+        statuses.append(status)
+    return sorted(statuses, key=lambda status: status.display_name)
+
+
+_MARKS = {
+    "ok": click.style("✓", fg="green"),
+    "warn": click.style("!", fg="yellow"),
+    "fail": click.style("✗", fg="red"),
+}
+
+
+def _describe_hook_file(status: HookFileStatus, fix: str) -> str:
+    if status.state == "configured":
+        return "configured"
+    if status.state == "unreadable":
+        return f"unreadable: {status.error}"
+    problems = []
+    # A file with no ggshield command is missing every event: only list them
+    # beside a partial install or a foreign slot.
+    if status.missing and (status.state == "partial" or status.foreign):
+        problems.append(f"{', '.join(status.missing)} missing")
+    if status.foreign:
+        problems.append(
+            f"another command holds the hook slot ({', '.join(status.foreign)}) "
+            f"in {status.path}, remove it"
+        )
+    text = status.state + (f": {'; '.join(problems)}" if problems else "")
+    return f"{text}. {fix}" if fix else text
+
+
+def format_hook_status(
+    status: AgentHookStatus, fix: str = "Run: ggshield machine setup"
+) -> List[str]:
+    """One line for the agent, then one per fact about the current directory."""
+    user = status.user
+    mark = {"configured": "ok", "partial": "warn"}.get(user.state, "fail")
+    lines = [f"{_MARKS[mark]} {status.display_name}  {_describe_hook_file(user, fix)}"]
+    if status.disabled_reason:
+        lines.append(f"{_MARKS['warn']}   hooks do not run: {status.disabled_reason}")
+    if status.hint:
+        lines.append(f"{_MARKS['warn']}   hint: {status.hint}")
+    if status.project:
+        project_mark = "ok" if status.project.state == "configured" else "warn"
+        lines.append(
+            f"{_MARKS[project_mark]}   this project ({status.project.path}): "
+            + _describe_hook_file(status.project, "")
+        )
+    return lines
 
 
 @dataclass
@@ -465,6 +667,9 @@ class SetupSummary:
 
     configured: int = 0
     failed: int = 0
+    # The hook status read back from each configured agent's settings, in the
+    # shape discovery reports it.
+    agents: List[Dict[str, Any]] = field(default_factory=list)
 
 
 def select_agents(only: Sequence[str], exclude: Sequence[str]) -> List[Agent]:
@@ -493,13 +698,20 @@ def install_all_agent_hooks(
     This is the engine behind ``ggshield machine setup``: one command that
     configures all detected AI coding assistants instead of one per agent.
     Per-agent results are printed by :func:`install_hooks`; the returned summary
-    counts how many agents were configured and how many failed.
+    counts how many agents were configured and how many failed, and lists the hook
+    status read back from each configured one.
     """
     agents = select_agents(only, exclude)
+    if not agents and exclude and any(AGENTS[name].is_present() for name in exclude):
+        click.echo(
+            "No AI coding assistants to configure: every one detected on this "
+            "machine is excluded by --exclude-agent."
+        )
+        return SetupSummary()
     if not agents:
         click.echo(
             "No AI coding assistants detected on this machine. "
-            "Use --only <assistant> to configure one explicitly "
+            "Use --agent <assistant> to configure one explicitly "
             f"({', '.join(sorted(AGENTS))})."
         )
         return SetupSummary()
@@ -512,10 +724,20 @@ def install_all_agent_hooks(
 
     summary = SetupSummary()
     for agent in agents:
-        if install_hooks(name=agent.name, mode="global", force=force) == 0:
-            summary.configured += 1
-        else:
+        if install_hooks(name=agent.name, mode="global", force=force) != 0:
             summary.failed += 1
+            continue
+        summary.configured += 1
+        try:
+            installed, command = are_hooks_installed_globally(agent.name)
+        except Exception as exc:  # the report is best effort, never a setup failure
+            ui.display_warning(
+                f"{agent.display_name}: could not read back the hook to report it: {exc}"
+            )
+            continue
+        summary.agents.append(
+            {"name": agent.name, "hooks_installed": installed, "hooks_command": command}
+        )
     return summary
 
 
@@ -545,22 +767,25 @@ def check_ai_hook_authentication(config: Config) -> None:
             raise UnexpectedError(str(getattr(response, "detail", response)))
     except Exception as exc:
         ui.display_warning(
-            f"The hook is installed but ggshield cannot reach GitGuardian: {exc}\n"
+            f"The hook is configured but ggshield cannot authenticate with "
+            f"GitGuardian: {exc}\n"
             "The hook will NOT scan anything until this is fixed. Run "
             "'ggshield auth login' to authenticate, then 'ggshield api-status' "
             "to check."
         )
     else:
-        click.echo("ggshield successfully authenticated: the hook is ready to scan.")
+        click.echo(
+            "ggshield can authenticate with GitGuardian. Run"
+            " `ggshield machine doctor --verify <agent>` to prove an agent runs it."
+        )
     _warm_hook_credential_store(config)
 
 
-# An event the hook answers by scanning the prompt and nothing else: no file is
-# named, so it reads its token, asks the API about this one line, and exits.
+# An event the hook answers by reading its token and exiting, without a scan.
 _WARM_UP_EVENT = json.dumps(
     {
         "hook_event_name": "UserPromptSubmit",
-        "session_id": "ggshield-machine-setup",
+        "session_id": SETUP_WARM_UP_SESSION_ID,
         "transcript_path": "ggshield-machine-setup/claude-code.jsonl",
         "prompt": "ggshield setup: checking the AI hook can read its token.",
     }

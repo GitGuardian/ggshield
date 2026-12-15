@@ -1,0 +1,3 @@
+Warning: the following scopes were not granted: honeytokens:check, endpoints:send, ai-discover:send.
+Some features may require additional permissions at runtime.
+Contact your workspace administrator if you need access.

@@ -1,0 +1,3 @@
+# The key is refused (401): authentication error.
+command: [honeytoken, plant]
+record_api: false

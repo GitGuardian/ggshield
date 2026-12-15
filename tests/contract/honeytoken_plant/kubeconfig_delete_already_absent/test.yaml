@@ -1,0 +1,3 @@
+# A revoked context that is not on disk is confirmed removed.
+command: [honeytoken, plant, --type, kubeconfig]
+record_api: false

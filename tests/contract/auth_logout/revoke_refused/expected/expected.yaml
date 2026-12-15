@@ -1,0 +1,5 @@
+exit_code: 3
+stdout: full
+stderr: full
+deleted_files:
+- data/cache/auth_check.yaml

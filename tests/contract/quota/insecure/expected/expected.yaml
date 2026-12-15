@@ -1,0 +1,9 @@
+exit_code: 0
+stdout:
+  contains:
+  - 'available: 3800'
+  - '30 days: 1200'
+  - 'workspace: 5000'
+stderr:
+  contains:
+  - SSL verification is disabled

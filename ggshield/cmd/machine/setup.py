@@ -2,7 +2,7 @@ import subprocess
 from dataclasses import asdict
 from functools import partial
 from pathlib import Path
-from typing import Any, Dict, Optional, Set, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 import click
 import requests
@@ -30,6 +30,7 @@ from ggshield.core.client import create_client_from_config
 from ggshield.core.config.enterprise_config import EnterpriseConfig
 from ggshield.core.dirs import get_system_plugins_dir
 from ggshield.core.errors import GIT_INSTALL_HINT, AuthError
+from ggshield.core.machine_id import _get_username
 from ggshield.core.plugin.client import (
     PluginAPIClient,
     PluginAPIError,
@@ -139,7 +140,8 @@ def setup_cmd(
     simply skips that step, it is not a setup failure.
 
     Finally, registers this machine and the honeytoken target users on the
-    Endpoints page, even before the first scan. This best-effort step takes at
+    Endpoints page, even before the first scan, with the AI assistants whose hook
+    this run configured for each user. This best-effort step takes at
     most five seconds and never changes the exit code. It is skipped on CI, with
     `endpoint_registration: false` in .gitguardian.yaml, or when
     GGSHIELD_NO_ENDPOINT_REGISTRATION is set to a non-empty value.
@@ -148,9 +150,11 @@ def setup_cmd(
         raise click.UsageError("--agent and --exclude-agent cannot be used together.")
 
     failed = False
+    # Per username, the agents whose hook config this run read back.
+    agent_reports: Dict[str, List[Dict[str, Any]]] = {}
 
     if not no_ai_hooks:
-        if not _setup_ai_hooks(ctx, agents, exclude_agents):
+        if not _setup_ai_hooks(ctx, agents, exclude_agents, agent_reports):
             failed = True
 
     if not no_git_hooks:
@@ -165,7 +169,7 @@ def setup_cmd(
         if not _setup_honeytokens(ctx):
             failed = True
 
-    _setup_endpoint_registration(ctx)
+    _setup_endpoint_registration(ctx, agent_reports)
 
     return 1 if failed else 0
 
@@ -174,16 +178,19 @@ def _setup_ai_hooks(
     ctx: click.Context,
     agents: Tuple[str, ...],
     exclude_agents: Tuple[str, ...],
+    agent_reports: Dict[str, List[Dict[str, Any]]],
 ) -> bool:
     """Configure the AI hook for the selected assistants. Returns False on failure.
 
     Additive/idempotent: adds a ggshield hook entry where one is missing and
-    leaves any existing entry untouched.
+    leaves any existing entry untouched. Fills agent_reports with the configured
+    agents of each user.
     """
     click.echo(click.style("AI hooks", bold=True))
     if is_root():
-        return _setup_ai_hooks_for_each_user(agents, exclude_agents)
+        return _setup_ai_hooks_for_each_user(agents, exclude_agents, agent_reports)
     summary = install_all_agent_hooks(only=agents, exclude=exclude_agents)
+    agent_reports[_get_username()] = summary.agents
     # Run the auth preflight once, and only if we actually configured something.
     if summary.configured and not summary.failed:
         check_ai_hook_authentication(ContextObj.get(ctx).config)
@@ -192,7 +199,9 @@ def _setup_ai_hooks(
 
 
 def _setup_ai_hooks_for_each_user(
-    agents: Tuple[str, ...], exclude_agents: Tuple[str, ...]
+    agents: Tuple[str, ...],
+    exclude_agents: Tuple[str, ...],
+    agent_reports: Dict[str, List[Dict[str, Any]]],
 ) -> bool:
     """As root, configure the AI hook in every user's home, as that user: agents keep
     their config per user, so root's own home protects nobody else.
@@ -224,12 +233,13 @@ def _setup_ai_hooks_for_each_user(
             )
             ok = False
             continue
+        agent_reports[target.username] = summary["agents"]
         if summary["failed"]:
             ok = False
     return ok
 
 
-def _install_summary(only: Tuple[str, ...], exclude: Tuple[str, ...]) -> Dict[str, int]:
+def _install_summary(only: Tuple[str, ...], exclude: Tuple[str, ...]) -> Dict[str, Any]:
     return asdict(install_all_agent_hooks(only=only, exclude=exclude))
 
 
@@ -537,9 +547,11 @@ def _setup_honeytokens(ctx: click.Context) -> bool:
     return ctx.invoke(plant_cmd, token_type=ALL_TYPES) == 0
 
 
-def _setup_endpoint_registration(ctx: click.Context) -> None:
+def _setup_endpoint_registration(
+    ctx: click.Context, agent_reports: Dict[str, List[Dict[str, Any]]]
+) -> None:
     try:
-        message = register_endpoint(ContextObj.get(ctx).config)
+        message = register_endpoint(ContextObj.get(ctx).config, agent_reports)
     except Exception:
         message = "warning: endpoint registration failed"
     click.echo(click.style("Endpoints", bold=True) + f": {message}")

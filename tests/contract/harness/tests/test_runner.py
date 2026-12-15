@@ -80,6 +80,30 @@ def test_setup_builds_the_same_commit_on_every_run(tmp_path: Path) -> None:
     assert first.written.files == {}
 
 
+def test_setup_runs_without_the_test_env(tmp_path: Path) -> None:
+    """
+    GIVEN a test whose env sets GIT_DIR to a folder that does not exist
+    WHEN it is run with a `git init` setup step
+    THEN the setup step creates the repository in {{work}}, without GIT_DIR,
+    and the command still sees GIT_DIR
+    """
+    outputs = run(
+        Spec(
+            command=[],
+            setup=[["git", "init"]],
+            env={"GIT_DIR": "{{tmp}}/missing"},
+        ),
+        tmp_path / "test",
+        [sys.executable, "-c", "import os; print(os.environ['GIT_DIR'])"],
+        ReplayMockServer([]),
+        tmp_path / "sandbox",
+    )
+
+    assert outputs.exit_code == 0, outputs.stderr
+    assert outputs.stdout.replace("\\", "/") == "{{tmp}}/missing\n"
+    assert (tmp_path / "sandbox" / "work" / ".git").is_dir()
+
+
 def test_failing_setup_step_is_reported(tmp_path: Path) -> None:
     """
     GIVEN a setup step that fails
@@ -91,6 +115,71 @@ def test_failing_setup_step_is_reported(tmp_path: Path) -> None:
 
     assert "['git', 'commit', '-m', 'no repository']" in str(error.value)
     assert "not a git repository" in str(error.value)
+
+
+def test_command_runs_in_cwd(tmp_path: Path) -> None:
+    """
+    GIVEN a test with `cwd: src/app` and that folder in work/
+    WHEN it is run
+    THEN the command runs in that folder
+    """
+    (tmp_path / "test" / "work" / "src" / "app").mkdir(parents=True)
+    (tmp_path / "test" / "work" / "src" / "app" / ".keep").write_text("")
+
+    outputs = run(
+        Spec(command=[], cwd="src/app"),
+        tmp_path / "test",
+        [sys.executable, "-c", "import os; print(os.getcwd())"],
+        ReplayMockServer([]),
+        tmp_path / "sandbox",
+    )
+
+    assert outputs.exit_code == 0, outputs.stderr
+    assert outputs.stdout.replace("\\", "/") == "{{work}}/src/app\n"
+
+
+def test_program_runs_instead_of_ggshield(tmp_path: Path) -> None:
+    """
+    GIVEN a test with `program: git` and a hook script in work/ that runs
+    {{ggshield_command}}
+    WHEN the command runs a git command that calls the hook
+    THEN git runs the hook, and the hook runs the ggshield under test
+    """
+    hook = tmp_path / "test" / "work" / "hooks" / "pre-commit"
+    hook.parent.mkdir(parents=True)
+    hook.write_text("#!/bin/sh\n{{ggshield_command}}\n")
+    hook.chmod(0o755)
+
+    outputs = run(
+        Spec(
+            command=["commit", "-q", "--allow-empty", "-m", "x"],
+            setup=[["git", "init", "-q"], ["git", "config", "core.hooksPath", "hooks"]],
+            program="git",
+        ),
+        tmp_path / "test",
+        [sys.executable, "-c", "print('ggshield under test')"],
+        ReplayMockServer([]),
+        tmp_path / "sandbox",
+    )
+
+    assert outputs.exit_code == 0, outputs.stderr
+    assert outputs.stdout + outputs.stderr == "ggshield under test\n"
+
+
+def test_missing_cwd_is_reported(tmp_path: Path) -> None:
+    """
+    GIVEN a test whose `cwd` folder does not exist after setup
+    WHEN it is run
+    THEN SetupError names the folder
+    """
+    with pytest.raises(SetupError, match="`cwd` is not a folder after setup: src"):
+        run(
+            Spec(command=[], cwd="src"),
+            tmp_path / "test",
+            [sys.executable, "-c", ""],
+            ReplayMockServer([]),
+            tmp_path / "sandbox",
+        )
 
 
 POST_CWD_SCRIPT = """
@@ -133,3 +222,43 @@ def test_request_with_sandbox_path_matches_recorded_call(tmp_path: Path) -> None
     assert outputs.exit_code == 0, outputs.stderr
     assert mock.errors == []
     assert mock.unused() == []
+
+
+COMMAND_ID_SCRIPT = """
+import json, os, sys, urllib.request
+command_id = "3f2b6c1e-0d4a-4e8b-9c7f-5a1d2e3b4c5d"
+request = urllib.request.Request(
+    os.environ["GITGUARDIAN_API_URL"] + "/exposed/v1/multiscan",
+    data=b"[]",
+    headers={"Content-Type": "application/json", "GGShield-Command-Id": command_id},
+)
+urllib.request.urlopen(request, timeout=10)
+with open("out.json", "w") as f:
+    json.dump({"id": command_id}, f)
+sys.stdout.write(json.dumps({"id": command_id}))
+"""
+
+
+def test_command_id_sent_to_the_api_becomes_a_placeholder(tmp_path: Path) -> None:
+    """
+    GIVEN a command that sends a GGShield-Command-Id header, then prints the id
+    and writes it to a file
+    WHEN it is run
+    THEN the id shows as {{command_id}} in the output and in the written file
+    """
+    call = Call(
+        request=Request(method="POST", uri="/v1/multiscan", body="[]"),
+        response=Response(status=200, body="[]"),
+    )
+
+    outputs = run(
+        Spec(command=[]),
+        tmp_path / "test",
+        [sys.executable, "-c", COMMAND_ID_SCRIPT],
+        ReplayMockServer([call]),
+        tmp_path / "sandbox",
+    )
+
+    assert outputs.exit_code == 0, outputs.stderr
+    assert outputs.stdout == '{"id": "{{command_id}}"}'
+    assert outputs.written.files == {"work/out.json": '{"id": "{{command_id}}"}'}

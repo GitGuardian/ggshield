@@ -1,0 +1,4 @@
+# In a bare repository the hook goes to .git/hooks/, which git never reads: its hooks are in hooks/ (bug).
+setup:
+  - [git, init, --bare]
+command: [install, -m, local]

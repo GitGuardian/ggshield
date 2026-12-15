@@ -1,0 +1,7 @@
+exit_code: 4
+stdout:
+  matches: ['\A\s*\Z']
+stderr:
+  contains:
+  - did not scan the content
+  - proxy

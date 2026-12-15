@@ -1,0 +1,4 @@
+# The context is already on disk with the same bearer: nothing is written,
+# it is still confirmed planted.
+command: [honeytoken, plant, --type, kubeconfig]
+record_api: false

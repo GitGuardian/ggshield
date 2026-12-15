@@ -1,0 +1,16 @@
+# Two instances the user is logged in to (fabricated tokens).
+instances:
+- url: {{mock_url}}
+  accounts:
+  - workspace_id: 1
+    token: contract-test-fake-token-logout
+    type: PAT
+    token_name: contract-test-token
+    expire_at: null
+- url: https://dashboard.example.com
+  accounts:
+  - workspace_id: 2
+    token: contract-test-fake-token-other
+    type: PAT
+    token_name: other-token
+    expire_at: null

@@ -1,7 +1,8 @@
 import json
+import re
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, Iterator, Literal, Optional
+from typing import Any, Dict, Iterator, List, Literal, Optional
 
 import click
 import jwt
@@ -71,6 +72,10 @@ def _id_token_email(token: Any) -> Optional[str]:
         return None
     email = claims.get("email")
     return email if isinstance(email, str) and email else None
+
+
+def _list(value: Any) -> List[Any]:
+    return value if isinstance(value, list) else []
 
 
 class Codex(Agent):
@@ -156,6 +161,49 @@ class Codex(Agent):
             "'codex' and accept the hook review, otherwise these hooks are "
             "installed but scan nothing."
         )
+
+    def hook_approval_hint(self) -> Optional[str]:
+        # Codex records an approval as [hooks.state."<hooks.json>:<event>:<group>:<handler>"].
+        # The hash formula is undocumented and an entry can outlive a command
+        # change, so an entry suggests approval without proving it.
+        config_path = self.config_folder / "config.toml"
+        config = self._load_file(config_path) or {}
+        features = config.get("features")
+        if isinstance(features, dict):
+            # Codex reads the legacy `codex_hooks` alias only when `hooks` is unset.
+            key = "hooks" if "hooks" in features else "codex_hooks"
+            if features.get(key) is False:
+                return (
+                    f"Codex may not run hooks: {config_path} sets "
+                    f"[features] {key} = false"
+                )
+
+        hooks_path = self.config_folder / "hooks.json"
+        hooks = (self._load_file(hooks_path) or {}).get("hooks")
+        if not isinstance(hooks, dict):
+            return None
+        state = config.get("hooks")
+        state = state.get("state") if isinstance(state, dict) else None
+        if not isinstance(state, dict):
+            state = {}
+        for event, groups in hooks.items():
+            snake_event = re.sub(r"(?<!^)(?=[A-Z])", "_", event).lower()
+            for group_index, group in enumerate(_list(groups)):
+                handlers = group.get("hooks") if isinstance(group, dict) else None
+                for handler_index, handler in enumerate(_list(handlers)):
+                    if not isinstance(handler, dict) or "ggshield" not in str(
+                        handler.get("command", "")
+                    ):
+                        continue
+                    entry = state.get(
+                        f"{hooks_path}:{snake_event}:{group_index}:{handler_index}"
+                    )
+                    if not isinstance(entry, dict) or entry.get("enabled") is False:
+                        return (
+                            "Codex may need you to approve the hook: "
+                            "open Codex and type /hooks"
+                        )
+        return None
 
     def project_mcp_file(self, directory: Path) -> Path:
         return directory / ".codex" / "config.toml"

@@ -1,0 +1,8 @@
+# GITGUARDIAN_EXIT_ZERO is not a boolean: usage error naming the value. Python
+# reports it for the `secret scan` group, which also reads the variable.
+setup:
+  - [git, init]
+  - [git, add, config.env]
+env:
+  GITGUARDIAN_EXIT_ZERO: sometimes
+command: [secret, scan, pre-commit]

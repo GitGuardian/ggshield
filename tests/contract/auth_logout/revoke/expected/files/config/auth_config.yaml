@@ -1,0 +1,7 @@
+default_token_lifetime: null
+instances:
+- accounts:
+  - null
+  default_token_lifetime: null
+  name: null
+  url: {{mock_url}}

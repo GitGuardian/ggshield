@@ -1,0 +1,7 @@
+exit_code:
+- 128
+- 3
+stdout: full
+stderr:
+  matches:
+  - '\A(Error: Authentication failed with token\.|Error: ggshield could not authenticate to GitGuardian)\n\Z'

@@ -1,0 +1,13 @@
+# Push of a new branch (remote SHA all zeros): only the commits that no
+# origin branch has are scanned, here the one that adds a secret.
+setup:
+  - [git, init, -q]
+  - [git, add, notes.txt]
+  - [git, commit, -q, -m, base]
+  - [git, update-ref, refs/remotes/origin/main, HEAD]
+  - [git, checkout, -q, -b, feature]
+  - [git, add, config.env]
+  - [git, commit, -q, -m, add config]
+command: [secret, scan, pre-push, origin, https://example.com/repo.git]
+stdin: |
+  refs/heads/feature 059f25fbc8057f313711cf6cdd42666ffcab77a9 refs/heads/feature 0000000000000000000000000000000000000000

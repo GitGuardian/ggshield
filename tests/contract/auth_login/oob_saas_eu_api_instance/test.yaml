@@ -1,0 +1,9 @@
+# An API URL of a SaaS region given to --instance is turned into its dashboard URL. No account is
+# saved, so no request is made. stdin is empty: ggshield aborts at the code prompt.
+# stderr is compared whole, as one regex. With no terminal, Python's hidden prompt also prints
+# "Warning: Password input may be echoed.": that line is optional, nothing else is.
+command:
+  [auth, login, --method, oob, --instance, 'https://api.eu1.gitguardian.com']
+env: { GITGUARDIAN_API_URL: null }
+stdin: ''
+skip_on_windows: hidden prompts read the console on Windows, not stdin

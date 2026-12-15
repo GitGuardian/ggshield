@@ -1,0 +1,11 @@
+exit_code: 0
+stdout:
+  contains:
+  - --no-ai-hooks
+  - --no-git-hooks
+  - --no-honeytokens
+  - --no-plugins
+  - --agent
+  - --exclude-agent
+  - --system
+stderr: full

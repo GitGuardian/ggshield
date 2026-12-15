@@ -1,0 +1,4 @@
+# A context of the decoy's name pointing to another cluster and user is left
+# untouched, still confirmed removed.
+command: [honeytoken, plant, --type, kubeconfig]
+record_api: false

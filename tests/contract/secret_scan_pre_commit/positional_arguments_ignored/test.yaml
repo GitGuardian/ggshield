@@ -1,0 +1,5 @@
+# A file name given as argument is ignored: the staged changes are scanned.
+setup:
+  - [git, init]
+  - [git, add, config.env]
+command: [secret, scan, pre-commit, notes.txt]

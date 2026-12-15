@@ -1,0 +1,5 @@
+# File names with a space and non-ASCII characters: scanned and shown.
+setup:
+  - [git, init]
+  - [git, add, my config.env, notes_é_😊.txt]
+command: [secret, scan, pre-commit]

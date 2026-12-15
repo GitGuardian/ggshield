@@ -5,7 +5,7 @@ import subprocess
 import time
 from collections import Counter
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Set
+from typing import Any, Dict, List, Optional, Set, Tuple
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -21,6 +21,7 @@ from ggshield.core.config.token_store import (
     KeystoreFailure,
 )
 from ggshield.core.config.user_config import SecretConfig
+from ggshield.core.dirs import get_cache_dir
 from ggshield.core.errors import AuthError
 from ggshield.core.filter import init_exclusion_regexes
 from ggshield.core.scan import File, ScanContext, ScanMode, StringScannable
@@ -39,13 +40,16 @@ from ggshield.verticals.ai.agents.claude_code import redact
 from ggshield.verticals.ai.cache import (
     _verdict_cache_path,
     has_clean_verdict,
+    read_private_json,
     verdict_key,
+    write_private_json,
 )
 from ggshield.verticals.ai.hooks import (
     AIHookScanner,
     UnrecognizedAgentError,
     _cannot_scan_warning,
     _false_positive_block,
+    _mcp_server,
     _send_desktop_notification,
     build_agent_headers,
     find_filepaths,
@@ -54,6 +58,7 @@ from ggshield.verticals.ai.hooks import (
 )
 from ggshield.verticals.ai.mcp import send_mcp_activity
 from ggshield.verticals.ai.models import EventType, HookPayload, HookResult, Tool
+from ggshield.verticals.ai.verify import PENDING_FILENAME, RECEIPT_FILENAME
 from ggshield.verticals.secret import SecretScanner
 from ggshield.verticals.secret.secret_scan_collection import IgnoreKind
 from ggshield.verticals.secret.secret_scan_collection import Result as ScanResult
@@ -478,6 +483,66 @@ class TestBatchedPayloadScan:
 
         mock_scanner.scan.assert_called_once()
 
+    def test_an_ignored_path_does_not_match_a_directory_above_the_project(
+        self, tmp_path: Path
+    ):
+        """GIVEN a project stored under a directory named `tmp`
+        AND secret.ignored_paths with `tmp/**`
+        WHEN the hook scans a READ of a file of the project
+        THEN the file is scanned: the pattern is tested relative to the event cwd,
+        so the directory above the project does not match it."""
+        project = tmp_path / "tmp" / "proj"
+        project.mkdir(parents=True)
+        file = project / "config.env"
+        file.write_text("token = 'xxx'")
+        payloads = parse_hook_input(
+            json.dumps(
+                {
+                    "hook_event_name": "PreToolUse",
+                    "tool_name": "Read",
+                    "tool_input": {"file_path": str(file)},
+                    "cwd": str(project),
+                    "session_id": "s",
+                    "transcript_path": "/tmp/t.jsonl",
+                }
+            )
+        )
+        assert [p.cwd for p in payloads] == [str(project)]
+        mock_scanner = _scanner_per_document()
+
+        AIHookScanner(mock_scanner, init_exclusion_regexes(["tmp/**"]))._scan_contents(
+            payloads
+        )
+
+        mock_scanner.scan.assert_called_once()
+
+    def test_an_ignored_path_inside_the_project_is_still_excluded(self, tmp_path: Path):
+        """GIVEN a project stored under a directory named `tmp`
+        AND secret.ignored_paths with `tmp/**`
+        WHEN the hook scans a READ of a file in the project's own `tmp` directory
+        THEN the file is never scanned."""
+        project = tmp_path / "tmp" / "proj"
+        file = project / "tmp" / "config.env"
+        file.parent.mkdir(parents=True)
+        file.write_text("token = 'xxx'")
+        payload = HookPayload(
+            event_type=EventType.PRE_TOOL_USE,
+            tool=Tool.READ,
+            content="",
+            identifier=str(file),
+            agent=Cursor(),
+            raw={},
+            cwd=str(project),
+        )
+        mock_scanner = _scanner_per_document()
+
+        results = AIHookScanner(
+            mock_scanner, init_exclusion_regexes(["tmp/**"])
+        )._scan_contents([payload])
+
+        mock_scanner.scan.assert_not_called()
+        assert [result.block for result in results] == [False]
+
     def test_an_ignored_path_does_not_exclude_a_command_that_mentions_it(self):
         """GIVEN a BASH payload whose command text contains an excluded path
         WHEN the hook scans it
@@ -771,6 +836,155 @@ class TestBatchedPayloadScan:
         assert sorted(sent) == sorted(payload.identifier for payload in payloads)
 
 
+class TestVerifyReceipt:
+    """`machine doctor --verify`: only a fresh scan of the awaited document writes
+    a receipt."""
+
+    CODE = "ggshield-check-0011aabb"
+
+    @staticmethod
+    def _await(agent: str = "cursor", events=("user_prompt",), ttl: float = 60):
+        write_private_json(
+            get_cache_dir() / PENDING_FILENAME,
+            {
+                "code": TestVerifyReceipt.CODE,
+                "agent": agent,
+                "events": list(events),
+                "expires_at": time.time() + ttl,
+            },
+        )
+
+    @staticmethod
+    def _receipt() -> Optional[Dict[str, Any]]:
+        return read_private_json(get_cache_dir() / RECEIPT_FILENAME)
+
+    @staticmethod
+    def _payload(
+        content: str, identifier: str = "id", event_type=EventType.USER_PROMPT
+    ) -> HookPayload:
+        return HookPayload(
+            event_type=event_type,
+            tool=None,
+            content=content,
+            identifier=identifier,
+            agent=Cursor(),
+            raw={},
+        )
+
+    def test_the_awaited_document_writes_a_receipt(self):
+        """GIVEN a pending check for Cursor prompts
+        WHEN a Cursor prompt holding the code is scanned
+        THEN the receipt names the agent and event, without the prompt text."""
+        self._await()
+
+        AIHookScanner(_scanner_per_document())._scan_contents(
+            [self._payload(f"please echo {self.CODE}")]
+        )
+
+        receipt = self._receipt()
+        assert receipt is not None
+        assert receipt.pop("time") == pytest.approx(time.time(), abs=5)
+        assert receipt == {"code": self.CODE, "agent": "cursor", "event": "user_prompt"}
+
+    @pytest.mark.parametrize(
+        "agent, events, content",
+        [
+            pytest.param("codex", ["user_prompt"], CODE, id="another-agent"),
+            pytest.param("cursor", ["pre_tool_use"], CODE, id="another-event"),
+            pytest.param("cursor", ["user_prompt"], "no code", id="another-session"),
+        ],
+    )
+    def test_any_other_document_writes_nothing(self, agent, events, content):
+        """GIVEN a pending check
+        WHEN the scanned document comes from another agent, another event, or
+        another session without the code
+        THEN no receipt is written."""
+        self._await(agent, events)
+
+        AIHookScanner(_scanner_per_document())._scan_contents([self._payload(content)])
+
+        assert self._receipt() is None
+
+    def test_an_expired_check_writes_nothing(self):
+        self._await(ttl=-1)
+
+        AIHookScanner(_scanner_per_document())._scan_contents(
+            [self._payload(self.CODE)]
+        )
+
+        assert self._receipt() is None
+
+    def test_a_cached_verdict_writes_nothing(self):
+        """GIVEN the document holding the code already scanned clean
+        WHEN it comes again and is answered from the verdict cache
+        THEN no receipt is written: nothing was scanned."""
+        hook_scanner = AIHookScanner(_scanner_per_document())
+        hook_scanner._scan_contents([self._payload(self.CODE)])
+        self._await()
+
+        hook_scanner._scan_contents([self._payload(self.CODE)])
+
+        assert self._receipt() is None
+
+    def test_a_skipped_document_writes_nothing_even_if_a_sibling_was_scanned(self):
+        """GIVEN an event whose document holding the code got no answer
+        WHEN another document of the same batch was scanned
+        THEN no receipt is written."""
+        self._await()
+        payloads = [self._payload("other", "answered"), self._payload(self.CODE)]
+
+        AIHookScanner(_scanner_per_document(skipped_urls={"id"}))._scan_contents(
+            payloads
+        )
+
+        assert self._receipt() is None
+
+    def test_an_excluded_read_writes_nothing(self, tmp_path: Path):
+        file = tmp_path / "fixtures" / "code.txt"
+        file.parent.mkdir()
+        file.write_text(self.CODE)
+        self._await(events=["pre_tool_use"])
+        payload = TestBatchedPayloadScan._read_payload(file)
+
+        AIHookScanner(
+            _scanner_per_document(), init_exclusion_regexes(["fixtures/**"])
+        )._scan_contents([payload])
+
+        assert self._receipt() is None
+
+    def test_a_read_of_the_code_file_writes_a_receipt(self, tmp_path: Path):
+        file = tmp_path / "code.txt"
+        file.write_text(f"{self.CODE}\n")
+        self._await(events=["pre_tool_use", "post_tool_use"])
+
+        AIHookScanner(_scanner_per_document())._scan_contents(
+            [TestBatchedPayloadScan._read_payload(file)]
+        )
+
+        receipt = self._receipt()
+        assert receipt is not None and receipt["event"] == "pre_tool_use"
+
+    def test_a_replayed_payload_writes_nothing(self):
+        """GIVEN a prompt holding the code, scanned once
+        WHEN the identical payload comes again, as from a second hook config
+        THEN the duplicate writes no receipt."""
+        content = json.dumps(
+            {
+                "hook_event_name": "beforeSubmitPrompt",
+                "prompt": self.CODE,
+                "cursor_version": "1.2.3",
+            }
+        )
+        scanner = AIHookScanner(_scanner_per_document())
+        self._await()
+        scanner.scan(content)
+        (get_cache_dir() / RECEIPT_FILENAME).unlink()
+
+        scanner.scan(content)
+
+        assert self._receipt() is None
+
+
 class TestHasAlreadyBeenSeen:
     def test_first_call_is_not_duplicate(self):
         assert has_already_been_seen('{"hook_event_name": "PreToolUse"}') is False
@@ -822,6 +1036,26 @@ class TestAIHookScannerScan:
         assert scanner.scan(content) == 0
         assert scanner.scan(content) == 0
         mock_scanner.scan.assert_called_once()
+
+    def test_a_probe_scans_a_repeated_payload_again(self, monkeypatch):
+        """
+        GIVEN the hook runs under `machine doctor --probe`
+        WHEN the same clean payload comes twice
+        THEN both reach the API: neither the replay nor the verdict cache answers
+        """
+        monkeypatch.setenv("GGSHIELD_AI_HOOK_PROBE", "abc")
+        mock_scanner = _mock_scanner([])
+        scanner = AIHookScanner(mock_scanner)
+        content = json.dumps(
+            {
+                "hook_event_name": "beforeSubmitPrompt",
+                "prompt": "hello world",
+                "cursor_version": "1.2.3",
+            }
+        )
+        assert scanner.scan(content) == 0
+        assert scanner.scan(content) == 0
+        assert mock_scanner.scan.call_count == 2
 
     def test_a_failed_scan_is_not_remembered_as_seen(self):
         """
@@ -1031,16 +1265,21 @@ class TestAIHookScannerScan:
 
 
 class TestBuildAgentHeaders:
-    """``build_agent_headers`` names the calling AI agent via GGShield-Agent-Name.
+    """``build_agent_headers`` names the calling AI agent and, when an agent ran
+    the hook, marks the scan and sends the event context.
 
     Machine identity (Machine-Id / Machine-Username) is sent on every scan by
-    ``ScanContext.get_http_headers`` — only the agent name is hook-specific.
+    ``ScanContext.get_http_headers``.
     """
 
     AGENT_HEADER = "GGShield-Agent-Name"
 
-    def test_returns_only_the_agent_name(self):
-        """Just the unprefixed Agent-Name; machine identity is not the hook's job."""
+    def test_an_agent_event_sends_the_marker_and_its_context(self):
+        """
+        GIVEN a Claude Code tool event, which carries no model
+        WHEN its headers are built
+        THEN the marker, event, tool and session are sent, and no model
+        """
         data = {
             "hook_event_name": "PreToolUse",
             "tool_name": "Write",
@@ -1048,6 +1287,120 @@ class TestBuildAgentHeaders:
             "cwd": "/home/alice/project",
             "transcript_path": "/home/user/.claude/projects/foo/session.jsonl",
             "session_id": "427ae0c5-0862-4e14-aa2c-12fad909c323",
+        }
+        assert build_agent_headers(json.dumps(data)) == {
+            "Agent-Name": "claude-code",
+            "Hook-Origin": "agent",
+            "Hook-Event": "PreToolUse",
+            "Tool-Name": "Write",
+            "Tool-Class": "write",
+            "Session-Id": "427ae0c5-0862-4e14-aa2c-12fad909c323",
+        }
+
+    def test_an_mcp_call_names_its_server_and_model(self):
+        """
+        GIVEN a Codex call to an MCP tool, which carries a model
+        WHEN its headers are built
+        THEN the server is split out of the tool name and the model is sent
+        """
+        data = {
+            "session_id": "s1",
+            "turn_id": "t1",
+            "hook_event_name": "PostToolUse",
+            "tool_name": "mcp__github__create_issue",
+            "tool_input": {"token": "not in a header"},
+            "model": "gpt-5.4",
+        }
+        headers = build_agent_headers(json.dumps(data))
+        assert headers["Tool-Class"] == "mcp"
+        assert headers["MCP-Server"] == "github"
+        assert headers["Model"] == "gpt-5.4"
+        assert "not in a header" not in headers.values()
+
+    @pytest.mark.parametrize(
+        ("tool_name", "server"),
+        [
+            ("mcp__git__hub__create", "git__hub"),
+            ("mcp__foo___tool", "foo"),
+            ("@github/create_issue", "github"),
+            ("mcp__tool", ""),
+            ("github-create", ""),
+        ],
+    )
+    def test_the_mcp_server_is_split_like_the_native_hook(self, tool_name, server):
+        assert _mcp_server(tool_name) == server
+
+    def test_cursor_sends_its_conversation_as_the_session(self):
+        data = {
+            "conversation_id": "c1",
+            "cursor_version": "2.5.25",
+            "hook_event_name": "beforeSubmitPrompt",
+            "model": "default",
+            "prompt": "hello",
+        }
+        headers = build_agent_headers(json.dumps(data))
+        assert headers["Session-Id"] == "c1"
+        assert headers["Model"] == "default"
+        assert "Tool-Name" not in headers
+
+    def test_values_not_sendable_as_is_are_left_out(self):
+        data = {
+            "transcript_path": "/home/user/.claude/projects/foo/session.jsonl",
+            "hook_event_name": "PreToolUse",
+            "tool_name": "Bash\n",
+            "session_id": " s1",
+            "model": "模型",
+        }
+        assert set(build_agent_headers(json.dumps(data))) == {
+            "Agent-Name",
+            "Hook-Origin",
+            "Hook-Event",
+            "Tool-Class",
+        }
+
+    @pytest.mark.parametrize(
+        ("tool_name", "tool_class"),
+        [
+            ("Bash", "shell"),
+            ("Read", "read"),
+            ("mcp__github__create_issue", "mcp"),
+            ("Edit", "write"),
+            ("apply_patch", "write"),
+            ("WebFetch", "other"),
+        ],
+    )
+    def test_the_tool_class_follows_the_parse(self, tool_name, tool_class):
+        data = {
+            "session_id": "s",
+            "transcript_path": "/home/user/.claude/projects/foo/session.jsonl",
+            "hook_event_name": "PreToolUse",
+            "tool_name": tool_name,
+            "tool_input": {"command": "ls", "file_path": "/tmp/x"},
+        }
+        assert build_agent_headers(json.dumps(data))["Tool-Class"] == tool_class
+
+    def test_the_setup_warm_up_sends_no_marker(self):
+        """
+        GIVEN the event `machine setup` sends, as an older setup still pipes it
+        WHEN its headers are built
+        THEN only the agent name is sent: no marker, no context
+        """
+        from ggshield.verticals.ai.installation import _WARM_UP_EVENT
+
+        assert build_agent_headers(_WARM_UP_EVENT) == {"Agent-Name": "claude-code"}
+
+    def test_a_probe_sends_no_marker(self, monkeypatch):
+        """
+        GIVEN a Claude Code prompt run under `machine doctor --probe`
+        WHEN its headers are built
+        THEN only the agent name is sent, so the probe never counts as activity
+        """
+        monkeypatch.setenv("GGSHIELD_AI_HOOK_PROBE", "abc")
+        data = {
+            "hook_event_name": "UserPromptSubmit",
+            "session_id": "s",
+            "transcript_path": "/home/user/.claude/projects/foo/session.jsonl",
+            "prompt": "hi",
         }
         assert build_agent_headers(json.dumps(data)) == {"Agent-Name": "claude-code"}
 
@@ -1403,6 +1756,29 @@ class TestMessageFromSecrets:
             in message
         )
 
+    def test_message_spells_out_validity_and_why_a_generic_secret_was_reported(
+        self,
+    ):
+        """Validity reads as plain words, and only a Generic High Entropy Secret
+        gets a line saying why it was reported."""
+        payload = self._payload(event_type=EventType.USER_PROMPT, tool=None)
+        generic = _make_secret("0f1e2d3c4b5a", validity="no_checker")
+        generic.detector_display_name = "Generic High Entropy Secret"
+        provider = _make_secret("AKIAsomethingXYZ", validity="invalid")
+        message = AIHookScanner._message_from_secrets(
+            [generic, provider], payload, escape_markdown=True
+        )
+        reason = (
+            "    Reported as a random-looking value next to a name like"
+            " `api_key` or `token`."
+        )
+        assert (
+            "  - Generic High Entropy Secret (GitGuardian cannot check whether it"
+            f" works): 0f••••••••5a  \n{reason}  \n  - dummy-detector (it does not"
+            " work): "
+        ) in message
+        assert message.count(reason) == 1
+
     def test_message_omits_incident_url_for_unknown_secret(self):
         """A secret that isn't a known incident never gets an Incident URL line."""
         payload = self._payload(event_type=EventType.POST_TOOL_USE, tool=Tool.BASH)
@@ -1540,9 +1916,9 @@ class TestMessageFromSecrets:
             ),
             (
                 ["valid", "no_checker"],
-                "If the secret not marked valid is a false positive, do not run "
+                "If the secret not marked as working is a false positive, do not run "
                 "ggshield secret ignore --last-found: it would also ignore any "
-                "secret marked valid.",
+                "secret marked as working.",
             ),
         ],
     )
@@ -1637,7 +2013,7 @@ class TestMessageFromSecrets:
             ),
             (
                 [valid, unchecked],
-                "> If the secret not marked valid is a false positive, "
+                "> If the secret not marked as working is a false positive, "
                 "add to secret.ignored_matches",
             ),
         ]
@@ -2504,10 +2880,13 @@ class TestAIHookScannerParseInput:
         assert payload.content == "failure output"
         assert isinstance(payload.agent, Vibe)
 
-    @pytest.mark.parametrize("tool_name", ["bash", "git_bash", "powershell"])
+    @pytest.mark.parametrize(
+        "tool_name", ["bash", "git_bash", "powershell", "process.start"]
+    )
     def test_vibe_shell_tools_are_bash(self, tool_name: str):
-        """Every Vibe shell tool is treated as BASH, so the command is parsed for
-        file reads instead of being scanned as an opaque tool input."""
+        """Every Vibe shell tool, Vibe 3's background `process.start` included,
+        is treated as BASH, so the command is parsed for file reads instead of
+        being scanned as an opaque tool input."""
         data = {
             "session_id": "session-123",
             "transcript_path": "/home/user/.vibe/logs/session-123.jsonl",
@@ -2524,6 +2903,65 @@ class TestAIHookScannerParseInput:
         assert payloads[-1].identifier == "cat /tmp/secret.txt"
         # The command references a file, so it is also scanned as a read.
         assert Tool.READ in {payload.tool for payload in payloads}
+
+    @pytest.mark.parametrize(
+        "tool_name, tool_input, expected",
+        [
+            ("file_system.read_file", {"file_path": "/tmp/secret.txt"}, Tool.READ),
+            ("file_system.bash", {"command": "cat /tmp/secret.txt"}, Tool.BASH),
+        ],
+    )
+    def test_vibe_namespaced_tools_map_like_the_bare_names(
+        self, tool_name: str, tool_input: Dict[str, Any], expected: Tool
+    ):
+        """Vibe 3.1.4 prefixes its tool names with `file_system.` in hook
+        payloads; the file must still be read and scanned before the tool runs."""
+        data = {
+            "session_id": "session-123",
+            "transcript_path": "/home/user/.vibe/logs/session-123.jsonl",
+            "cwd": "/home/user/project",
+            "hook_event_name": "pre_tool",
+            "tool_name": tool_name,
+            "tool_call_id": "call-123",
+            "tool_input": tool_input,
+        }
+
+        payloads = parse_hook_input(json.dumps(data))
+
+        assert payloads[-1].tool == expected
+        assert Tool.READ in {payload.tool for payload in payloads}
+
+    @pytest.mark.parametrize(
+        "extra, expected",
+        [
+            ({}, None),
+            # `offset` counts from zero, like Kiro's.
+            ({"offset": 49, "limit": 11}, (50, 60)),
+            ({"offset": 0, "limit": 5}, (1, 5)),
+            ({"offset": 500}, (501, None)),
+            # -1 is the last line, so the whole file is scanned.
+            ({"offset": -1, "limit": 1}, None),
+            ({"offset": -3, "limit": 0}, None),
+        ],
+    )
+    def test_vibe_read_range(
+        self, extra: Dict[str, Any], expected: Optional[Tuple[int, Optional[int]]]
+    ):
+        """Vibe 3's read_file is scanned over the lines it returns, so a ranged
+        read of a file over the scanner's size limit is still scanned."""
+        data = {
+            "session_id": "session-123",
+            "transcript_path": "/home/user/.vibe/logs/session-123.jsonl",
+            "cwd": "/home/user/project",
+            "hook_event_name": "pre_tool",
+            "tool_name": "file_system.read_file",
+            "tool_call_id": "call-123",
+            "tool_input": {"file_path": "/tmp/secret.txt", **extra},
+        }
+
+        payload = parse_hook_input(json.dumps(data))[0]
+
+        assert payload.read_range == expected
 
     def test_vibe_wins_over_claude_when_path_contains_claude(self):
         """Vibe's event names are unambiguous, so they take precedence over
@@ -3640,3 +4078,56 @@ class TestCannotScanWarning:
         warning = _cannot_scan_warning(self._token_read_error(KeystoreFailure.DISABLED))
 
         assert warning.startswith("ggshield could not authenticate to GitGuardian")
+
+
+class TestScanOutcome:
+    """How a run ended, which the hook status records."""
+
+    @staticmethod
+    def _prompt(prompt: str) -> str:
+        return json.dumps(
+            {
+                "hook_event_name": "beforeSubmitPrompt",
+                "prompt": prompt,
+                "cursor_version": "1.2.3",
+            }
+        )
+
+    def test_a_scan_then_its_duplicate(self):
+        """
+        GIVEN a prompt, then the same event from a second hook
+        WHEN each is scanned
+        THEN the first one scanned and the second one replayed
+        """
+        first, second = AIHookScanner(_mock_scanner([])), AIHookScanner(
+            _mock_scanner([])
+        )
+        first.scan(self._prompt("hello"))
+        second.scan(self._prompt("hello"))
+        assert (first.outcome, second.outcome) == ("scanned", "replayed")
+
+    def test_an_answer_from_the_verdict_cache_is_a_scan(self):
+        """
+        GIVEN a document scanned clean
+        WHEN another event holds it
+        THEN that event counts as scanned, though the API is not called
+        """
+        payload = TestVerdictCacheShortCircuit._payload()
+        AIHookScanner(_mock_scanner([]))._scan_content(payload)
+        mock_scanner = _mock_scanner([])
+        hook_scanner = AIHookScanner(mock_scanner)
+        hook_scanner._scan_content(payload)
+        mock_scanner.scan.assert_not_called()
+        assert hook_scanner.outcome == "scanned"
+
+    def test_an_event_with_nothing_to_scan_is_skipped(self):
+        """
+        GIVEN an empty prompt
+        WHEN it is scanned
+        THEN nothing is sent and the run is skipped
+        """
+        mock_scanner = _mock_scanner([])
+        hook_scanner = AIHookScanner(mock_scanner)
+        hook_scanner.scan(self._prompt(""))
+        mock_scanner.scan.assert_not_called()
+        assert hook_scanner.outcome == "skipped"

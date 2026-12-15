@@ -1,0 +1,3 @@
+# Run outside a git repository: the command fails before calling the API.
+# stdout is blank: Python prints two blank lines before the error, Rust nothing.
+command: [secret, scan, pre-commit]

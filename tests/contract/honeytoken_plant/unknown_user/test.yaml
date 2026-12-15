@@ -1,0 +1,4 @@
+# --user names a user the system does not know: usage error, no API call.
+command: [honeytoken, plant, --user, contract-test-no-such-user]
+record_api: false
+skip_on_windows: --user reads the passwd database, missing on Windows

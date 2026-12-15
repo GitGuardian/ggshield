@@ -1,0 +1,13 @@
+# An error callback with another state (a page forging it) is refused with 400, and the login goes
+# on: the genuine callback that follows still logs in.
+# The harness plays the browser: it reads the authorize URL on stdout and calls the localhost
+# server once per entry of browser: below; `browser` in expected.yaml is what each call answered.
+command: [auth, login, --token-name, contract-test-token]
+env: { GITGUARDIAN_API_KEY: null }
+# api_calls.yaml is hand-written: logging in needs a token the recording
+# would have to send to the real API.
+record_api: false
+browser:
+  - error: access_denied
+    state: forged
+  - code: contract-test-code

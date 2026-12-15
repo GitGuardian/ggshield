@@ -1,6 +1,7 @@
 use std::collections::BTreeSet;
 use std::num::NonZeroUsize;
 use std::path::PathBuf;
+use std::str::FromStr;
 
 use clap::ValueEnum;
 use gitguardian_api::models::api_token::scope::ApiTokenScope;
@@ -16,6 +17,48 @@ pub enum OutputFormat {
     Text,
     Json,
     Sarif,
+}
+
+/// The patterns of the paths that no secret scan reads, whatever the settings are.
+pub const DEFAULT_IGNORED_PATHS: [&str; 13] = [
+    "**/.git/*/**/*",
+    "**/.pytest_cache/**/*",
+    "**/.mypy_cache/**/*",
+    "**/.venv/**/*",
+    "**/.eggs/**/*",
+    "**/.eggs-info/**/*",
+    "**/vendor/**/*",
+    "**/vendors/**/*",
+    "**/node_modules/**/*",
+    "top-1000.txt*",
+    "**/*.storyboard*",
+    "**/*.xib",
+    "**/*.mdx*",
+];
+
+/// What `secret scan ai-hook` does with an event it cannot scan.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AiHookFailurePolicy {
+    #[default]
+    Allow,
+    Block,
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("the AI hook failure policy must be 'allow' or 'block'")]
+pub struct InvalidAiHookFailurePolicy;
+
+impl FromStr for AiHookFailurePolicy {
+    type Err = InvalidAiHookFailurePolicy;
+
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        match text {
+            "allow" => Ok(Self::Allow),
+            "block" => Ok(Self::Block),
+            _ => Err(InvalidAiHookFailurePolicy),
+        }
+    }
 }
 
 /// A secret to ignore, as listed in a config file or in `.cache_ggshield`.
@@ -58,6 +101,10 @@ pub struct SecretScanConfig {
     pub source_uuid: Option<Uuid>,
     /// Whether only the file name of a path is sent to GitGuardian.
     pub filename_only: bool,
+    /// Whether the git hook and CI commands fail when GitGuardian cannot scan.
+    pub fail_on_server_error: bool,
+    /// What the AI hook does with an event it cannot scan.
+    pub ai_hook_failure_policy: AiHookFailurePolicy,
     /// The size of the largest document, in bytes, instead of the instance's limit.
     pub maximum_document_size: Option<NonZeroUsize>,
     /// The largest number of documents in one request, instead of the instance's limit.

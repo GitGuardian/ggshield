@@ -1,0 +1,4 @@
+#!/bin/sh
+echo 'my own pre-commit hook'
+# ggshield-hook-version: 2
+ggshield secret scan pre-commit "$@"

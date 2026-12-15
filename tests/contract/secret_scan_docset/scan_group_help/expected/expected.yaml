@@ -1,0 +1,11 @@
+exit_code: 0
+stdout:
+  contains:
+  - Commands to scan various contents.
+  - docset
+  - path
+  - pre-commit
+  - repo
+  absent:
+  - The arguments of
+stderr: full

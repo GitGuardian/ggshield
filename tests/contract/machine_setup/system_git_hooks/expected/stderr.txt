@@ -1,0 +1,1 @@
+Warning:   could not fetch the plugin catalog: Refusing to send authenticated request to non-HTTPS base URL '{{mock_url}}/exposed'; skipped

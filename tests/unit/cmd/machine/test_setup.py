@@ -87,6 +87,17 @@ def _raise(error: Exception):
     raise error
 
 
+def _live_hook_binary(monkeypatch, tmp_path: Path) -> None:
+    """Point the hook at an existing binary: one that does not exist reads back as
+    a dead hook, which is what happens to sys.argv[0] under pytest-xdist."""
+    binary = tmp_path / "bin" / "ggshield"
+    binary.parent.mkdir()
+    binary.touch(mode=0o755)
+    monkeypatch.setattr(
+        "ggshield.verticals.ai.installation.hook_executable", lambda: str(binary)
+    )
+
+
 class _FakeAgent:
     """Minimal stand-in for an Agent, controlling only what setup needs."""
 
@@ -146,6 +157,35 @@ class TestInstallAllAgentHooks:
         with patch.dict(AGENTS_PATH, fakes, clear=True):
             summary = install_all_agent_hooks(only=("a",))
         assert summary == SetupSummary(configured=0, failed=1)
+
+    def test_reports_the_hook_read_back_from_configured_agents_only(self):
+        """
+        GIVEN three agents: one configured, one whose install fails, and one whose
+            settings cannot be read back
+        WHEN setup installs their hooks
+        THEN only the first one is reported, with the status read from its settings
+        """
+        fakes = {name: _FakeAgent(name, True) for name in ("a", "b", "c")}
+        read_back = {"a": (True, "/bin/ggshield secret scan ai-hook")}
+        with patch.dict(AGENTS_PATH, fakes, clear=True), patch(
+            "ggshield.verticals.ai.installation.install_hooks",
+            side_effect=lambda name, **kwargs: int(name == "b"),
+        ), patch(
+            "ggshield.verticals.ai.installation.are_hooks_installed_globally",
+            side_effect=lambda name: read_back[name],
+        ):
+            summary = install_all_agent_hooks()
+        assert summary == SetupSummary(
+            configured=2,
+            failed=1,
+            agents=[
+                {
+                    "name": "a",
+                    "hooks_installed": True,
+                    "hooks_command": "/bin/ggshield secret scan ai-hook",
+                }
+            ],
+        )
 
 
 class TestMachineSetupCommand:
@@ -266,6 +306,44 @@ class TestMachineSetupCommand:
 
         assert_invoke_ok(result)
 
+    def test_agent_flag_reports_only_that_agent(
+        self, monkeypatch, tmp_path, cli_fs_runner: CliRunner
+    ):
+        """
+        GIVEN a user with Codex and Cursor set up
+        WHEN setup runs with --agent cursor
+        THEN the registration carries Cursor only, under the user's name, so the
+            dashboard leaves Codex as it was
+        """
+        monkeypatch.setenv("GG_USER_HOME_DIR", str(tmp_path))
+        (tmp_path / ".codex").mkdir()
+        (tmp_path / ".cursor").mkdir()
+        monkeypatch.setattr("ggshield.cmd.machine.setup._get_username", lambda: "dev")
+        monkeypatch.setattr("ggshield.cmd.machine.setup.is_root", lambda: False)
+        _live_hook_binary(monkeypatch, tmp_path)
+
+        with patch("ggshield.cmd.machine.setup.register_endpoint") as register:
+            register.return_value = "registered 1 user(s)"
+            result = cli_fs_runner.invoke(
+                cli,
+                [
+                    "machine",
+                    "setup",
+                    "--no-git-hooks",
+                    "--no-honeytokens",
+                    "--no-plugins",
+                    "--agent",
+                    "cursor",
+                ],
+            )
+
+        assert_invoke_ok(result)
+        reports = register.call_args.args[1]
+        assert list(reports) == ["dev"]
+        assert [agent["name"] for agent in reports["dev"]] == ["cursor"]
+        assert reports["dev"][0]["hooks_installed"] is True
+        assert reports["dev"][0]["hooks_command"].endswith("secret scan ai-hook")
+
     def test_agent_and_exclude_agent_are_mutually_exclusive(
         self, cli_fs_runner: CliRunner
     ):
@@ -331,6 +409,33 @@ class TestMachineSetupAsRoot:
         assert [c.args[0] for c in credentials.call_args_list] == [alice.uid, bob.uid]
         # The preflight would test root's credentials, not the user's.
         mock_preflight.assert_not_called()
+
+    def test_reports_the_agents_configured_for_each_user(
+        self, monkeypatch, tmp_path, cli_fs_runner: CliRunner
+    ):
+        """
+        GIVEN alice, whose Claude Code settings cannot be parsed, and bob with Codex
+        WHEN setup runs as root
+        THEN the registration carries bob's Codex, and nothing for alice: an absent
+            user means not inspected
+        """
+        alice, bob = self._users(tmp_path, "alice", "bob")
+        (alice.home / ".claude").mkdir(parents=True)
+        (alice.home / ".claude" / "settings.json").write_text("{")
+        (bob.home / ".codex").mkdir(parents=True)
+        fake_root(monkeypatch, self.SETUP, [alice, bob])
+        _live_hook_binary(monkeypatch, tmp_path)
+
+        with patch(f"{self.SETUP}.register_endpoint") as register:
+            register.return_value = "registered 2 user(s)"
+            result = cli_fs_runner.invoke(cli, self.ARGS)
+
+        assert result.exit_code == 1, result.output
+        reports = register.call_args.args[1]
+        assert list(reports) == ["bob"]
+        assert [(a["name"], a["hooks_installed"]) for a in reports["bob"]] == [
+            ("codex", True)
+        ]
 
     def test_current_user_runs_in_process_in_its_own_home(
         self, monkeypatch, tmp_path, cli_fs_runner: CliRunner

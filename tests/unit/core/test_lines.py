@@ -61,6 +61,15 @@ def test_build_line_count(input: Line, padding: int, want: str) -> None:
         pytest.param(
             [Line(content="", post_index=300)], 3, id="padding-none-post_index"
         ),
+        pytest.param(
+            [
+                Line(content="", pre_index=10),
+                Line(content="", post_index=9),
+                Line(content=""),
+            ],
+            2,
+            id="padding-max-line",
+        ),
     ],
 )
 def test_get_padding(lines: List[Line], want: int) -> None:

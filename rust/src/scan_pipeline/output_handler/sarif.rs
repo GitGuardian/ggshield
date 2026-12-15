@@ -43,7 +43,7 @@ impl OutputHandler for SarifOutputHandler {
                 self.secrets_engine_version = info.secrets_engine_version.clone();
             }
             ScanEvent::Scanned(scanned) => self.on_scanned(scanned),
-            ScanEvent::Skipped(_) | ScanEvent::Error { .. } => {}
+            ScanEvent::Skipped(_) | ScanEvent::Error { .. } | ScanEvent::SubScan(_) => {}
         }
         Ok(())
     }

@@ -12,16 +12,20 @@ use std::time::Duration;
 
 use clap::CommandFactory;
 use clap::error::ErrorKind;
-use gg_url::{ApiUrl, DashboardUrl};
+use gg_url::{ApiUrl, DashboardUrl, HttpUrl};
 use serde_yaml_ng::Error as YamlError;
 use tracing::level_filters::LevelFilter;
 
 use crate::cli::GGShield;
-use crate::config::config_parameter::ConfigParameterValue::{CommandArg, DotEnv, ProcessEnv};
+pub use crate::config::boolish::Boolish;
+use crate::config::config_parameter::ConfigParameterValue::{
+    CommandArg, DotEnv, Enrollment, ProcessEnv,
+};
 pub use crate::config::config_parameter::{ConfigParameter, ConfigParameterValue, HasDefault};
 pub use crate::config::sources::{Setting, Sources};
 use crate::error::Error;
 
+mod boolish;
 mod config_parameter;
 mod env;
 mod file;
@@ -32,8 +36,6 @@ const STDERR_LOG_FILE: &str = "-";
 
 #[derive(Debug, thiserror::Error)]
 pub enum ConfigError {
-    #[error("could not locate the ggshield config directory")]
-    DirectoryNotFound,
     #[error("{}", .path.display())]
     Read {
         path: PathBuf,
@@ -54,6 +56,13 @@ pub enum ConfigError {
         line: usize,
         column: usize,
         reason: String,
+    },
+    /// A setting has a value that ggshield cannot use.
+    #[error("{name} must be {expected}, not '{value}'")]
+    InvalidValue {
+        name: &'static str,
+        value: String,
+        expected: String,
     },
 }
 
@@ -140,35 +149,94 @@ impl FromStr for ApiTimeout {
     }
 }
 
+/// An API URL as it is written. Its dashboard URL drops a trailing `/v1` path, which
+/// gets a warning, as in the Python ggshield.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct WrittenApiUrl {
+    url: ApiUrl,
+    v1_path: bool,
+}
+
+impl FromStr for WrittenApiUrl {
+    type Err = gg_url::Error;
+
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        let written: HttpUrl = text.parse()?;
+        let path = written.path();
+        Ok(Self {
+            url: text.parse()?,
+            v1_path: path.strip_suffix('/').unwrap_or(path).ends_with("/v1"),
+        })
+    }
+}
+
+impl WrittenApiUrl {
+    /// The dashboard URL of the instance that the API URL belongs to.
+    pub(crate) fn into_dashboard_url(self) -> DashboardUrl {
+        DashboardUrl::from(self.url)
+    }
+
+    /// The warning about a `/v1` path, if the API URL ends with one.
+    pub(crate) fn warning(&self) -> Option<String> {
+        if self.v1_path {
+            Some("Unexpected /v1 path in your URL configuration".to_owned())
+        } else {
+            None
+        }
+    }
+}
+
 impl fmt::Debug for ApiKey {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("ApiKey(..)")
     }
 }
 
-impl TryFrom<&Sources> for Config {
-    type Error = Error;
-
-    fn try_from(sources: &Sources) -> Result<Self, Self::Error> {
+impl Config {
+    /// Returns the config that `sources` give, and what the user should know about
+    /// it, such as a deprecated setting or a URL that ggshield corrected. The
+    /// instance that the machine is enrolled with, `enrolled_instance`, replaces
+    /// the built-in default instance.
+    pub fn load(
+        sources: &Sources,
+        enrolled_instance: Option<DashboardUrl>,
+    ) -> Result<(Self, Vec<String>), Error> {
         let config_path = sources.setting(Setting::new().option("config_path"))?;
+        let mut warnings = sources.warnings();
 
         let mut instance = sources.setting(
             Setting::new()
-                .option("instance")
                 .variable("GITGUARDIAN_INSTANCE")
                 .key("instance")
                 .default_value(DashboardUrl::default()),
         )?;
+        let instance_option =
+            sources.setting::<DashboardUrl, _>(Setting::new().option("instance"))?;
+        for value in instance_option.values() {
+            instance.push(value.clone().map(|DashboardUrl(url)| {
+                url.origin()
+                    .ascii_serialization()
+                    .parse::<ApiUrl>()
+                    .map(DashboardUrl::from)
+                    .unwrap_or(DashboardUrl(url))
+            }));
+        }
         let api_url =
-            sources.setting::<ApiUrl, _>(Setting::new().variable("GITGUARDIAN_API_URL"))?;
+            sources.setting::<WrittenApiUrl, _>(Setting::new().variable("GITGUARDIAN_API_URL"))?;
         let instance_in_environment = instance
             .values()
             .iter()
             .any(|value| matches!(value, ProcessEnv(_) | DotEnv(_)));
         if !instance_in_environment {
-            for value in api_url.values() {
-                instance.push(value.clone().map(DashboardUrl::from));
+            if instance_option.value().is_none() {
+                warnings.extend(api_url.value().and_then(WrittenApiUrl::warning));
             }
+            for value in api_url.values() {
+                instance.push(value.clone().map(WrittenApiUrl::into_dashboard_url));
+            }
+        }
+        if let Some(enrolled_instance) = enrolled_instance {
+            instance.push(Enrollment(enrolled_instance));
         }
 
         let log_file = non_empty(
@@ -211,6 +279,9 @@ impl TryFrom<&Sources> for Config {
         let allow_self_signed = sources.flag(Setting::new().option("allow_self_signed"));
         if allow_self_signed.value() == Some(&true) {
             insecure.push(CommandArg(true));
+            warnings.push(
+                "The --allow-self-signed option is deprecated. Use --insecure instead.".to_owned(),
+            );
         }
 
         let mut ca_bundle =
@@ -244,7 +315,7 @@ impl TryFrom<&Sources> for Config {
         )?;
         let user_agent = sources.setting(Setting::new().variable("GG_USER_AGENT"))?;
 
-        Ok(Config {
+        let config = Self {
             config_path,
             instance,
             verbosity,
@@ -255,7 +326,8 @@ impl TryFrom<&Sources> for Config {
             api_key,
             api_timeout,
             user_agent,
-        })
+        };
+        Ok((config, warnings))
     }
 }
 
@@ -294,7 +366,15 @@ mod tests {
         "GITGUARDIAN_DONT_LOAD_ENV",
     ];
 
-    fn config(variables: &[(&str, &str)], arguments: &[&str]) -> Config {
+    fn config(variables: &[(&str, &str)], arguments: &[&str]) -> (Config, Vec<String>) {
+        enrolled_config(variables, arguments, None)
+    }
+
+    fn enrolled_config(
+        variables: &[(&str, &str)],
+        arguments: &[&str],
+        enrolled_instance: Option<DashboardUrl>,
+    ) -> (Config, Vec<String>) {
         let _guard = exclusive();
         let directory = tempdir().expect("tempdir");
         let path = directory.path().join(".gitguardian.yaml");
@@ -317,9 +397,8 @@ mod tests {
                     .chain(arguments),
             )
             .expect("arguments");
-        let config = Sources::load(matches)
-            .and_then(Sources::check_versions)
-            .and_then(|sources| Config::try_from(&sources));
+        let config =
+            Sources::load(matches).and_then(|sources| Config::load(&sources, enrolled_instance));
         unsafe {
             for (name, value) in saved {
                 match value {
@@ -351,11 +430,130 @@ mod tests {
         variables: &[(&str, &str)],
         expected: Option<&str>,
     ) {
-        let config = config(variables, &[]);
+        let (config, _) = config(variables, &[]);
 
         assert_eq!(
             config.ca_bundle.value().map(PathBuf::as_path),
             expected.map(Path::new)
+        );
+    }
+
+    /// GIVEN an instance with a path, a port, a query or a SaaS API host
+    /// WHEN it is given with `--instance`, or in `GITGUARDIAN_INSTANCE`
+    /// THEN the option keeps only the scheme, the host and the port, and turns a SaaS
+    /// API URL into its dashboard URL. The variable keeps its path.
+    #[parameterized(
+        path = {
+            &[],
+            &["--instance", "https://gg.example.com/some/path"],
+            "https://gg.example.com"
+        },
+        port_and_query = {
+            &[],
+            &["--instance", "https://gg.example.com:8443/a?b=c#d"],
+            "https://gg.example.com:8443"
+        },
+        saas_api = {
+            &[],
+            &["--instance", "https://api.gitguardian.com"],
+            "https://dashboard.gitguardian.com"
+        },
+        saas_regional_api = {
+            &[],
+            &["--instance", "https://api.eu1.gitguardian.com/v1"],
+            "https://dashboard.eu1.gitguardian.com"
+        },
+        saas_api_with_port = {
+            &[],
+            &["--instance", "https://api.gitguardian.com:8443"],
+            "https://dashboard.gitguardian.com:8443"
+        },
+        other_saas_api = {
+            &[],
+            &["--instance", "https://api.staging.gitguardian.tech"],
+            "https://dashboard.staging.gitguardian.tech"
+        },
+        numbered_saas_api = {
+            &[],
+            &["--instance", "https://api-1234.gitguardian.com"],
+            "https://dashboard-1234.gitguardian.com"
+        },
+        saas_dashboard = {
+            &[],
+            &["--instance", "https://dashboard.gitguardian.com/workspace/1"],
+            "https://dashboard.gitguardian.com"
+        },
+        variable_with_path = {
+            &[("GITGUARDIAN_INSTANCE", "https://gg.example.com/some/path")],
+            &[],
+            "https://gg.example.com/some/path"
+        },
+    )]
+    fn the_instance_option_keeps_only_the_origin(
+        variables: &[(&str, &str)],
+        arguments: &[&str],
+        expected: &str,
+    ) {
+        let (config, _) = config(variables, arguments);
+
+        assert_eq!(config.instance.value().to_string(), expected);
+    }
+
+    /// GIVEN `GITGUARDIAN_API_URL` with or without a trailing `/v1`, alone or behind
+    /// another instance
+    /// WHEN the config is loaded
+    /// THEN a warning says that the `/v1` path is unexpected, only when the API URL
+    /// gives the instance.
+    #[parameterized(
+        v1 = { &[("GITGUARDIAN_API_URL", "https://gg.example.com/exposed/v1")], &[], true },
+        v1_and_slash = {
+            &[("GITGUARDIAN_API_URL", "https://gg.example.com/exposed/v1/")],
+            &[],
+            true
+        },
+        v1_and_query = {
+            &[("GITGUARDIAN_API_URL", "https://gg.example.com/exposed/v1?x=1")],
+            &[],
+            true
+        },
+        without_v1 = { &[("GITGUARDIAN_API_URL", "https://gg.example.com/exposed")], &[], false },
+        host_named_v1 = { &[("GITGUARDIAN_API_URL", "https://v1")], &[], false },
+        behind_the_variable = {
+            &[
+                ("GITGUARDIAN_API_URL", "https://gg.example.com/exposed/v1"),
+                ("GITGUARDIAN_INSTANCE", "https://gg.example.com"),
+            ],
+            &[],
+            false
+        },
+        behind_the_option = {
+            &[("GITGUARDIAN_API_URL", "https://gg.example.com/exposed/v1")],
+            &["--instance", "https://gg.example.com"],
+            false
+        },
+    )]
+    fn a_v1_path_in_the_api_url_is_a_warning(
+        variables: &[(&str, &str)],
+        arguments: &[&str],
+        expected: bool,
+    ) {
+        let (_, warnings) = config(variables, arguments);
+
+        let warned = warnings.contains(&"Unexpected /v1 path in your URL configuration".to_owned());
+        assert_eq!(warned, expected);
+    }
+
+    /// GIVEN the deprecated `--allow-self-signed` option
+    /// WHEN the config is loaded
+    /// THEN certificates are not verified, and a warning says to use `--insecure`.
+    #[test]
+    fn allow_self_signed_is_insecure_with_a_warning() {
+        let (config, warnings) = config(&[], &["--allow-self-signed"]);
+
+        assert!(*config.insecure.value());
+        assert_eq!(
+            warnings,
+            ["The --allow-self-signed option is deprecated. Use --insecure instead."]
         );
     }
 
@@ -371,7 +569,7 @@ mod tests {
         log_file = { &["-v", "--log-file", "run.log"], LevelFilter::TRACE },
     )]
     fn the_options_set_the_verbosity(arguments: &[&str], expected: LevelFilter) {
-        let config = config(&[], arguments);
+        let (config, _) = config(&[], arguments);
 
         assert_eq!(*config.verbosity.value(), expected);
     }
@@ -412,7 +610,7 @@ mod tests {
         arguments: &[&str],
         expected: Option<LogOutput>,
     ) {
-        let config = config(variables, arguments);
+        let (config, _) = config(variables, arguments);
 
         assert_eq!(config.log_output.value(), expected.as_ref());
     }
@@ -424,9 +622,44 @@ mod tests {
     fn the_api_url_gives_the_instance() {
         let api_url = "https://api.eu1.gitguardian.com";
 
-        let config = config(&[("GITGUARDIAN_API_URL", api_url)], &[]);
+        let (config, _) = config(&[("GITGUARDIAN_API_URL", api_url)], &[]);
 
         let expected = DashboardUrl::from(ApiUrl::from_str(api_url).expect("API URL"));
+        assert_eq!(config.instance.value(), &expected);
+    }
+
+    /// GIVEN a machine that is enrolled with an instance
+    /// WHEN the config is loaded
+    /// THEN that instance replaces the built-in default, and an instance from the
+    /// environment, the API URL or the options wins over it.
+    #[parameterized(
+        nothing_else = { &[], &[], "https://dashboard.enrolled.example.com" },
+        variable = {
+            &[("GITGUARDIAN_INSTANCE", "https://dashboard.example.com")],
+            &[],
+            "https://dashboard.example.com"
+        },
+        api_url = {
+            &[("GITGUARDIAN_API_URL", "https://api.eu1.gitguardian.com")],
+            &[],
+            "https://dashboard.eu1.gitguardian.com"
+        },
+        option = {
+            &[],
+            &["--instance", "https://dashboard.example.com"],
+            "https://dashboard.example.com"
+        },
+    )]
+    fn the_enrolled_instance_replaces_the_default_only(
+        variables: &[(&str, &str)],
+        arguments: &[&str],
+        expected: &str,
+    ) {
+        let enrolled = DashboardUrl::from_str("https://dashboard.enrolled.example.com");
+
+        let (config, _) = enrolled_config(variables, arguments, enrolled.ok());
+
+        let expected = DashboardUrl::from_str(expected).expect("instance");
         assert_eq!(config.instance.value(), &expected);
     }
 
@@ -437,7 +670,7 @@ mod tests {
     fn the_instance_of_the_environment_wins_over_the_api_url() {
         let instance = "https://dashboard.example.com";
 
-        let config = config(
+        let (config, _) = config(
             &[
                 ("GITGUARDIAN_INSTANCE", instance),
                 ("GITGUARDIAN_API_URL", "https://api.eu1.gitguardian.com"),

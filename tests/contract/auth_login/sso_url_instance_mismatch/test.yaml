@@ -1,0 +1,12 @@
+# --instance and --sso-url point to two different instances.
+command:
+  [
+    auth,
+    login,
+    --method,
+    oob,
+    --instance,
+    'https://dashboard.example.com',
+    --sso-url,
+    'https://other.example.com/auth/sso/0123abcd-0000-4000-8000-000000000000',
+  ]

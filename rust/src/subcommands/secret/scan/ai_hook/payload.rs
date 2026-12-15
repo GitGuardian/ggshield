@@ -283,7 +283,18 @@ impl Agent {
             // `positive`, which reads 0 as absent. Its CLI `fs_read` names its
             // files under `operations` and carries no bounds we have seen, so
             // it arrives here with neither parameter and reads whole files.
-            Agent::Kiro => {
+            // Vibe 3's `read_file` documents the same zero-indexed `offset` and
+            // `limit`; Vibe 2's carries only `path`. Its `offset` -1 means the
+            // last line, which only the whole file covers.
+            Agent::Vibe
+                if tool_input
+                    .get("offset")
+                    .and_then(Value::as_i64)
+                    .is_some_and(|offset| offset < 0) =>
+            {
+                None
+            }
+            Agent::Kiro | Agent::Vibe => {
                 let offset = tool_input.get("offset").and_then(Value::as_u64);
                 let first = offset.unwrap_or(0).saturating_add(1);
                 match positive("limit") {
@@ -292,9 +303,8 @@ impl Agent {
                     None => Some((first, None)),
                 }
             }
-            // No range ever seen from these four: Copilot CLI's `view` carries
-            // only `path`, Cursor's Read has no range keys, Codex shells out, and
-            // Vibe's `read_file` carries only `path`.
+            // No range ever seen from these three: Copilot CLI's `view` carries
+            // only `path`, Cursor's Read has no range keys, and Codex shells out.
             //
             // Junie is here for a different reason: its ranged reader `open`
             // reaches a hook as Claude's `Read` and carries `file_path` with an
@@ -302,7 +312,7 @@ impl Agent {
             // the file anyway. Constraint: whole-file means a read of a file over
             // `maximum_document_size` is skipped by the scanner entirely, which
             // the `offset` alone cannot narrow.
-            Agent::Codex | Agent::Copilot | Agent::Cursor | Agent::Vibe | Agent::Junie => None,
+            Agent::Codex | Agent::Copilot | Agent::Cursor | Agent::Junie => None,
         }
     }
 }
@@ -396,17 +406,21 @@ fn event_type_from_name(name: &str) -> EventType {
 
 fn parse_tool(data: &Value) -> Tool {
     let name = lookup_str(data, &["tool_name"]).to_lowercase();
+    // Vibe 3 hands hooks its built-in tools as `file_system.read_file` and
+    // `file_system.bash`, while the model sees the bare names.
+    let name = name.strip_prefix("file_system.").unwrap_or(&name);
     // The Kiro IDE's `mcp_{server}_{tool}` already matches the prefix rule; the
     // Kiro CLI writes the same call as `@{server}/{tool}`.
     if name.starts_with("mcp") || name.starts_with('@') {
         return Tool::Mcp;
     }
-    match name.as_str() {
+    match name {
         // `git_bash` and `powershell` are Vibe's other two shells; mapping them to
         // Bash is what gets their command parsed for file reads.
         // `execute_bash`, its `execute_cmd` alias and `execute_pwsh` are Kiro's.
+        // `process.start` is Vibe 3's background process, with its `command`.
         "shell" | "bash" | "git_bash" | "powershell" | "run_in_terminal" | "execute_bash"
-        | "execute_cmd" | "execute_pwsh" => Tool::Bash,
+        | "execute_cmd" | "execute_pwsh" | "process.start" => Tool::Bash,
         // `fs_read` is Kiro's CLI reader, `read_file` its IDE one. Its plural
         // `read_files` is deliberately absent: it takes several paths in an
         // unverified shape, and a Read payload whose path lookup finds nothing
@@ -886,13 +900,14 @@ mod tests {
         assert_eq!(payloads[0].content, "");
     }
 
-    /// GIVEN a `cat` command from each of Vibe's three shells
+    /// GIVEN a `cat` command from each of Vibe's three shells and from Vibe 3's
+    /// background `process.start`
     /// WHEN it is parsed
-    /// THEN all three are Bash, so the command is parsed for the file read rather
+    /// THEN all four are Bash, so the command is parsed for the file read rather
     /// than scanned as an opaque tool input.
     #[test]
     fn vibe_shell_tools_are_all_bash() {
-        for tool_name in ["bash", "git_bash", "powershell"] {
+        for tool_name in ["bash", "git_bash", "powershell", "process.start"] {
             let raw = vibe(json!({
                 "hook_event_name": "pre_tool",
                 "tool_name": tool_name,
@@ -963,6 +978,56 @@ mod tests {
         assert_eq!(payloads[0].content, r#"{"content":"file content"}"#);
         // Vibe's read_file carries no range: the whole file is scanned.
         assert_eq!(payloads[0].read_range, None);
+    }
+
+    /// GIVEN Vibe 3.1.4's pre_tool payloads, which prefix the tool name with
+    /// `file_system.` and name the read file in `file_path`
+    /// WHEN each is parsed
+    /// THEN they are classified like the bare names, so the file is read and
+    /// scanned before the tool runs.
+    #[test]
+    fn vibe_namespaced_tool_names_map_like_the_bare_names() {
+        let read = vibe(json!({
+            "hook_event_name": "pre_tool",
+            "tool_name": "file_system.read_file",
+            "tool_call_id": "call_1",
+            "tool_input": {"file_path": "/tmp/secret.txt"},
+        }))
+        .to_string();
+        let payloads = parse(&read).expect("parses");
+        assert_eq!(payloads[0].tool, Some(Tool::Read));
+        assert_eq!(payloads[0].identifier, native("/tmp/secret.txt"));
+        assert_eq!(payloads[0].read_range, None);
+
+        // Its `offset` counts from zero, like Kiro's.
+        let ranged = vibe(json!({
+            "hook_event_name": "pre_tool",
+            "tool_name": "file_system.read_file",
+            "tool_call_id": "call_1",
+            "tool_input": {"file_path": "/tmp/secret.txt", "offset": 49, "limit": 11},
+        }));
+        assert_eq!(read_range_of(&ranged), Some((50, Some(60))));
+
+        // `offset` -1 is the last line: the whole file is scanned.
+        let last_line = vibe(json!({
+            "hook_event_name": "pre_tool",
+            "tool_name": "file_system.read_file",
+            "tool_call_id": "call_1",
+            "tool_input": {"file_path": "/tmp/secret.txt", "offset": -1, "limit": 1},
+        }));
+        assert_eq!(read_range_of(&last_line), None);
+
+        let bash = vibe(json!({
+            "hook_event_name": "pre_tool",
+            "tool_name": "file_system.bash",
+            "tool_call_id": "call_1",
+            "tool_input": {"command": "cat /tmp/secret.txt", "timeout": 120},
+        }))
+        .to_string();
+        let payloads = parse(&bash).expect("parses");
+        assert_eq!(payloads.last().expect("one payload").tool, Some(Tool::Bash));
+        // The command names a file, so that file is scanned as a read too.
+        assert!(payloads.iter().any(|p| p.tool == Some(Tool::Read)));
     }
 
     /// GIVEN a file edit as Codex 0.170, Copilot CLI 1.0.104, Vibe 2.25.1 and

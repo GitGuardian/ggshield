@@ -1,0 +1,7 @@
+# The repository sets color.diff=always.
+# Python finds no secret in the coloured patch: probably a bug.
+setup:
+  - [git, init]
+  - [git, config, color.diff, always]
+  - [git, add, config.env]
+command: [secret, scan, pre-commit]

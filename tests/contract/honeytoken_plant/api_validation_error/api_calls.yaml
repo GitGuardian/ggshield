@@ -1,0 +1,15 @@
+calls:
+- request:
+    method: POST
+    uri: /v1/honeytokens/endpoint-deployments
+    headers:
+      Authorization: Token {{api_key}}
+      User-Agent: '*'
+      Content-Type: application/json
+    body: '{"machine_info": {"machine_id": "{{machine_id}}", "username": "contract-user", "hostname":
+      "{{hostname}}"}, "type": "aws", "config": {"filename": "../escape"}}'
+  response:
+    status: 400
+    headers:
+      Content-Type: application/json
+    body: '{"detail": "Invalid request.", "extra": {"config": ["invalid filename"]}}'

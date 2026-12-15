@@ -1,0 +1,9 @@
+# Run in a linked worktree, whose index stages a secret.
+setup:
+  - [git, init]
+  - [git, add, notes.txt]
+  - [git, commit, -m, base]
+  - [git, worktree, add, -q, wt]
+  - [git, -C, wt, apply, --cached, ../add_config.patch]
+cwd: wt
+command: [secret, scan, pre-commit]

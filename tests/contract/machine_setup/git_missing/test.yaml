@@ -1,0 +1,5 @@
+# git is not on PATH: the git hooks step is skipped with a warning.
+command: [machine, setup, --no-ai-hooks, --no-plugins, --no-honeytokens]
+env:
+  GGSHIELD_NO_ENDPOINT_REGISTRATION: '1'
+  PATH: '{{tmp}}/no-bin'

@@ -1,0 +1,7 @@
+# The repository sets diff.external to a program that prints nothing useful.
+# Python gets no patch and finds no secret: probably a bug.
+setup:
+  - [git, init]
+  - [git, config, diff.external, echo]
+  - [git, add, config.env]
+command: [secret, scan, pre-commit]

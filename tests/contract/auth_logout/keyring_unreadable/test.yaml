@@ -1,0 +1,7 @@
+# The saved token is in the OS keystore (__KEYRING__ placeholder), which
+# cannot be read: the harness sets GGSHIELD_NO_KEYRING. The token cannot be
+# revoked, so the command fails and keeps it. The keystore's name depends on
+# the OS ("macOS Keychain", "Secret Service"...): stderr is checked with
+# contains.
+command: [auth, logout]
+env: { GITGUARDIAN_API_KEY: null }

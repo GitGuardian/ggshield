@@ -1,0 +1,7 @@
+command:
+  - secret
+  - scan
+  - docset
+  - a.jsonl
+  - b.jsonl
+  - --json

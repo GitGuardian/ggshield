@@ -1,0 +1,2 @@
+# --mode is required: usage error.
+command: [install]

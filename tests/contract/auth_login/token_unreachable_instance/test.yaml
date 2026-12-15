@@ -1,0 +1,4 @@
+# Nothing listens on the instance: the login fails with a connection error.
+command: [auth, login, --method, token, --instance, 'http://localhost:9']
+env: { GITGUARDIAN_API_URL: null }
+stdin: contract-test-fake-token-login

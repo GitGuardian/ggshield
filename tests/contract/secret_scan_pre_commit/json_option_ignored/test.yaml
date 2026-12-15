@@ -1,0 +1,6 @@
+# --json is accepted but pre-commit always prints text. This looks like a bug:
+# the documentation says the output is JSON.
+setup:
+  - [git, init]
+  - [git, add, config.env]
+command: [secret, scan, pre-commit, --json]

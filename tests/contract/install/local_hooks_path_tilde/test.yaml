@@ -1,0 +1,5 @@
+# A core.hooksPath starting with ~ is expanded to the home directory.
+setup:
+  - [git, init]
+  - [git, config, core.hooksPath, '~/hooks']
+command: [install, -m, local]

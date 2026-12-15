@@ -10,7 +10,7 @@ from ggshield.cmd.secret.scan.secret_scan_common_options import (
 from ggshield.cmd.secret.scan.ui_utils import print_file_list
 from ggshield.cmd.utils.common_decorators import GitUsage, exception_wrapper, uses_git
 from ggshield.cmd.utils.context_obj import ContextObj
-from ggshield.cmd.utils.files import check_directory_not_ignored
+from ggshield.cmd.utils.files import check_directory_not_ignored, get_exclusion_root
 from ggshield.core import ui
 from ggshield.core.client import create_client_from_config
 from ggshield.core.scan import ScanContext, ScanMode, Scannable
@@ -70,8 +70,9 @@ def path_cmd(
     ctx_obj.client = create_client_from_config(config)
     output_handler = create_output_handler(ctx)
 
+    exclusion_root = get_exclusion_root()
     for path in paths:
-        check_directory_not_ignored(path, ctx_obj.exclusion_regexes)
+        check_directory_not_ignored(path, ctx_obj.exclusion_regexes, exclusion_root)
 
     if not recursive:
         if path := next((x for x in paths if x.is_dir()), None):
@@ -83,6 +84,7 @@ def path_cmd(
     files, binary_paths = create_files_from_paths(
         paths=paths,
         exclusion_regexes=ctx_obj.exclusion_regexes,
+        exclusion_root=exclusion_root,
         list_files_mode=(
             ListFilesMode.ALL_BUT_GITIGNORED if use_gitignore else ListFilesMode.ALL
         ),

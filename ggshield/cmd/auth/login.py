@@ -1,4 +1,5 @@
 import re
+import sys
 from typing import Any, List, Optional, Tuple
 
 import click
@@ -11,7 +12,6 @@ from ggshield.cmd.utils.context_obj import ContextObj
 from ggshield.core.client import (
     api_timeout_from_config,
     create_client,
-    create_client_from_config,
     safe_api_tokens,
     safe_response_json,
 )
@@ -227,9 +227,9 @@ def token_login(config: Config, instance: Optional[str]) -> None:
     instance_config = config.auth_config.get_or_create_instance(instance_name=instance)
 
     token = None
-    if not click.get_text_stream("stdin").isatty():
+    if not sys.stdin.isatty():
         # Read from stdin only when the stdin is not connected to terminal, but is provided from the pipe
-        token = click.get_text_stream("stdin").read().strip()
+        token = sys.stdin.read().strip()
 
     # Prompt if the token was not provided with stdin
     if not token:
@@ -298,5 +298,5 @@ def web_login(
         extra_scopes=extra_scopes,
         no_browser=no_browser,
     )
-    _warn_missing_scopes(create_client_from_config(config))
+    _warn_missing_scopes(client.create_access_token_client())
     print_default_instance_message(config)

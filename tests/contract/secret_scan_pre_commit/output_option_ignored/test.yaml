@@ -1,0 +1,6 @@
+# -o is accepted but pre-commit prints to stdout and writes no file. This looks
+# like a bug: the documentation says the output goes to the file.
+setup:
+  - [git, init]
+  - [git, add, config.env]
+command: [secret, scan, pre-commit, -o, report.txt]

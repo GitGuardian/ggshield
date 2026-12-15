@@ -1,0 +1,7 @@
+exit_code: 0
+stdout: full
+stderr: full
+files:
+  home/hooks/pre-commit: full
+file_modes:
+  home/hooks/pre-commit: '0700'

@@ -1,0 +1,4 @@
+# --append to a hook ggshield already installed writes the ggshield lines a second time (looks like a bug: no check that they are there).
+setup:
+  - [git, init, --template=template]
+command: [install, -m, local, -a]

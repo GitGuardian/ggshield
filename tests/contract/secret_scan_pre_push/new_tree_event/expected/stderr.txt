@@ -1,0 +1,14 @@
+New tree event. Scanning last 50 commits.
+> How to remediate
+
+  Since the secret was detected before the push BUT after the commit, you need to:
+  1. rewrite the git history making sure to replace the secret with its reference (e.g. environment variable).
+  2. push again.
+
+  To prevent having to rewrite git history in the future, setup ggshield as a pre-commit hook:
+    https://docs.gitguardian.com/ggshield-docs/integrations/git-hooks/pre-commit
+
+> [Apply with caution] If you want to bypass ggshield (false positive or other reason), run:
+  - if you use the pre-commit framework:
+
+    SKIP=ggshield-push git push

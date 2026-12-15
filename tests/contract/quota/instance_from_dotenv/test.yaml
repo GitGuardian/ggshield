@@ -1,0 +1,7 @@
+# The instance comes from a .env file in the current folder.
+command: [quota, --json]
+env:
+  GITGUARDIAN_API_URL: null
+  GITGUARDIAN_DONT_LOAD_ENV: null
+# api_calls.yaml is hand-written: a recorded answer would hold the usage of a workspace.
+record_api: false

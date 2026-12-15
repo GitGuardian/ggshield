@@ -1,0 +1,12 @@
+# Both the variable and the config key turn registration off: the variable is named.
+command:
+  [
+    machine,
+    setup,
+    --no-ai-hooks,
+    --no-git-hooks,
+    --no-plugins,
+    --no-honeytokens,
+  ]
+env:
+  GGSHIELD_NO_ENDPOINT_REGISTRATION: '1'

@@ -1,0 +1,4 @@
+# A delete with a placement method this client does not know is confirmed
+# failed, saying the client may be out of date.
+command: [honeytoken, plant]
+record_api: false

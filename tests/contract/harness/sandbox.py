@@ -1,7 +1,8 @@
 """The temporary folders of one test run, and what the command changes in them.
 
     <root>/       {{tmp}}, also TMPDIR
-      work/       {{work}}, the current directory
+      work/       {{work}}, where setup and the command run (the command in its
+                  `cwd` subfolder, if test.yaml has one)
       home/       {{home}}
       config/     {{config}}
       cache/      {{cache}}
@@ -13,7 +14,9 @@ expected/files/<folder>/<path>. The cache is not: the harness writes there
 itself (update_check.yaml) and ggshield keeps run-specific caches.
 
 The command runs with umask 022, so file modes are the same on every machine.
-Not checked on Windows (no POSIX modes).
+Not checked on Windows (no POSIX modes). On Windows, only the user, SYSTEM and
+the Administrators can write in <root>, as in a user profile: ggshield refuses
+to read a credential file that others can write.
 """
 
 from __future__ import annotations
@@ -21,11 +24,13 @@ from __future__ import annotations
 import os
 import shutil
 import stat
+import subprocess
 import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Dict, List, Tuple
 
+from . import machine_identity
 from .files import decode_text, write_utf8
 
 
@@ -71,6 +76,9 @@ class Sandbox:
     @classmethod
     def create(cls, root: Path) -> Sandbox:
         sandbox = cls(root)
+        if os.name == "nt":
+            root.mkdir(parents=True, exist_ok=True)
+            _restrict_to_user(root)
         for path in [*sandbox.tracked().values(), sandbox.cache]:
             path.mkdir(parents=True)
         # ggshield checks GitHub for a newer version after most commands, unless it
@@ -78,11 +86,13 @@ class Sandbox:
         # command line (adding --no-check-for-updates would change the argv, which
         # the Rust dispatcher matches exactly).
         write_utf8(sandbox.cache / "update_check.yaml", f"check-at: {time.time()}\n")
+        machine_identity.seed_machine_id(sandbox.home)
         return sandbox
 
-    def seed(self, test_folder: Path, expand: Callable[[str], str]) -> None:
+    def seed(self, test_folder: Path, expand: Callable[..., str]) -> None:
         """Copy the test's input folders into the tracked folders of the same
-        name, expanding placeholders in UTF-8 text files only.
+        name, expanding placeholders in UTF-8 text files only (with forward
+        slashes in git config files, see is_git_config()).
 
         Copied files get the modes git stores (0644, or 0755 when executable),
         not the ones of the checkout, which depend on the umask of whoever
@@ -104,7 +114,9 @@ class Sandbox:
                 text = decode_text(data)
                 if text is None:
                     continue  # binary file: copied as is
-                path.write_bytes(expand(text).encode("utf-8"))
+                path.write_bytes(
+                    expand(text, posix=is_git_config(path.name)).encode("utf-8")
+                )
 
     def snapshot(self) -> Dict[str, FileState]:
         """Every file in the tracked folders, keyed `<folder>/<posix path>`.
@@ -119,6 +131,42 @@ class Sandbox:
                         stat.S_IMODE(path.stat().st_mode),
                     )
         return files
+
+
+# Well-known SIDs of SYSTEM and of the Administrators group
+_WINDOWS_TRUSTED_SIDS = ("S-1-5-18", "S-1-5-32-544")
+
+
+def is_git_config(name: str) -> bool:
+    """A git config file (.gitconfig, system-gitconfig). On Windows, the paths
+    in them are seeded with forward slashes, and the `hooksPath` values the
+    command writes (escaped as `C:\\\\Users\\\\...`) are recorded with forward
+    slashes: git reads both the same, and the recordings stay the same on every
+    OS."""
+    return name.endswith("gitconfig")
+
+
+def _restrict_to_user(root: Path) -> None:
+    """Let only the current user, SYSTEM and the Administrators write in `root`
+    and in what is created in it later. A temporary folder can inherit write
+    access for other users, such as on CI runners, or have its own (Python 3.13
+    gives a folder made with mode 0o700 a write access for OWNER RIGHTS)."""
+    output = subprocess.run(
+        ["whoami", "/user", "/fo", "csv", "/nh"],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+    user_sid = output.strip().split(",")[-1].strip('"')
+    grants: List[str] = []
+    for sid in (user_sid, *_WINDOWS_TRUSTED_SIDS):
+        grants += ["/grant:r", f"*{sid}:(OI)(CI)F"]
+    subprocess.run(["icacls", str(root), "/reset"], check=True, capture_output=True)
+    subprocess.run(
+        ["icacls", str(root), "/inheritance:r", *grants],
+        check=True,
+        capture_output=True,
+    )
 
 
 # What ggshield writes in a .git folder (config entries, hooks). The rest

@@ -2,6 +2,9 @@ name: Performance benchmark
 
 on:
   pull_request:
+    # The default types, plus ready_for_review: draft pull requests skip the
+    # jobs, and run them once marked ready.
+    types: [opened, synchronize, reopened, ready_for_review]
     paths-ignore:
       - '.pre-commit-config.yaml'
       - '.github/dependabot.yml'
@@ -30,7 +33,7 @@ env:
 jobs:
   benchmark:
     name: Run performance benchmark
-    if: ${{ !github.event.pull_request.head.repo.fork }}
+    if: ${{ !github.event.pull_request.head.repo.fork && github.event.pull_request.draft != true }}
     runs-on: ubuntu-22.04
     permissions:
       contents: read

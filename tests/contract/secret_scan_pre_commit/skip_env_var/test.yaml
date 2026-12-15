@@ -1,0 +1,8 @@
+# SKIP lists ggshield-push among other hooks, with spaces and capitals: the hook
+# is skipped with a warning, without any API call.
+setup:
+  - [git, init]
+  - [git, add, config.env]
+env:
+  SKIP: 'flake8, GGShield-push'
+command: [secret, scan, pre-commit]

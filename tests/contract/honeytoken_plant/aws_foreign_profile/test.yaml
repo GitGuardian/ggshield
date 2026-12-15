@@ -1,0 +1,4 @@
+# A profile of the same name holds other credentials: left untouched without
+# --force, the deployment is confirmed failed and the run fails.
+command: [honeytoken, plant]
+record_api: false

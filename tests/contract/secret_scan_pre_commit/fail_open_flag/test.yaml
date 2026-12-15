@@ -1,0 +1,8 @@
+# The scan request gets a 403 HTML page, with --no-fail-on-server-error: the
+# checks are skipped and the commit is not blocked.
+setup:
+  - [git, init]
+  - [git, add, config.env]
+command: [secret, scan, pre-commit, --no-fail-on-server-error]
+# api_calls.yaml is hand-written: the real API never gives this answer to a valid key.
+record_api: false

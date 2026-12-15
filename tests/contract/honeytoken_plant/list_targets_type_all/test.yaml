@@ -1,0 +1,3 @@
+# --list-targets shows the type asked for.
+command: [honeytoken, plant, --list-targets, --type, all]
+record_api: false

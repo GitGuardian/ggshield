@@ -23,28 +23,48 @@ pub fn warning(error: &Error) -> String {
     warning
 }
 
-fn reason(error: &Error) -> String {
+/// Why an event went unscanned, without the remediation.
+pub fn reason(error: &Error) -> String {
     let summary = error.summary();
     let summary = first_line(&summary);
     match error.cause() {
         Cause::HookInput(_)
         | Cause::UnrecognizedAgent
         | Cause::Unauthorized
+        | Cause::MissingApiKey
+        | Cause::AuthenticationExpired(_)
         | Cause::CredentialStore(_)
         | Cause::TokenStore(_)
         | Cause::MissingScopes(_)
+        | Cause::MachineMismatch
         | Cause::Config(_)
         | Cause::FileSystem(_)
+        | Cause::Input(_)
         | Cause::Output(_)
+        | Cause::InvalidJson { .. }
         | Cause::ScanFailures(_)
         | Cause::Usage(_)
         | Cause::InvalidSetting(_)
-        | Cause::Unsupported(_) => summary.to_string(),
+        | Cause::MachineTokensUnavailable
+        | Cause::MachineRefused(_)
+        | Cause::NoUsableMachineToken
+        | Cause::PrivilegesRequired
+        | Cause::Unsupported(_)
+        | Cause::SourceNotFound
+        | Cause::QuotaLimitReached
+        | Cause::Aborted
+        | Cause::UnreadableScanResult
+        | Cause::Login(_)
+        | Cause::NoTargetUsers
+        | Cause::Failed(_)
+        | Cause::DeploymentFailures(_) => summary.to_string(),
         Cause::InvalidUrlScheme { .. }
         | Cause::Tls(_)
         | Cause::ServerUnavailable(_)
         | Cause::ApiClient(_)
+        | Cause::NotScanned(_)
         | Cause::UnexpectedResponse(_)
+        | Cause::Git(_)
         | Cause::Internal => format!("ggshield could not scan ({summary})"),
     }
 }
@@ -52,15 +72,32 @@ fn reason(error: &Error) -> String {
 fn remediation(cause: &Cause) -> Option<String> {
     match cause {
         Cause::HookInput(_)
+        | Cause::MissingApiKey
+        | Cause::AuthenticationExpired(_)
         | Cause::TokenStore(_)
         | Cause::MissingScopes(_)
+        | Cause::MachineMismatch
         | Cause::Config(_)
         | Cause::FileSystem(_)
+        | Cause::Input(_)
         | Cause::Output(_)
+        | Cause::InvalidJson { .. }
         | Cause::ScanFailures(_)
         | Cause::Usage(_)
         | Cause::InvalidSetting(_)
-        | Cause::Unsupported(_) => None,
+        | Cause::MachineTokensUnavailable
+        | Cause::MachineRefused(_)
+        | Cause::NoUsableMachineToken
+        | Cause::PrivilegesRequired
+        | Cause::Unsupported(_)
+        | Cause::SourceNotFound
+        | Cause::QuotaLimitReached
+        | Cause::Aborted
+        | Cause::UnreadableScanResult
+        | Cause::Login(_)
+        | Cause::NoTargetUsers
+        | Cause::Failed(_)
+        | Cause::DeploymentFailures(_) => None,
         Cause::UnrecognizedAgent => {
             Some("Update ggshield, as this agent may need a newer version.".into())
         }
@@ -77,11 +114,16 @@ fn remediation(cause: &Cause) -> Option<String> {
         Cause::CredentialStore(CredentialStoreError::Missing) => {
             Some("Run 'ggshield auth login' to store a new one.".into())
         }
+        Cause::CredentialStore(
+            CredentialStoreError::Unusable(_) | CredentialStoreError::ConfigFile(_),
+        ) => None,
         Cause::InvalidUrlScheme { .. }
         | Cause::Tls(_)
         | Cause::ServerUnavailable(_)
         | Cause::ApiClient(_)
+        | Cause::NotScanned(_)
         | Cause::UnexpectedResponse(_)
+        | Cause::Git(_)
         | Cause::Internal => Some("Run 'ggshield api-status' to diagnose.".into()),
     }
 }

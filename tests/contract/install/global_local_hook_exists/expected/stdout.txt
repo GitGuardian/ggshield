@@ -1,0 +1,1 @@
+pre-commit successfully added in {{data}}/git-hooks/pre-commit

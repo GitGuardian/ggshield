@@ -1,0 +1,6 @@
+# --token-name and --lifetime are accepted and ignored by --method token.
+command: [auth, login, --method, token, --token-name, foo, --lifetime, '3']
+stdin: contract-test-fake-token-login
+# api_calls.yaml is hand-written: logging in needs a token the recording
+# would have to send to the real API.
+record_api: false

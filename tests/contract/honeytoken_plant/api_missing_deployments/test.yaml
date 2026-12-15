@@ -1,0 +1,3 @@
+# The reconcile answers JSON without the deployments list.
+command: [honeytoken, plant]
+record_api: false

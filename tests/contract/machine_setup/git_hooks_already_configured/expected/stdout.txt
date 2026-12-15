@@ -1,0 +1,4 @@
+Git hooks
+  global pre-commit hook already configured
+  global pre-push hook already configured
+Endpoints: skipped (disabled by GGSHIELD_NO_ENDPOINT_REGISTRATION)

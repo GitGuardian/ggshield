@@ -1,0 +1,5 @@
+# Two staged files, a secret in one: only that file is reported.
+setup:
+  - [git, init]
+  - [git, add, config.env, notes.txt]
+command: [secret, scan, pre-commit]

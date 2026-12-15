@@ -1,0 +1,19 @@
+exit_code: 1
+stdout:
+  contains:
+  - https://github.com/foo/bar/issues/6#issuecomment-2
+  - 1 secret detected
+  - Generic High Entropy Secret
+  - No Checker
+  - 00a48f033f342801618d08ab70903e7a44872edb27ef643acce698ddc6b7d4fe
+  - https://docs.gitguardian.com/secrets-detection/secrets-detection-engine/detectors/generics/generic_high_entropy_secret
+  - 'Third report: GITHUB_CLIENT_SECRET=7dfc7a8'
+  - 99def9a
+  absent:
+  - 7dfc7a8b97409e216c35b21e4008938d599def9a
+  - Rk7pQ2zX9mW4vL8n
+stderr: full
+files:
+  work/.cache_ggshield: data
+file_modes:
+  work/.cache_ggshield: '0600'

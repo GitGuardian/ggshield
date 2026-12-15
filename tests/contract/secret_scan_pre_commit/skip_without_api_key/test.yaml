@@ -1,0 +1,10 @@
+# SKIP=ggshield without an API key: Python creates the API client before it reads
+# SKIP, so it fails on the missing key instead of skipping.
+# stdout is blank: Python prints a blank line before the error, Rust nothing.
+setup:
+  - [git, init]
+  - [git, add, config.env]
+env:
+  SKIP: ggshield
+  GITGUARDIAN_API_KEY: null
+command: [secret, scan, pre-commit]

@@ -1,0 +1,5 @@
+Warning: Unable to get commit range.
+  before: 6eaad3d9b1268c8baa4ae402594ddd467d48f700
+  after: 6eaad3d9b1268c8baa4ae402594ddd467d48f700
+Skipping pre-push hook
+

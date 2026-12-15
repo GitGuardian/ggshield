@@ -1,0 +1,4 @@
+# --append without an existing hook writes a whole hook, shebang included.
+setup:
+  - [git, init]
+command: [install, -m, local, -a]

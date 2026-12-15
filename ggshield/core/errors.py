@@ -36,6 +36,9 @@ class ExitCode(IntEnum):
     AUTHENTICATION_ERROR = 3
     # GitGuardian server is not responding
     GITGUARDIAN_SERVER_UNAVAILABLE = 4
+    MACHINE_TOKENS_UNAVAILABLE = 5
+    MACHINE_REFUSED = 6
+    NO_USABLE_MACHINE_TOKEN = 7
 
     # Add new exit codes here.
     # If you add a new exit code, make sure you also add it to the documentation.

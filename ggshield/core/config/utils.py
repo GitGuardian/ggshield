@@ -2,8 +2,6 @@ from pathlib import Path
 from typing import Any, Dict, List, Literal, Optional, Set, Union, overload
 
 import yaml
-import yaml.parser
-import yaml.scanner
 
 from ggshield.core.constants import (
     AUTH_CONFIG_FILENAME,
@@ -58,7 +56,9 @@ def load_yaml_dict(
                     raise ValueError(f"{path} should contain a single YAML document.")
             else:
                 data = yaml.safe_load(f) or {}
-        except (yaml.parser.ParserError, yaml.scanner.ScannerError) as e:
+        except yaml.YAMLError as e:
+            # Not only syntax errors: an undefined alias, several documents, a tag
+            # that safe_load() refuses or a forbidden character fail to load too.
             message = f"{path} is not a valid YAML file:\n{str(e)}"
             raise ValueError(message)
 

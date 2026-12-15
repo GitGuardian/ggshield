@@ -1,0 +1,4 @@
+exit_code: [2, 4]
+stdout: full
+stderr:
+  matches: ['(valid URL|did not answer)']

@@ -13,7 +13,9 @@
 
 mod api;
 mod binary_extensions;
+mod censor;
 pub mod config;
+mod context;
 mod debounce;
 pub mod error;
 mod exclusion;
@@ -23,15 +25,19 @@ mod message;
 mod notify;
 mod output;
 mod payload;
+mod probe;
 mod secure_file;
+mod status;
 pub mod user_config;
 mod verdict_cache;
+mod verify;
 mod vibe;
 
 use crate::config::ConfigError;
 use crate::dispatch::delegate_hook;
 use crate::error::{Cause, Error};
 use crate::exit_code::ExitCode;
+use crate::subcommands::secret::scan::ai_hook::config::CredentialStoreError;
 use user_config::{AI_HOOK_FAILURE_POLICY_ENV_VAR, AiHookFailurePolicy};
 
 use std::io::Read;
@@ -142,6 +148,8 @@ pub fn warm_notifier() -> i32 {
 
 /// The failure modes of `ai_hook_cmd`.
 fn handle_error(stdin_content: &str, err: Error) -> i32 {
+    probe::report("failed", &[("error", &error::warning(&err))]);
+    status::record(stdin_content, &status::Outcome::Failed(error::reason(&err)));
     let fail = match exit_code(&err, ai_hook_failure_policy()) {
         ExitCode::Success => false,
         ExitCode::HookBlock => true,
@@ -172,7 +180,8 @@ fn exit_code(error: &Error, policy: AiHookFailurePolicy) -> ExitCode {
             | ConfigError::Parse { .. }
             | ConfigError::UnsupportedVersion(_)
             | ConfigError::DotEnvSyntax { .. },
-        ) => ExitCode::GenericFailure,
+        )
+        | Cause::CredentialStore(CredentialStoreError::ConfigFile(_)) => ExitCode::GenericFailure,
         _ => match policy {
             AiHookFailurePolicy::Allow => ExitCode::Success,
             AiHookFailurePolicy::Block => ExitCode::HookBlock,
@@ -241,11 +250,30 @@ fn run(stdin_content: &str) -> Result<i32, Error> {
     // Config before the debounce, as in Python: a broken config must fail open
     // even for a duplicate payload. The credential-store read is deferred, see
     // `Config::token`.
+    probe::report(
+        "started",
+        &[
+            ("implementation", "native"),
+            ("version", env!("GGSHIELD_VERSION")),
+        ],
+    );
     let config = config::resolve()?;
     warn_if_insecure(&config);
+    // Reading the token was the whole point: no agent ran this, nothing to scan.
+    if serde_json::from_str(stdin_content).is_ok_and(|raw| context::is_setup_warm_up(&raw)) {
+        config.token()?;
+        return Ok(0);
+    }
+    if probe::is_probing() {
+        probe::report("token", &[("source", config.token_source()?)]);
+    }
     let exit_zero = config.user.exit_zero;
-    let emission = scan(&config, stdin_content)?;
-    Ok(apply_exit_zero(output::emit(emission), exit_zero))
+    let (emission, outcome) = scan(&config, stdin_content)?;
+    probe::report("scanned", &[]);
+    let code = apply_exit_zero(output::emit(emission), exit_zero);
+    // After the verdict: the agent is not kept waiting on the status file.
+    status::record(stdin_content, &outcome);
+    Ok(code)
 }
 
 /// The two warnings `create_session()` prints when TLS verification is disabled.
@@ -272,18 +300,27 @@ fn apply_exit_zero(code: i32, exit_zero: bool) -> i32 {
     if exit_zero && code == 1 { 0 } else { code }
 }
 
-/// Decide what this event is answered with. The caller emits it, once.
-fn scan(config: &config::Config, stdin_content: &str) -> Result<Emission, Error> {
+/// Decide what this event is answered with, and how. The caller emits it, once.
+fn scan(
+    config: &config::Config,
+    stdin_content: &str,
+) -> Result<(Emission, status::Outcome), Error> {
     // An empty stdin has no verdict to share: it is rejected below.
-    let debounce_hash = (!stdin_content.is_empty()).then(|| debounce::hash(stdin_content));
+    let debounce_hash =
+        (!stdin_content.is_empty() && !probe::is_probing()).then(|| debounce::hash(stdin_content));
     if let Some(hash) = &debounce_hash
         && let Some(emission) = debounce::replay(hash)
     {
-        return Ok(emission);
+        return Ok((emission, status::Outcome::Replayed));
     }
 
     let mut payloads = payload::parse(stdin_content)?;
-    let (index, secrets, valid_elsewhere) = scan_payloads(config, &mut payloads)?;
+    let scanned = scan_payloads(config, &mut payloads)?;
+    let outcome = match scanned {
+        Some(_) => status::Outcome::Scanned,
+        None => status::Outcome::Skipped,
+    };
+    let (index, secrets, valid_elsewhere) = scanned.unwrap_or_default();
     let payload = &payloads[index];
 
     let result = if secrets.is_empty() {
@@ -322,7 +359,7 @@ fn scan(config: &config::Config, stdin_content: &str) -> Result<Emission, Error>
     if let Some(hash) = &debounce_hash {
         debounce::store(hash, &emission);
     }
-    Ok(emission)
+    Ok((emission, outcome))
 }
 
 /// One payload still waiting for an API answer, and its cache key.
@@ -344,7 +381,8 @@ struct Pending {
 ///
 /// Returns the index of the first payload holding secrets (0 when none does, as
 /// the caller only reads that payload for its output contract), its secrets, and
-/// whether another payload holds a valid secret.
+/// whether another payload holds a valid secret. `None` when neither the API nor
+/// the verdict cache had anything to answer for.
 ///
 /// KNOWN LIMITATION — `send_mcp_activity()` is not implemented, so Python can
 /// block an MCP tool call on policy grounds with no secret involved and the native
@@ -353,7 +391,7 @@ struct Pending {
 fn scan_payloads(
     config: &config::Config,
     payloads: &mut [Payload],
-) -> Result<(usize, Vec<api::Secret>, bool), Error> {
+) -> Result<Option<(usize, Vec<api::Secret>, bool)>, Error> {
     if payloads.is_empty() {
         return Err(HookInputError::NoPayload.into());
     }
@@ -362,6 +400,7 @@ fn scan_payloads(
 
     let max_payload_size = api::max_payload_size(config);
     let mut pending: Vec<Pending> = Vec::new();
+    let mut cached = false;
     for (index, payload) in payloads.iter_mut().enumerate() {
         // Excluded by `secret.ignored_paths`: never read, never sent, allowed.
         // READ only: every other tool's identifier is a command or a content
@@ -386,7 +425,8 @@ fn scan_payloads(
         // hooks.py keys the cache on empty content past
         // `DOCUMENT_SIZE_THRESHOLD_BYTES`, so a document over 1 MiB is scanned but
         // never cached, and the instance ceiling must not change that.
-        let key = if content.len() <= config::MAXIMUM_DOCUMENT_SIZE {
+        // A probe must reach the API every time.
+        let key = if content.len() <= config::MAXIMUM_DOCUMENT_SIZE && !probe::is_probing() {
             Some(verdict_cache::key(
                 &config.api_url,
                 config.token()?,
@@ -403,6 +443,7 @@ fn scan_payloads(
         if let Some(key) = &key
             && verdict_cache::has_clean_verdict(key)
         {
+            cached = true;
             continue;
         }
 
@@ -420,13 +461,19 @@ fn scan_payloads(
         });
     }
     if pending.is_empty() {
-        return Ok((0, Vec::new(), false));
+        return Ok(cached.then_some((0, Vec::new(), false)));
     }
-    // Only once a request is certain: the machine id lookup can be slow.
-    let identity = if payloads.iter().any(|p| machine::is_setup_warm_up(&p.raw)) {
-        Vec::new()
+    // The only cost of `machine doctor --verify` on a normal run: one lookup.
+    let verification = verify::pending();
+    // Only once a request is certain: the machine id lookup can be slow. The
+    // event itself is the last payload; the others are synthesised from it.
+    let event = &payloads[payloads.len() - 1];
+    let extra_headers = if context::is_agent_invoked(&event.raw) {
+        let mut headers = machine::headers(config.user.endpoint_registration_opt_out);
+        headers.extend(context::headers(&event.raw, event.tool));
+        headers
     } else {
-        machine::headers(config.user.endpoint_registration_opt_out)
+        Vec::new()
     };
 
     let mut found: Option<(usize, Vec<api::Secret>)> = None;
@@ -441,7 +488,7 @@ fn scan_payloads(
         let results = match api::multiscan(
             config,
             agent,
-            &identity,
+            &extra_headers,
             chunk.iter().map(|item| &item.document),
         ) {
             Ok(results) => results,
@@ -454,6 +501,13 @@ fn scan_payloads(
         // count is a degraded answer that cannot be attributed to a document.
         let unambiguous = results.len() == chunk.len();
         for (item, result) in chunk.iter().zip(results) {
+            if unambiguous && let Some(check) = &verification {
+                check.record(
+                    agent,
+                    payloads[item.index].event_type,
+                    &item.document.content,
+                );
+            }
             // `filtered_out` must be 0 too: an empty `secrets` can also mean the
             // API reported breaks this project's ignore rules dropped, and caching
             // that would let one project's rule allow content elsewhere.
@@ -477,9 +531,9 @@ fn scan_payloads(
     match (found, failure) {
         // A secret beats a partial failure: blocking on what was found is never
         // worse than failing the whole event open.
-        (Some((index, secrets)), _) => Ok((index, secrets, valid_elsewhere)),
+        (Some((index, secrets)), _) => Ok(Some((index, secrets, valid_elsewhere))),
         (None, Some(failure)) => Err(failure),
-        (None, None) => Ok((0, Vec::new(), false)),
+        (None, None) => Ok(Some((0, Vec::new(), false))),
     }
 }
 
@@ -662,7 +716,10 @@ fn notification_source(result: &HookResult) -> String {
             if command.is_empty() {
                 "running a command".to_string()
             } else {
-                format!("running the command `{command}`")
+                format!(
+                    "running the command `{}`",
+                    censor::censor_matches(command, &result.matches)
+                )
             }
         }
         _ => "using a tool".to_string(),
@@ -677,6 +734,8 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::{Arc, Mutex};
 
+    use gg_fs::{WriteOptions, write_with};
+
     /// GIVEN errors that leave a hook event unscanned
     /// WHEN the exit code is resolved under a failure policy
     /// THEN allow gives success and block gives the hook's blocking code.
@@ -690,7 +749,6 @@ mod tests {
             Error::from(Cause::Unauthorized),
             Error::from(Cause::Internal),
             Error::from(server_error),
-            Error::from(ConfigError::DirectoryNotFound),
         ] {
             assert_eq!(
                 exit_code(&error, AiHookFailurePolicy::Allow),
@@ -717,6 +775,11 @@ mod tests {
             );
             assert_eq!(
                 exit_code(&Error::from(ConfigError::UnsupportedVersion(3)), policy),
+                ExitCode::GenericFailure
+            );
+            let broken_auth_config = CredentialStoreError::ConfigFile("malformed".into());
+            assert_eq!(
+                exit_code(&Error::from(broken_auth_config), policy),
                 ExitCode::GenericFailure
             );
         }
@@ -845,11 +908,11 @@ mod tests {
         }
     }
 
-    /// Every multiscan batch's filenames and whether it carried a machine id,
-    /// plus the `/v1/metadata` fetch count.
+    /// Every multiscan batch's filenames and whether it carried a machine id and
+    /// the agent marker, plus the `/v1/metadata` fetch count.
     struct Recorded {
         batches: Mutex<Vec<Vec<String>>>,
-        identified: Mutex<Vec<bool>>,
+        identified: Mutex<Vec<(bool, bool)>>,
         metadata_hits: AtomicUsize,
     }
 
@@ -879,7 +942,7 @@ mod tests {
         let mut request_line = String::new();
         reader.read_line(&mut request_line).expect("request line");
         let mut length = 0usize;
-        let mut identified = false;
+        let mut identified = (false, false);
         loop {
             // Bytes, not a String: a latin-1 username is not UTF-8.
             let mut raw = Vec::new();
@@ -890,7 +953,8 @@ mod tests {
             if let Some(value) = header.strip_prefix("content-length:") {
                 length = value.trim().parse().unwrap_or(0);
             }
-            identified |= header.starts_with("ggshield-machine-id:");
+            identified.0 |= header.starts_with("ggshield-machine-id:");
+            identified.1 |= header == "ggshield-hook-origin: agent\r\n";
         }
 
         let body = if request_line.starts_with("GET") {
@@ -1010,6 +1074,41 @@ mod tests {
         );
     }
 
+    /// GIVEN a Bash command that leaked a match, as is, JSON-escaped, or not at all
+    /// WHEN the banner is built
+    /// THEN the body quotes the command with the match censored.
+    #[yare::parameterized(
+        match_in_command = {
+            r#"curl -H "Authorization: Bearer FAKE0123456789abcdefFAKE" https://example.test"#,
+            "FAKE0123456789abcdefFAKE",
+            r#"curl -H "Authorization: Bearer FAKE****************FAKE" https://example.test"#,
+        },
+        json_escaped_match = {
+            r#"echo 'fake\pass"word0123456789'"#,
+            r#"fake\\pass\"word0123456789"#,
+            "echo 'fake****************6789'",
+        },
+        no_match_in_command = { "cat .env", "FAKE0123456789abcdefFAKE", "cat .env" },
+    )]
+    fn the_notification_body_censors_the_matches_in_the_command(
+        command: &str,
+        matched: &str,
+        quoted: &str,
+    ) {
+        let mut p = text_payload("id", "");
+        p.tool = Some(Tool::Bash);
+        p.raw = serde_json::json!({"tool_input": {"command": command}});
+        let mut result = HookResult::block(&p, "nope".into(), 1);
+        result.matches = vec![matched.into()];
+        assert_eq!(
+            notification(&result, true, ""),
+            (
+                "ggshield - Secrets Detected".to_string(),
+                format!("Claude Code got access to 1 secret by running the command `{quoted}`")
+            )
+        );
+    }
+
     /// GIVEN one event carrying an empty, a clean, a leaky and another clean payload
     /// WHEN it is scanned
     /// THEN it costs one multiscan request, and the secret is attributed to the
@@ -1025,7 +1124,9 @@ mod tests {
             text_payload("also-clean.txt", "nothing here either"),
         ];
 
-        let (index, secrets, _) = scan_payloads(&test_config(url), &mut payloads).expect("scan");
+        let (index, secrets, _) = scan_payloads(&test_config(url), &mut payloads)
+            .expect("scan")
+            .unwrap_or_default();
 
         assert_eq!(index, 2);
         assert_eq!(secrets.len(), 1);
@@ -1050,13 +1151,17 @@ mod tests {
         ];
 
         let (index, secrets, valid_elsewhere) =
-            scan_payloads(&test_config(url.clone()), &mut payloads).expect("scan");
+            scan_payloads(&test_config(url.clone()), &mut payloads)
+                .expect("scan")
+                .unwrap_or_default();
         assert_eq!(index, 0);
         assert_eq!(secrets.len(), 1);
         assert!(valid_elsewhere);
 
         let mut alone = [text_payload("prompt.txt", &format!("key = {SECRET}"))];
-        let (_, _, valid_elsewhere) = scan_payloads(&test_config(url), &mut alone).expect("scan");
+        let (_, _, valid_elsewhere) = scan_payloads(&test_config(url), &mut alone)
+            .expect("scan")
+            .unwrap_or_default();
         assert!(!valid_elsewhere);
     }
 
@@ -1074,7 +1179,9 @@ mod tests {
             .map(|i| text_payload(&format!("file{i}.txt"), &format!("content {i}")))
             .collect();
 
-        let (_, secrets, _) = scan_payloads(&test_config(url), &mut payloads).expect("scan");
+        let (_, secrets, _) = scan_payloads(&test_config(url), &mut payloads)
+            .expect("scan")
+            .unwrap_or_default();
 
         assert!(secrets.is_empty());
         let batches = recorded.batches.lock().expect("lock");
@@ -1096,7 +1203,9 @@ mod tests {
             .map(|i| text_payload(&format!("file{i}.txt"), &format!("content {i}")))
             .collect();
 
-        let (_, secrets, _) = scan_payloads(&test_config(url), &mut payloads).expect("scan");
+        let (_, secrets, _) = scan_payloads(&test_config(url), &mut payloads)
+            .expect("scan")
+            .unwrap_or_default();
 
         assert!(secrets.is_empty());
         let batches = recorded.batches.lock().expect("lock");
@@ -1122,7 +1231,9 @@ mod tests {
         assert!(big.len() > config::MAXIMUM_DOCUMENT_SIZE);
         let mut payloads = [text_payload("big.txt", &big)];
 
-        let (index, secrets, _) = scan_payloads(&test_config(url), &mut payloads).expect("scan");
+        let (index, secrets, _) = scan_payloads(&test_config(url), &mut payloads)
+            .expect("scan")
+            .unwrap_or_default();
 
         assert_eq!(index, 0);
         assert_eq!(secrets.len(), 1);
@@ -1150,7 +1261,9 @@ mod tests {
             text_payload("small.txt", &format!("aws_key = {SECRET}")),
         ];
 
-        let (index, secrets, _) = scan_payloads(&test_config(url), &mut payloads).expect("scan");
+        let (index, secrets, _) = scan_payloads(&test_config(url), &mut payloads)
+            .expect("scan")
+            .unwrap_or_default();
 
         // The oversized document never reached the API.
         assert_eq!(index, 1);
@@ -1187,7 +1300,8 @@ mod tests {
                 .collect();
 
             let (index, secrets, _) = scan_payloads(&test_config(url), &mut payloads)
-                .unwrap_or_else(|e| panic!("fail_scan={fail_scan}: {e:?}"));
+                .unwrap_or_else(|e| panic!("fail_scan={fail_scan}: {e:?}"))
+                .unwrap_or_default();
 
             assert_eq!(index, leaky_at, "fail_scan={fail_scan}");
             assert_eq!(secrets.len(), 1, "fail_scan={fail_scan}");
@@ -1223,7 +1337,7 @@ mod tests {
                 )
             ),
             "{:?}",
-            outcome.map(|(index, secrets, _)| (index, secrets.len()))
+            outcome.map(|scanned| scanned.map(|(index, secrets, _)| (index, secrets.len())))
         );
     }
 
@@ -1300,7 +1414,9 @@ mod tests {
             text_payload("quotes.txt", &quotes),
         ];
 
-        let (_, secrets, _) = scan_payloads(&test_config(url), &mut payloads).expect("scan");
+        let (_, secrets, _) = scan_payloads(&test_config(url), &mut payloads)
+            .expect("scan")
+            .unwrap_or_default();
 
         assert!(secrets.is_empty());
         assert_eq!(
@@ -1317,12 +1433,11 @@ mod tests {
     #[test]
     fn an_unrecognised_agent_is_rejected_without_resolving_the_token() {
         let (_guard, dir) = verdict_cache::with_cache_dir();
-        std::fs::write(
+        write_with(
             dir.path().join("auth_config.yaml"),
-            format!(
-                "instances:\n- url: https://keyring-absent.invalid\n  accounts:\n  - token: {}\n",
-                config::KEYRING_SENTINEL
-            ),
+            "instances:\n- url: https://keyring-absent.invalid\n  accounts:\n  - token: __KEYRING__\n    \
+             token_name: test\n    type: PAT\n    workspace_id: 1\n",
+            &WriteOptions::private(),
         )
         .expect("write");
         // SAFETY: serialised by the guard above; restored below.
@@ -1373,10 +1488,10 @@ mod tests {
 
     /// GIVEN `machine setup`'s warm-up event, then a Claude Code prompt
     /// WHEN each is scanned
-    /// THEN only the Claude Code prompt carries the machine identity, so the
-    /// warm-up cannot mark Claude Code's hooks as installed.
+    /// THEN only the Claude Code prompt carries the machine identity and the
+    /// agent marker, so the warm-up cannot count as Claude Code activity.
     #[test]
-    fn the_setup_warm_up_sends_no_machine_identity() {
+    fn the_setup_warm_up_sends_no_machine_identity_nor_marker() {
         let (_guard, _dir) = verdict_cache::with_cache_dir();
         let (url, recorded) = mock_api(MockLimits::default());
         let config = test_config(url);
@@ -1393,7 +1508,10 @@ mod tests {
         scan(&config, &event("ggshield-machine-setup", "warm-up")).expect("warm-up");
         scan(&config, &event("abc", "a real prompt")).expect("real event");
 
-        assert_eq!(*recorded.identified.lock().expect("lock"), [false, true]);
+        assert_eq!(
+            *recorded.identified.lock().expect("lock"),
+            [(false, false), (true, true)]
+        );
     }
 
     /// GIVEN a prompt already scanned clean
@@ -1430,8 +1548,12 @@ mod tests {
 
         // A block, so the clean-verdict cache plays no part: the request count
         // below is the debounce's alone.
-        assert!(matches!(first, Emission::Stdout(..)), "{first:?}");
-        assert_eq!(first, second);
+        assert!(matches!(first.0, Emission::Stdout(..)), "{first:?}");
+        assert_eq!(first.0, second.0);
+        assert_eq!(
+            (first.1, second.1),
+            (status::Outcome::Scanned, status::Outcome::Replayed)
+        );
         assert_eq!(recorded.batches.lock().expect("lock").len(), 1);
     }
 
@@ -1450,6 +1572,7 @@ mod tests {
         let second = scan(&config, &event).expect("second");
 
         assert_eq!(first, second);
+        assert_eq!(second.1, status::Outcome::Scanned);
         assert_eq!(recorded.batches.lock().expect("lock").len(), 2);
     }
 

@@ -1,0 +1,9 @@
+command:
+  - secret
+  - scan
+  - docset
+  - docset.jsonl
+  - -b
+  - Generic High Entropy Secret
+  - --banlist-detector
+  - Generic Password

@@ -1,0 +1,6 @@
+command:
+  - secret
+  - scan
+  - docset
+  - docset.jsonl
+  - --show-secrets

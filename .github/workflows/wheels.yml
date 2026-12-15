@@ -25,6 +25,9 @@ on:
   # Only the packaging inputs: nothing else changes what these wheels contain,
   # and six jobs on every push is a lot of runner time for that.
   pull_request:
+    # The default types, plus ready_for_review: draft pull requests skip the
+    # jobs, and run them once marked ready.
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - '.github/workflows/wheels.yml'
       - '.github/actions/build-wheel/**'
@@ -44,7 +47,7 @@ permissions: {}
 jobs:
   macos_windows:
     name: wheel ${{ matrix.wheel }}
-    if: ${{ !inputs.skip_macos_windows }}
+    if: ${{ !inputs.skip_macos_windows && github.event.pull_request.draft != true }}
     runs-on: ${{ matrix.runs-on }}
     permissions:
       contents: read
@@ -65,6 +68,7 @@ jobs:
   # node-based actions.
   linux:
     name: wheel ${{ matrix.tag }}
+    if: github.event.pull_request.draft != true
     runs-on: ${{ matrix.runs-on }}
     permissions:
       contents: read

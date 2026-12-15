@@ -1,0 +1,7 @@
+exit_code: 3
+stdout: full
+stderr:
+  contains:
+  - '{{mock_url}}'
+  - expired
+  - auth login

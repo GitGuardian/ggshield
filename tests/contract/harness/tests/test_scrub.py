@@ -118,3 +118,51 @@ def test_absent_hostname_is_recorded_as_null() -> None:
     (scrubbed,) = scrub.scrub([recorded])
 
     assert scrubbed.request.headers["GGShield-Machine-Hostname"] is None
+
+
+def test_nested_paths_reach_every_list_item() -> None:
+    """
+    GIVEN a multiscan answer, a list of results each with a list of policy breaks,
+    one with a real incident URL and one with an empty one (unknown secret)
+    WHEN the calls are scrubbed (rule `[].policy_breaks[].incident_url`)
+    THEN the real URL becomes the fake one, the empty one stays empty, other
+    fields are untouched, and a later request sending the real URL gets the fake
+    """
+    real_url = (
+        f"https://dashboard.example.org/workspace/{secrets.token_hex(4)}/incidents/7"
+    )
+    results = [
+        {"policy_breaks": []},
+        {
+            "policy_breaks": [
+                {"incident_url": real_url, "known_secret": True},
+                {"incident_url": "", "known_secret": False},
+            ]
+        },
+    ]
+    scan = Call(
+        request=Request(method="POST", uri="/v1/multiscan?all_secrets=True"),
+        response=Response(status=200, body=json.dumps(results)),
+    )
+    chained = Call(
+        request=Request(
+            method="POST", uri="/v1/feedback", body=json.dumps({"url": real_url})
+        ),
+        response=Response(status=200),
+    )
+
+    scrub.scrub([scan, chained])
+
+    fake_url = "https://dashboard.example.com/workspace/1/incidents/1001"
+    assert scan.response.body == json.dumps(
+        [
+            {"policy_breaks": []},
+            {
+                "policy_breaks": [
+                    {"incident_url": fake_url, "known_secret": True},
+                    {"incident_url": "", "known_secret": False},
+                ]
+            },
+        ]
+    )
+    assert chained.request.body == json.dumps({"url": fake_url})

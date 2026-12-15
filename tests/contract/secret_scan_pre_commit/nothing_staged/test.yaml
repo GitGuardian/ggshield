@@ -1,0 +1,4 @@
+# Nothing is staged: no scan request, exit code 0.
+setup:
+  - [git, init]
+command: [secret, scan, pre-commit]

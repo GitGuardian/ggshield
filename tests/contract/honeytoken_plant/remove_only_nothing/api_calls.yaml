@@ -1,0 +1,13 @@
+calls:
+- request:
+    method: GET
+    uri: /v1/honeytokens/endpoint-deployments?machine_id={{machine_id}}&username=contract-user
+    headers:
+      Authorization: Token {{api_key}}
+      User-Agent: '*'
+    body: null
+  response:
+    status: 200
+    headers:
+      Content-Type: application/json
+    body: '{"deployments": []}'

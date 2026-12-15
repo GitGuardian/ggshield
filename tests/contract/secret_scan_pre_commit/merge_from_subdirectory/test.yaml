@@ -1,0 +1,18 @@
+# Same merge as merge_both_sides_changed, with the file in sub/ and the command
+# run from sub/.
+# Python finds no secret: probably a bug.
+setup:
+  - [git, init]
+  - [git, add, sub/settings.env]
+  - [git, commit, -m, base]
+  - [git, checkout, -q, -b, feature]
+  - [git, apply, --cached, feature.patch]
+  - [git, commit, -m, feature]
+  - [git, reset, -q, --hard]
+  - [git, checkout, -q, main]
+  - [git, apply, --cached, main.patch]
+  - [git, commit, -m, main]
+  - [git, reset, -q, --hard]
+  - [git, merge, --no-commit, --no-ff, feature]
+cwd: sub
+command: [secret, scan, pre-commit]

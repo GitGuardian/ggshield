@@ -38,6 +38,7 @@ Only metadata such as call time, request size and scan mode is stored from scans
 - [Initial setup](#initial-setup)
   - [Using `ggshield auth login`](#using-ggshield-auth-login)
   - [Manual setup](#manual-setup)
+  - [Token and instance precedence](#token-and-instance-precedence)
 - [Getting started](#getting-started)
   - [Secrets](#secrets)
   - [Migrating a legacy configuration file](#migrating-a-legacy-configuration-file)
@@ -210,6 +211,10 @@ off elsewhere, set `endpoint_registration: false` in `.gitguardian.yaml`, or set
 ## Manual setup
 
 You can also create your personal access token manually and store it in the `GITGUARDIAN_API_KEY` environment variable to complete the setup.
+
+## Token and instance precedence
+
+When several tokens or instances are configured, ggshield picks them in a fixed order. This includes fleet deployments, where `ggshield machine enroll` stores a machine access token. See [Token and instance precedence](doc/token-and-instance-precedence.md).
 
 # Getting started
 

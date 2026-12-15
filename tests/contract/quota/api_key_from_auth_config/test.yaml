@@ -1,0 +1,8 @@
+# Without GITGUARDIAN_API_KEY, the token of the instance in auth_config.yaml is used.
+command: [quota, --json]
+env:
+  GITGUARDIAN_API_KEY: null
+  GITGUARDIAN_API_URL: null
+  GITGUARDIAN_INSTANCE: '{{mock_url}}'
+# api_calls.yaml is hand-written: a recorded answer would hold the usage of a workspace.
+record_api: false

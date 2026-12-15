@@ -1,21 +1,25 @@
 mod model;
 
+use std::collections::HashMap;
+
 use indexmap::IndexMap;
 use model::{
-    JsonError, JsonIgnoreReason, JsonIncident, JsonOccurrence, JsonPosition, JsonReport,
-    JsonResult, JsonScan, JsonVault,
+    JsonCommitInfo, JsonError, JsonIgnoreReason, JsonIncident, JsonOccurrence, JsonPosition,
+    JsonReport, JsonResult, JsonScan, JsonVault,
 };
 use uuid::Uuid;
 
-use crate::error::{Cause, Error};
+use crate::error::Error;
+use crate::git::{Author, FileMode};
 use crate::output::Output;
 use crate::scan_pipeline::output_handler::group_by_ignore_sha;
 use crate::scan_pipeline::{
-    OutputHandler, ReportScan, ScanEvent, Scanned, Secret, SecretScanConfig, Summary, censor_string,
+    ExtendedMatch, OutputHandler, ReportScan, ScanEvent, Scanned, Secret, SecretScanConfig,
+    Summary, censor_string,
 };
 
-/// The mode of a scanned document that is not part of a patch.
-const FILE_MODE: &str = "FILE";
+/// The type of the scan of a commit.
+const COMMIT_SCAN_TYPE: &str = "commit";
 
 /// Writes a JSON report for programs, in the format of ggshield's JSON output.
 pub struct JsonOutputHandler {
@@ -23,8 +27,11 @@ pub struct JsonOutputHandler {
     show_secrets: bool,
     command_id: Uuid,
     scan_type: &'static str,
-    /// The results of each scan of the report, in the order of its first scannable.
+    /// The results of each scan of the report, in the order of its first scannable,
+    /// or of its start for a commit.
     results: IndexMap<ReportScan, Vec<JsonResult>>,
+    /// The author of each sub-scan of a commit, by id.
+    commit_authors: HashMap<String, Author>,
     /// The version of the secrets engine, if the scanner reported it.
     secrets_engine_version: Option<String>,
 }
@@ -43,6 +50,7 @@ impl JsonOutputHandler {
             command_id,
             scan_type,
             results: IndexMap::new(),
+            commit_authors: HashMap::new(),
             secrets_engine_version: None,
         }
     }
@@ -65,7 +73,7 @@ impl JsonOutputHandler {
         let origin = &scanned.origin;
         JsonResult {
             filename: origin.path.clone().unwrap_or_else(|| origin.name.clone()),
-            mode: FILE_MODE,
+            mode: mode_name(origin.mode),
             total_incidents: incidents.len(),
             total_occurrences: incidents
                 .iter()
@@ -88,12 +96,7 @@ impl JsonOutputHandler {
                     censor_string(&found.value)
                 },
                 match_type: found.match_type.clone(),
-                position: found.span.map(|span| JsonPosition {
-                    line_start: span.line_start + 1,
-                    line_end: span.line_end + 1,
-                    index_start: span.column_start,
-                    index_end: span.column_end,
-                }),
+                position: position(found),
             })
             .collect();
         let incident_url = if first.known_secret {
@@ -140,22 +143,66 @@ impl OutputHandler for JsonOutputHandler {
             ScanEvent::Started(info) => {
                 self.secrets_engine_version = info.secrets_engine_version.clone();
             }
+            // A commit is listed even without results, as in the Python ggshield.
+            ScanEvent::SubScan(sub_scan) => {
+                if let Some(author) = &sub_scan.author {
+                    self.results
+                        .entry(ReportScan::SubScan(sub_scan.id.clone()))
+                        .or_default();
+                    self.commit_authors
+                        .insert(sub_scan.id.clone(), author.clone());
+                }
+            }
             ScanEvent::Scanned(scanned) => self.on_scanned(scanned),
-            ScanEvent::Skipped(_) | ScanEvent::Error { .. } => {}
+            ScanEvent::Error { files, .. } => {
+                for origin in files {
+                    self.results.entry(origin.scan.clone()).or_default();
+                }
+            }
+            ScanEvent::Skipped(_) => {}
         }
         Ok(())
     }
 
-    /// Writes the report. If some content could not be scanned, the report names one
-    /// failure: the first that is not a server outage, else the last.
+    /// Writes the report. Each scan with content that could not be scanned names one
+    /// failure, as `Summary::reported_failures` chooses it.
     fn process_scan(self, summary: &Summary) -> Result<(), Error> {
+        let errors: IndexMap<&ReportScan, [JsonError; 1]> = summary
+            .reported_failures()
+            .into_iter()
+            .map(|(scan, description)| {
+                (
+                    scan,
+                    [JsonError {
+                        files: [],
+                        description,
+                    }],
+                )
+            })
+            .collect();
+        let errors_of = |scan: &ReportScan| errors.get(scan).map_or(&[][..], |errors| &errors[..]);
         let mut command_results: &[JsonResult] = &[];
         let mut scans = Vec::new();
         for (scan, results) in &self.results {
             match scan {
                 ReportScan::Command => command_results = results,
                 ReportScan::SubScan(id) => {
-                    scans.push(JsonScan::new(id.clone(), self.scan_type, results))
+                    let author = self.commit_authors.get(id);
+                    let scan_type = match author {
+                        Some(_) => COMMIT_SCAN_TYPE,
+                        None => self.scan_type,
+                    };
+                    let mut sub_scan = JsonScan::new(id.clone(), scan_type, results);
+                    if author.is_some() && results.is_empty() {
+                        sub_scan.results = None;
+                    }
+                    sub_scan.errors = errors_of(scan);
+                    sub_scan.extra_info = author.map(|author| JsonCommitInfo {
+                        author: &author.name,
+                        email: &author.email,
+                        date: &author.date,
+                    });
+                    scans.push(sub_scan);
                 }
             }
         }
@@ -172,24 +219,54 @@ impl OutputHandler for JsonOutputHandler {
             .map(|inner| inner.total_occurrences)
             .sum::<usize>();
         scan.scans = scans;
-        let failure = summary
-            .errors
-            .iter()
-            .find(|error| !matches!(error.cause(), Cause::ServerUnavailable(_)))
-            .or(summary.errors.last());
-        let errors: Vec<JsonError> = failure
-            .map(|error| JsonError {
-                files: [],
-                description: format!("Some files were not scanned: {error}"),
-            })
-            .into_iter()
-            .collect();
-        scan.errors = &errors;
+        scan.errors = errors_of(&ReportScan::Command);
         let report = JsonReport {
             scan,
             secrets_engine_version: self.secrets_engine_version.as_deref(),
         };
         self.output.json(&report)
+    }
+}
+
+/// Returns the position of `found` in the report, if it is known.
+fn position(found: &ExtendedMatch) -> Option<JsonPosition> {
+    let span = found.span?;
+    let mut position = JsonPosition {
+        line_start: span.line_start + 1,
+        line_end: span.line_end + 1,
+        index_start: span.column_start,
+        index_end: span.column_end,
+        pre_line_start: None,
+        pre_line_end: None,
+        post_line_start: None,
+        post_line_end: None,
+    };
+    let (Some(start), Some(end)) = (found.first_line_numbers(), found.last_line_numbers()) else {
+        return Some(position);
+    };
+    if let Some(line_start) = start.pre_index.or(start.post_index) {
+        position.line_start = line_start;
+    }
+    if let Some(line_end) = end.pre_index.or(end.post_index) {
+        position.line_end = line_end;
+    }
+    position.pre_line_start = start.pre_index;
+    position.pre_line_end = end.pre_index;
+    position.post_line_start = start.post_index;
+    position.post_line_end = end.post_index;
+    Some(position)
+}
+
+/// Returns the name of the mode of a document in the report: what a commit did to
+/// the file, or `FILE` for a document that is not part of a commit.
+fn mode_name(mode: Option<FileMode>) -> &'static str {
+    match mode {
+        None => "FILE",
+        Some(FileMode::New) => "NEW",
+        Some(FileMode::Modify) => "MODIFY",
+        Some(FileMode::Delete) => "DELETE",
+        Some(FileMode::Rename) => "RENAME",
+        Some(FileMode::Unmerged) => "UNMERGED",
     }
 }
 
@@ -199,58 +276,94 @@ mod tests {
 
     use serde_json::{Value, json};
     use tempfile::tempdir;
-    use yare::parameterized;
 
     use super::*;
-    use crate::subcommands::secret::scan::ai_hook::ApiError;
+    use crate::error::Cause;
+    use crate::scan_pipeline::PatchLineNumbers;
+    use crate::scan_pipeline::pipeline::ScanFailure;
     use crate::utils::test_utils::status_error;
 
-    fn server_outage() -> Error {
-        Cause::ServerUnavailable(ApiError::Status {
-            status: 503,
-            detail: None,
-        })
-        .into()
+    /// GIVEN a match in a patch from a context line to an added line
+    /// WHEN its position in the report is computed
+    /// THEN each line number is taken from its own line, and the line before the
+    /// change has no number after the match.
+    #[test]
+    fn a_match_from_a_context_line_to_an_added_line() {
+        let lines = ["context", "added"];
+        let found = ExtendedMatch::new(
+            "type".to_string(),
+            "value".to_string(),
+            &lines,
+            Some((2, 10)),
+        )
+        .with_patch_line_numbers(&[
+            PatchLineNumbers {
+                pre_index: Some(5),
+                post_index: Some(5),
+            },
+            PatchLineNumbers {
+                pre_index: None,
+                post_index: Some(6),
+            },
+        ]);
+
+        let position = position(&found).expect("position");
+
+        assert_eq!(
+            (
+                position.line_start,
+                position.line_end,
+                position.pre_line_start,
+                position.pre_line_end,
+                position.post_line_start,
+                position.post_line_end,
+            ),
+            (5, 6, Some(5), None, Some(5), Some(6))
+        );
     }
 
-    fn rejected_request() -> Error {
-        Cause::ApiClient(status_error(400, "rejected")).into()
-    }
-
-    /// GIVEN content that could not be scanned for one or two reasons
+    /// GIVEN a scan with a failure in a sub-scan and another in the command scan
     /// WHEN the JSON report is written
-    /// THEN it names one failure, the first that is not a server outage, with no
-    /// files.
-    #[parameterized(
-        outage_then_rejection = { vec![server_outage(), rejected_request()], 1 },
-        rejection_then_outage = { vec![rejected_request(), server_outage()], 0 },
-        outages_only = { vec![server_outage(), server_outage()], 1 },
-    )]
-    fn the_report_names_one_failure(errors: Vec<Error>, reported: usize) {
+    /// THEN each failure is in the errors of its own scan, with no files.
+    #[test]
+    fn each_failure_is_in_its_scan() {
         let directory = tempdir().expect("tempdir");
         let path = directory.path().join("report.json");
+        let sub_scan = ReportScan::SubScan("a.jsonl".to_string());
         let handler = JsonOutputHandler {
             output: Output::new(Some(path.clone())),
             show_secrets: false,
             command_id: Uuid::nil(),
-            scan_type: "path_scan",
-            results: IndexMap::new(),
+            scan_type: "docset",
+            results: IndexMap::from([(sub_scan.clone(), Vec::new())]),
+            commit_authors: HashMap::new(),
             secrets_engine_version: None,
         };
-        let description = format!("Some files were not scanned: {}", errors[reported]);
+        let failure = |scan: &ReportScan, detail: &str| ScanFailure {
+            scans: vec![scan.clone()],
+            error: Cause::ApiClient(status_error(400, detail)).into(),
+        };
 
         handler
             .process_scan(&Summary {
-                errors,
+                errors: vec![
+                    failure(&sub_scan, "in the file"),
+                    failure(&ReportScan::Command, "in the command"),
+                ],
                 ..Summary::default()
             })
             .expect("report");
 
         let report: Value =
             serde_json::from_str(&read_to_string(path).expect("read")).expect("JSON");
+        let description = |error: Error| format!("Some files were not scanned: {error}");
+        assert_eq!(
+            report["scans"][0]["errors"],
+            json!([{ "files": [], "description": description(failure(&sub_scan, "in the file").error) }])
+        );
         assert_eq!(
             report["errors"],
-            json!([{ "files": [], "description": description }])
+            json!([{ "files": [], "description": description(failure(&ReportScan::Command, "in the command").error) }])
         );
     }
 }

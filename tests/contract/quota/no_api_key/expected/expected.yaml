@@ -1,0 +1,7 @@
+exit_code: 3
+stdout: full
+stderr:
+  contains:
+  - API key is needed
+  - GITGUARDIAN_API_KEY
+  - auth login --instance {{mock_url}}

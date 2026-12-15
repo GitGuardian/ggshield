@@ -1,0 +1,9 @@
+exit_code: 0
+stdout: full
+stderr: full
+files:
+  data/shared-hooks/pre-commit: full
+  data/shared-hooks/pre-push: full
+file_modes:
+  data/shared-hooks/pre-commit: '0755'
+  data/shared-hooks/pre-push: '0755'

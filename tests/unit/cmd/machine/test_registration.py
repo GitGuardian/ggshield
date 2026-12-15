@@ -84,6 +84,52 @@ def test_payload_credentials_and_no_retries(registration_client):
     post.return_value.close.assert_called_once()
 
 
+def test_agents_are_sent_only_for_the_users_reported(registration_client):
+    _client, _factory, post, targets = registration_client
+    targets.return_value = [
+        Target("alice", Path("/home/alice"), 1000),
+        Target("bob", Path("/home/bob"), 1001),
+        Target("carol", Path("/home/carol"), 1002),
+    ]
+    cursor = {"name": "cursor", "hooks_installed": True, "hooks_command": None}
+    reports = {"alice": [cursor], "bob": []}
+    # The message never claims the agents were stored: an older server drops them.
+    assert registration.register_endpoint(Config(), reports) == "registered 3 user(s)"
+    assert post.call_args.kwargs["json"]["users"] == [
+        {"username": "alice", "agents": [cursor]},
+        {"username": "bob"},
+        {"username": "carol"},
+    ]
+
+
+def test_hook_command_ward_would_reject_is_sent_as_null(registration_client):
+    _client, _factory, post, targets = registration_client
+    targets.return_value = [
+        Target("alice", Path("/home/alice"), 1000),
+        Target("bob", Path("/home/bob"), 1001),
+    ]
+    fits = {"name": "codex", "hooks_installed": True, "hooks_command": "x" * 1024}
+    reports = {
+        "alice": [
+            {"name": "cursor", "hooks_installed": True, "hooks_command": "x" * 1025},
+            {"name": "claude-code", "hooks_installed": True, "hooks_command": "a\0b"},
+            fits,
+        ]
+    }
+    assert registration.register_endpoint(Config(), reports) == "registered 2 user(s)"
+    assert post.call_args.kwargs["json"]["users"] == [
+        {
+            "username": "alice",
+            "agents": [
+                {"name": "cursor", "hooks_installed": True, "hooks_command": None},
+                {"name": "claude-code", "hooks_installed": True, "hooks_command": None},
+                fits,
+            ],
+        },
+        {"username": "bob"},
+    ]
+
+
 def test_root_targets_and_batching(registration_client):
     _client, _factory, post, targets = registration_client
     targets.return_value = [

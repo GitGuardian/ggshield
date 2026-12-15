@@ -1,0 +1,7 @@
+# --method oob: ggshield prints the authorize URL on stderr and prompts for the code; stdin is empty,
+# so it aborts. The default token name holds today's date: \d{4}-\d{2}-\d{2} in the regex.
+# stderr is compared whole, as one regex. With no terminal, Python's hidden prompt also prints
+# "Warning: Password input may be echoed.": that line is optional, nothing else is.
+command: [auth, login, --method, oob]
+stdin: ''
+skip_on_windows: hidden prompts read the console on Windows, not stdin

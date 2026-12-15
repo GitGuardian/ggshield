@@ -1,0 +1,1 @@
+Warning: Not scanning config.env: git considers it binary.

@@ -5,13 +5,21 @@
 //! use the `context` vector to add context-specific information to an error.
 use std::error::Error as StdError;
 use std::io;
+use std::path::PathBuf;
 
+use gg_url::DashboardUrl;
 use gitguardian_api::models::api_token::scope::ApiTokenScope;
 
 use crate::config::ConfigError;
+use crate::git::GitError;
+use crate::subcommands::auth::login::LoginError;
 use crate::subcommands::secret::scan::ai_hook::config::CredentialStoreError;
 use crate::subcommands::secret::scan::ai_hook::{ApiError, HookInputError};
 use crate::tls::TlsError;
+
+/// The next step for a machine whose machine access token GitGuardian no longer
+/// accepts.
+pub const ENROLL_AGAIN: &str = "Run `ggshield machine enroll` to enroll this machine again.";
 
 #[derive(Debug, thiserror::Error)]
 pub struct Error {
@@ -30,6 +38,10 @@ pub enum Cause {
     UnrecognizedAgent,
     #[error("ggshield could not authenticate to GitGuardian")]
     Unauthorized,
+    #[error("a GitGuardian API key is needed to use ggshield")]
+    MissingApiKey,
+    #[error("instance '{0}' authentication expired, please authenticate again")]
+    AuthenticationExpired(DashboardUrl),
     #[error(transparent)]
     CredentialStore(#[from] CredentialStoreError),
     #[error(transparent)]
@@ -39,14 +51,29 @@ pub enum Cause {
         .0.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ")
     )]
     MissingScopes(Vec<ApiTokenScope>),
+    #[error(
+        "GitGuardian refused the machine access token: it is not bound to the machine ID recorded \
+         with it"
+    )]
+    MachineMismatch,
     #[error(transparent)]
     ApiClient(gitguardian_client::Error),
+    #[error("GitGuardian did not scan the content: {0}")]
+    NotScanned(String),
+    #[error("the custom source was not found in GitGuardian")]
+    SourceNotFound,
+    #[error("Could not read the scan result sent by GitGuardian")]
+    UnreadableScanResult,
+    #[error("the GitGuardian quota is used up: no more API calls available")]
+    QuotaLimitReached,
     #[error("ggshield could not load its configuration")]
     Config(#[from] ConfigError),
     #[error("Invalid scheme for {kind} URL '{url}', expected HTTPS")]
     InvalidUrlScheme { kind: &'static str, url: String },
     #[error(transparent)]
     FileSystem(#[from] gg_fs::Error),
+    #[error("ggshield could not read the input")]
+    Input(#[source] io::Error),
     #[error("ggshield could not write the result")]
     Output(#[source] io::Error),
     #[error(
@@ -54,6 +81,12 @@ pub enum Cause {
         .0.iter().map(|error| format!("\n  {error}")).collect::<String>()
     )]
     ScanFailures(Vec<Error>),
+    #[error("cannot read the JSON in {}", .path.display())]
+    InvalidJson {
+        path: PathBuf,
+        #[source]
+        source: serde_json::Error,
+    },
     #[error(transparent)]
     Usage(#[from] clap::Error),
     #[error("invalid setting")]
@@ -64,19 +97,50 @@ pub enum Cause {
     ServerUnavailable(#[from] ApiError),
     #[error("bad API response")]
     UnexpectedResponse(#[source] serde_json::Error),
+    #[error(transparent)]
+    Git(#[from] GitError),
     #[error("internal error")]
     Internal,
+    #[error("machine access tokens are not available on this workspace")]
+    MachineTokensUnavailable,
+    #[error("GitGuardian refused this machine: {0}")]
+    MachineRefused(String),
+    #[error("this machine has no usable machine access token")]
+    NoUsableMachineToken,
+    #[error("root or administrator rights are required")]
+    PrivilegesRequired,
+    #[error("no target users to plant honeytokens for")]
+    NoTargetUsers,
+    /// A failure that no other cause describes. Its source tells what failed.
+    #[error("the operation failed")]
+    Failed(#[source] Box<dyn StdError + Send + Sync>),
+    #[error("the honeytokens could not all be synchronized")]
+    DeploymentFailures(Vec<Error>),
     #[error("the native hook does not support {0}")]
     #[cfg_attr(
         any(target_os = "macos", target_os = "linux", windows),
         allow(dead_code)
     )]
     Unsupported(String),
+    /// The person ended the input that a prompt waited for.
+    #[error("Aborted!")]
+    Aborted,
+    #[error(transparent)]
+    Login(#[from] LoginError),
 }
 
 impl Error {
     pub fn cause(&self) -> &Cause {
         &self.cause
+    }
+
+    /// Whether the API rejected the token, for the command or for a part of a scan.
+    pub fn is_unauthorized(&self) -> bool {
+        match &self.cause {
+            Cause::Unauthorized => true,
+            Cause::ScanFailures(errors) => errors.iter().any(Error::is_unauthorized),
+            _ => false,
+        }
     }
 
     pub fn context(mut self, context: impl Into<String>) -> Self {
@@ -103,11 +167,15 @@ impl Error {
 }
 
 impl<T: Into<Cause>> From<T> for Error {
+    /// Returns the error for `cause`. A machine mismatch comes with its next step,
+    /// so that every command shows it.
     fn from(cause: T) -> Self {
-        Error {
-            cause: cause.into(),
-            context: Vec::new(),
-        }
+        let cause = cause.into();
+        let context = match cause {
+            Cause::MachineMismatch => vec![ENROLL_AGAIN.to_owned()],
+            _ => Vec::new(),
+        };
+        Error { cause, context }
     }
 }
 

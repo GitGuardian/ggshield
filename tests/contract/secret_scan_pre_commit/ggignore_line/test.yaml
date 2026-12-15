@@ -1,0 +1,6 @@
+# Two secrets, one on a line marked ggignore: only the other one is reported.
+# The marked line is shown as context, uncensored.
+setup:
+  - [git, init]
+  - [git, add, config.env]
+command: [secret, scan, pre-commit]

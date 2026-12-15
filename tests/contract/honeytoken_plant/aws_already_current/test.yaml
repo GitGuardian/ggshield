@@ -1,0 +1,4 @@
+# The profile is already on disk with the same credentials: nothing is
+# written, it is still confirmed planted.
+command: [honeytoken, plant]
+record_api: false

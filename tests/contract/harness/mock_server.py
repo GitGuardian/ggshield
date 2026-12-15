@@ -14,10 +14,11 @@ import json
 import threading
 from abc import ABC, abstractmethod
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import Callable, Dict, List
+from typing import Callable, Dict, List, Set
 
 import requests
 
+from . import pkce
 from .api_calls import (
     Call,
     Request,
@@ -35,6 +36,8 @@ from .api_calls import (
 # instance they were recorded on. HasMySecretLeaked calls (GITGUARDIAN_HMSL_URL)
 # carry no prefix: when a test needs them, give HMSL its own path on the mock.
 ON_PREMISE_PREFIX = "/exposed"
+
+COMMAND_ID_HEADER = "GGShield-Command-Id"
 
 # Hop-by-hop or recomputed headers never copied to the client.
 _SKIPPED_HEADERS = {
@@ -57,6 +60,10 @@ class MockServer(ABC):
         self.normalize: Callable[[str], str] = lambda text: text
         # Problems with the requests ggshield sent, reported by the test
         self.errors: List[str] = []
+        self.command_ids: Set[str] = set()
+        # PKCE verifiers sent in OAuth token requests, replaced by
+        # {{code_verifier}} in the request; checked after the run (pkce.py)
+        self.code_verifiers: List[str] = []
 
         server = self
 
@@ -80,7 +87,15 @@ class MockServer(ABC):
                     self.wfile.write(body)
                     return
                 uri = uri[len(ON_PREMISE_PREFIX) :]
+                command_id = self.headers.get(COMMAND_ID_HEADER)
+                if command_id:
+                    with server._lock:
+                        server.command_ids.add(command_id)
                 body = raw_body.decode("utf-8", "replace") if raw_body else None
+                body, verifier = pkce.collapse_verifier(body)
+                if verifier is not None:
+                    with server._lock:
+                        server.code_verifiers.append(verifier)
                 request = Request(
                     method=self.command,
                     uri=server.normalize(uri),

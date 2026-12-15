@@ -88,6 +88,26 @@ def test_error_ignore_sha_no_name(cli_fs_runner):
     assert "Option `--name` is required when ignoring a secret." in result.output
 
 
+def test_error_ignore_name_no_sha(cli_fs_runner):
+    """
+    GIVEN any config and cache
+    WHEN I run the command with a name but no secret sha
+    THEN an error is raised
+    AND no ignored match without a sha is added to the config, which would make
+        the config file invalid
+    """
+
+    cmd = ["secret", "ignore", "--name", "some_name"]
+    result = cli_fs_runner.invoke(cli, cmd, color=False, catch_exceptions=False)
+
+    assert_invoke_exited_with(result, ExitCode.USAGE_ERROR)
+    assert (
+        "Argument `SECRET_SHA` is required, unless `--last-found` is used."
+        in result.output
+    )
+    assert not os.path.exists(".gitguardian.yaml")
+
+
 def test_cache_catches_last_found_secrets(client, isolated_fs):
     """
     GIVEN an empty cache and an empty config ignored_matches section

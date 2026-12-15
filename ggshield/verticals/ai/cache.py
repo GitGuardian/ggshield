@@ -4,7 +4,7 @@ import os
 import stat
 import time
 from pathlib import Path
-from typing import Dict, Optional, Tuple
+from typing import Any, Dict, Optional, Tuple
 
 from marshmallow.exceptions import ValidationError
 from pygitguardian.models import AIDiscovery, MCPConfiguration, MCPServer
@@ -116,14 +116,12 @@ def _verdict_cache_path() -> Path:
     return get_cache_dir() / VERDICT_CACHE_FILENAME
 
 
-def _load_verdicts() -> Dict[str, float]:
-    """Load the cached clean verdicts, or an empty mapping if the cache can't be trusted.
+def read_private_json(path: Path) -> Any:
+    """`path`'s JSON, or None when it is not a file only we could have written.
 
-    Every failure path returns an empty mapping, so the caller scans: a broken
-    or suspicious cache must never turn into an "allow". This only rules out
-    *other* users; whoever can write as us could replace ggshield itself.
+    This only rules out *other* users; whoever can write as us could replace
+    ggshield itself.
     """
-    path = _verdict_cache_path()
     try:
         # Check the descriptor, not the path: O_NOFOLLOW refuses a symlink, and
         # fstat leaves no window for a swap between check and read.
@@ -131,7 +129,7 @@ def _load_verdicts() -> Dict[str, float]:
         with os.fdopen(fd, "r", encoding="utf-8") as file:
             info = os.fstat(file.fileno())
             if not stat.S_ISREG(info.st_mode):
-                return {}
+                return None
             # Windows does not use these bits, and reports them set on every file.
             if os.name == "posix" and (
                 info.st_mode & (stat.S_IWGRP | stat.S_IWOTH)
@@ -139,10 +137,40 @@ def _load_verdicts() -> Dict[str, float]:
             ):
                 # Group/other-writable, or somebody else's: not a file only we
                 # could have produced.
-                return {}
-            data = json.loads(file.read())
+                return None
+            return json.loads(file.read())
     except (OSError, ValueError):
-        return {}
+        return None
+
+
+def write_private_json(path: Path, data: Any) -> None:
+    """Write `data` to `path`, readable by us alone. Failures are ignored."""
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        # 0600 on creation, and never through a symlink.
+        fd = os.open(
+            path,
+            os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0),
+            0o600,
+        )
+        with os.fdopen(fd, "w") as file:
+            # O_CREAT's mode only applies to a file we actually created: force
+            # it, so a pre-existing loose-permission file, which
+            # read_private_json refuses, doesn't stay unreadable for good.
+            if hasattr(os, "fchmod"):
+                os.fchmod(file.fileno(), 0o600)
+            json.dump(data, file)
+    except OSError:
+        pass
+
+
+def _load_verdicts() -> Dict[str, float]:
+    """Load the cached clean verdicts, or an empty mapping if the cache can't be trusted.
+
+    Every failure path returns an empty mapping, so the caller scans: a broken
+    or suspicious cache must never turn into an "allow".
+    """
+    data = read_private_json(_verdict_cache_path())
     if not isinstance(data, dict):
         return {}
     # Unbounded on purpose: store_clean_verdict() caps what we write, and
@@ -177,25 +205,8 @@ def store_clean_verdict(key: str) -> None:
         key=lambda item: item[1],
         reverse=True,
     )[:VERDICT_CACHE_MAX_ENTRIES]
-    path = _verdict_cache_path()
-    try:
-        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        # 0600 on creation, and never through a symlink. No file lock: a lost or
-        # torn write costs a cache miss, and a miss simply scans.
-        fd = os.open(
-            path,
-            os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0),
-            0o600,
-        )
-        with os.fdopen(fd, "w") as file:
-            # O_CREAT's mode only applies to a file we actually created: force
-            # it, so a pre-existing loose-permission file — which _load_verdicts
-            # refuses to read — doesn't disable the cache for good.
-            if hasattr(os, "fchmod"):
-                os.fchmod(file.fileno(), 0o600)
-            json.dump(dict(kept), file)
-    except OSError:
-        pass
+    # No file lock: a lost or torn write costs a cache miss, and a miss simply scans.
+    write_private_json(_verdict_cache_path(), dict(kept))
 
 
 def is_discovery_cache_fresh() -> bool:

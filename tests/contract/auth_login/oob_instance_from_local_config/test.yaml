@@ -1,0 +1,8 @@
+# The instance of the local config ({{work}}) is used: auth login is not a machine command, so the
+# local config is trusted. stdin is empty: ggshield aborts at the code prompt.
+# stderr is compared whole, as one regex. With no terminal, Python's hidden prompt also prints
+# "Warning: Password input may be echoed.": that line is optional, nothing else is.
+command: [auth, login, --method, oob]
+env: { GITGUARDIAN_API_URL: null }
+stdin: ''
+skip_on_windows: hidden prompts read the console on Windows, not stdin

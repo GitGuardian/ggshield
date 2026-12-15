@@ -2,6 +2,9 @@ name: Rust
 
 on:
   pull_request:
+    # The default types, plus ready_for_review: draft pull requests skip the
+    # jobs, and run them once marked ready.
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - 'rust/**'
       - 'ggshield/__init__.py'
@@ -25,6 +28,7 @@ permissions: {}
 jobs:
   rust:
     name: Rust (${{ matrix.os }})
+    if: github.event.pull_request.draft != true
     # The AI hook equivalence job in ci.yml only runs cargo on ubuntu, so the
     # platform-specific code -- the three keychain readers and the Windows
     # config dir -- is never clippy'd or tested. This job builds and tests the

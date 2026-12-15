@@ -1,0 +1,13 @@
+# Older pre-commit framework versions give the refs in PRE_COMMIT_SOURCE and
+# PRE_COMMIT_ORIGIN.
+setup:
+  - [git, init, -q]
+  - [git, add, notes.txt]
+  - [git, commit, -q, -m, base]
+  - [git, update-ref, refs/remotes/origin/main, HEAD]
+  - [git, add, config.env]
+  - [git, commit, -q, -m, add config]
+env:
+  PRE_COMMIT_SOURCE: 059f25fbc8057f313711cf6cdd42666ffcab77a9
+  PRE_COMMIT_ORIGIN: 6eaad3d9b1268c8baa4ae402594ddd467d48f700
+command: [secret, scan, pre-push]

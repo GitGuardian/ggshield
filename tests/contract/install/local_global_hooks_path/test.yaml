@@ -1,0 +1,5 @@
+# The global git config sets core.hooksPath: the hook goes to .git/hooks/, which git never reads, since the global core.hooksPath wins (bug).
+setup:
+  - [git, init]
+  - [git, config, --global, core.hooksPath, '{{home}}/global-hooks']
+command: [install, -m, local]

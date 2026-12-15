@@ -1,0 +1,5 @@
+# -b names the detector of the secret: it is ignored and exit code is 0.
+setup:
+  - [git, init]
+  - [git, add, config.env]
+command: [secret, scan, pre-commit, -b, Generic High Entropy Secret]

@@ -1,0 +1,5 @@
+# No API key for the default instance: error with a hint to log in, no API call.
+command: [quota]
+env:
+  GITGUARDIAN_API_KEY: null
+  GITGUARDIAN_API_URL: null

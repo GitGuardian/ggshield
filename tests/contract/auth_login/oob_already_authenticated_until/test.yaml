@@ -1,0 +1,11 @@
+# --method oob with a valid saved token that expires: the message gives the expiry date.
+command: [auth, login, --method, oob]
+env:
+  {
+    GITGUARDIAN_API_KEY: null,
+    GITGUARDIAN_API_URL: null,
+    GITGUARDIAN_INSTANCE: '{{mock_url}}',
+  }
+# api_calls.yaml is hand-written: logging in needs a token the recording
+# would have to send to the real API.
+record_api: false

@@ -1,0 +1,5 @@
+exit_code: 128
+stdout: full
+stderr: full
+browser:
+- 301 {{mock_url}}/authentication-error?message=An+unknown+server+error+has+occurred+%28error+code%3A+server_exploded%29.

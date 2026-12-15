@@ -1,0 +1,7 @@
+command:
+  - secret
+  - scan
+  - docset
+  - docset.jsonl
+env:
+  GITGUARDIAN_API_KEY: null

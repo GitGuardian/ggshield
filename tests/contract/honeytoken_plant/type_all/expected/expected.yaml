@@ -1,0 +1,9 @@
+exit_code: 0
+stdout: full
+stderr: full
+files:
+  home/.aws/credentials: full
+  home/.kube/config: full
+file_modes:
+  home/.aws/credentials: '0600'
+  home/.kube/config: '0600'

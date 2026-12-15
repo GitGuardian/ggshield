@@ -1,0 +1,3 @@
+# A rotation: the revoked context is removed, the new one written.
+command: [honeytoken, plant, --type, kubeconfig]
+record_api: false

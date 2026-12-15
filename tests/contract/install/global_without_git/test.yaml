@@ -1,0 +1,4 @@
+# Git is not installed: the global install fails and says it needs git.
+env:
+  PATH: '{{tmp}}/no-git'
+command: [install, -m, global]

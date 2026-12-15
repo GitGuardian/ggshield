@@ -1,0 +1,4 @@
+# --all logs out of the instances that have a token, and skips the instance
+# without one. --no-revoke: no API call.
+command: [auth, logout, --all, --no-revoke]
+env: { GITGUARDIAN_API_KEY: null }

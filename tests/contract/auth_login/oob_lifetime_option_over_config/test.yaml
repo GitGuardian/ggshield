@@ -1,0 +1,6 @@
+# --lifetime wins over the default_token_lifetime of auth_config.yaml. stdin is empty: ggshield aborts at the code prompt.
+# stderr is compared whole, as one regex. With no terminal, Python's hidden prompt also prints
+# "Warning: Password input may be echoed.": that line is optional, nothing else is.
+command: [auth, login, --method, oob, --lifetime, '5']
+stdin: ''
+skip_on_windows: hidden prompts read the console on Windows, not stdin

@@ -1,0 +1,4 @@
+# --all with nothing saved: no instance to log out from, the command succeeds
+# without printing anything.
+command: [auth, logout, --all]
+env: { GITGUARDIAN_API_KEY: null }

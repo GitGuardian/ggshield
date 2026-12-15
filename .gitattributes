@@ -2,6 +2,7 @@
 # inside source string literals but not in included files. Without this, a
 # Windows checkout (core.autocrlf=true) puts CRLF in the hook's output.
 rust/src/subcommands/secret/scan/ai_hook/templates/*.in text eol=lf
+rust/src/templates/*.in text eol=lf
 
 # The notification icons are embedded with `include_bytes!`, so newline rewriting
 # would corrupt them.

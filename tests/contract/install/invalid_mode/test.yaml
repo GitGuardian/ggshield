@@ -1,0 +1,2 @@
+# An unknown --mode is a usage error.
+command: [install, -m, system]

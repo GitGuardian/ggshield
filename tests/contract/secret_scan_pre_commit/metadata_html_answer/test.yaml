@@ -1,0 +1,9 @@
+# The metadata request gets an HTML page with status 200 (wrong URL, SSO
+# proxy).
+# stdout is blank: Python prints a blank line before the error, Rust nothing.
+setup:
+  - [git, init]
+  - [git, add, config.env]
+command: [secret, scan, pre-commit]
+# api_calls.yaml is hand-written: the real API never gives this answer to a valid key.
+record_api: false

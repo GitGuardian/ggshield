@@ -13,7 +13,7 @@ from __future__ import annotations
 import json
 import re
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Tuple
 from urllib.parse import urlsplit
 
 import yaml
@@ -36,6 +36,8 @@ RULES_PATH = Path(__file__).parent.parent / "scrub.yaml"
 # Real values shorter than this are not replaced in requests: a short value
 # such as `12` would also hit unrelated text. None is chained by known commands.
 MIN_MAPPED_VALUE_LENGTH = 4
+
+EVERY_ITEM = "[]"
 
 
 def unreviewed_paths(calls: List[Call]) -> List[str]:
@@ -80,11 +82,11 @@ def scrub(calls: List[Call]) -> List[Call]:
                 payload = json.loads(response.body)
             except ValueError:
                 payload = None
-            if isinstance(payload, dict):
-                for name, value in fields.items():
-                    if name in payload:
-                        _remember(mapping, payload[name], value)
-                        payload[name] = value
+            if isinstance(payload, (dict, list)):
+                for path, fake in fields.items():
+                    payload, reals = _replaced(payload, _steps(path), fake)
+                    for real in reals:
+                        _remember(mapping, real, fake)
                 response.body = json.dumps(payload)
 
     for call in calls:
@@ -104,6 +106,36 @@ def scrub(calls: List[Call]) -> List[Call]:
                 kept[name] = None  # must not be sent on replay
         request.headers = kept
     return calls
+
+
+def _steps(path: str) -> List[str]:
+    """`[].policy_breaks[].incident_url` gives `[]`, `policy_breaks`, `[]`, `incident_url`."""
+    steps = []
+    for part in path.split("."):
+        name = part.rstrip("[]")
+        if name:
+            steps.append(name)
+        steps += [EVERY_ITEM] * ((len(part) - len(name)) // len(EVERY_ITEM))
+    return steps
+
+
+def _replaced(node: Any, steps: List[str], fake: Any) -> Tuple[Any, List[Any]]:
+    """Return `node` with the values at `steps` set to `fake`, and the real values
+    replaced. Missing fields are skipped, and empty values (null, "") are kept."""
+    if not steps:
+        if node is None or node == "":
+            return node, []
+        return fake, [node]
+    step, rest = steps[0], steps[1:]
+    if step == EVERY_ITEM:
+        if not isinstance(node, list):
+            return node, []
+        results = [_replaced(item, rest, fake) for item in node]
+        return [item for item, _ in results], [r for _, reals in results for r in reals]
+    if not isinstance(node, dict) or step not in node:
+        return node, []
+    value, reals = _replaced(node[step], rest, fake)
+    return {**node, step: value}, reals
 
 
 def _remember(mapping: Dict[str, str], real: Any, fake: Any) -> None:

@@ -1,0 +1,3 @@
+# --force overwrites the decoy's entries holding another bearer.
+command: [honeytoken, plant, --type, kubeconfig, --force]
+record_api: false

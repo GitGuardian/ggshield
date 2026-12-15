@@ -1,4 +1,5 @@
-from dataclasses import dataclass
+import time
+from dataclasses import dataclass, field
 from importlib import import_module
 from typing import Any, List, Optional, Tuple
 
@@ -20,7 +21,11 @@ from ggshield.core.errors import GIT_INSTALL_HINT
 from ggshield.core.plugin.hooks import load_plugin_registry
 from ggshield.utils.git_shell import git_unavailable_reason
 from ggshield.utils.os import is_root, run_as_user
-from ggshield.verticals.ai.installation import ai_hook_posture
+from ggshield.verticals.ai.agents import AGENTS
+from ggshield.verticals.ai.installation import ai_hook_posture, format_hook_status
+from ggshield.verticals.ai.probe import run_probe
+from ggshield.verticals.ai.status import describe, read_status
+from ggshield.verticals.ai.verify import DEFAULT_TIMEOUT_SECONDS, run_verify
 from ggshield.verticals.honeytoken.targets import resolve_targets
 
 
@@ -32,7 +37,7 @@ _GIT_HOOK_TYPES = ("pre-commit", "pre-push")
 
 # Scopes the configured protections need.
 _SCAN_SCOPE = "scan"  # the AI and git hooks run `ggshield secret scan`
-_HONEYTOKEN_SCOPE = "honeytokens:write"  # plant honeytokens (granted only to Business)
+_HONEYTOKEN_SCOPE = "honeytokens:write"  # plant honeytokens (Manager role on a PAT)
 _ENDPOINT_SCOPE = "endpoints:send"  # the machine_scan plugin uploads endpoint data
 _AI_DISCOVER_SCOPE = "ai-discover:send"  # `ai discover` uploads AI agent discovery
 
@@ -48,12 +53,15 @@ class Check:
     ``ok`` is None for a check that could not run on this machine, such as the git
     hooks when git is not installed (see `skip`). It is reported with its ``fix`` but
     never counts as a failure.
+
+    ``lines`` are printed under the check, one per item it covers.
     """
 
     name: str
     ok: Optional[bool]
     detail: str = ""
     fix: str = ""
+    lines: List[str] = field(default_factory=list)
 
     @classmethod
     def skip(cls, name: str, reason: str, fix: str) -> "Check":
@@ -74,28 +82,65 @@ class Check:
     "the exit code.",
 )
 @click.command(name="doctor")
+@click.option(
+    "--verify",
+    "verify_agent",
+    type=click.Choice(sorted(AGENTS)),
+    help="Instead of the checks, wait for this agent's ggshield hook to scan a"
+    " one-time code you send in your usual session. Exits 0 only once it has.",
+)
+@click.option(
+    "--probe",
+    "probe_agent",
+    type=click.Choice(sorted(AGENTS)),
+    help="Instead of the checks, run this agent's installed ggshield hook once on a"
+    " test event and report each step: started, token read, API reached, scanned."
+    " The agent is not needed.",
+)
+@click.option(
+    "--timeout",
+    type=click.IntRange(min=1),
+    default=DEFAULT_TIMEOUT_SECONDS,
+    show_default=True,
+    help="Seconds --verify waits for the hook.",
+)
 @add_common_options()
 @click.pass_context
-def doctor_cmd(ctx: click.Context, **kwargs: Any) -> int:
+def doctor_cmd(
+    ctx: click.Context,
+    verify_agent: Optional[str],
+    probe_agent: Optional[str],
+    timeout: int,
+    **kwargs: Any,
+) -> int:
     """
     Check that this machine's ggshield protections are correctly set up.
 
-    Verifies the AI hooks (as root, in each user's home) and git hooks are
-    installed, that no higher-precedence
+    Verifies the AI hooks are configured for every expected event of each
+    detected assistant (in the user's settings and the current project; as root,
+    in each user's home), that the git hooks are installed, that no higher-precedence
     `core.hooksPath` override (e.g. Husky or lefthook) shadows ggshield's git hook
     in the current context, that the GitGuardian token is reachable and carries the
-    scopes the configured protections need (including `honeytokens:write` and
-    `ai-discover:send`, granted only on Business or Enterprise plans), and — when
-    the `machine_scan` plugin is installed — that the token has the endpoint scope
-    (also Business/Enterprise-only) and the native scanner loads.
+    scopes the configured protections need (including `honeytokens:write`, which
+    needs the honeytoken product and, on a personal access token, the Manager role,
+    and `ai-discover:send`, available on every plan), and, when the `machine_scan`
+    plugin is installed, that the token has the endpoint scope (Growth or Enterprise
+    plans, or a trial) and the native scanner loads.
 
-    This is read-only: it never installs, scans, or changes anything. Each failed
+    The checks are read-only: they never install, scan, or change anything
+    (`--probe` sends one test scan). Each failed
     check prints how to fix it (hooks via `ggshield machine setup` — except a
     shadowing `core.hooksPath`, which git precedence means must be integrated into
     that hook manager or unset; scopes via a token that carries them; the plugin via
     `ggshield plugin install`). Exits non-zero if any check fails, so it can gate an
     MDM rollout.
     """
+    if verify_agent and probe_agent:
+        raise click.UsageError("Use --verify or --probe, not both.")
+    if verify_agent:
+        return run_verify(verify_agent, timeout)
+    if probe_agent:
+        return run_probe(probe_agent)
     config = ContextObj.get(ctx).config
 
     scopes, auth_check = _check_auth_and_scopes(config)
@@ -103,6 +148,7 @@ def doctor_cmd(ctx: click.Context, **kwargs: Any) -> int:
 
     checks: List[Check] = [auth_check]
     checks.append(_check_ai_hooks())
+    checks.append(_check_ai_hook_activity())
     checks.append(_check_git_hooks())
     checks.append(_check_git_hooks_precedence())
     checks.extend(_check_scopes(scopes, plugin_installed))
@@ -135,74 +181,115 @@ def _check_auth_and_scopes(config: Any) -> "tuple[Optional[List[str]], Check]":
     return scopes, Check("Authentication", True, "token reaches GitGuardian")
 
 
+# A file check proves the agent's settings hold the hook, not that the agent runs it.
+_AI_HOOKS_DETAIL = "configured = in the agent's settings"
+_VERIFY_HINT = (
+    "run `ggshield machine doctor --verify <agent>` to prove an agent runs it"
+)
+
+
 def _check_ai_hooks() -> Check:
     if is_root():
         return _check_ai_hooks_for_each_user()
     statuses = ai_hook_posture()
     if not statuses:
         return Check("AI hooks", True, "no AI coding assistants detected")
-    missing = [status.display_name for status in statuses if not status.installed]
-    if missing:
-        return Check(
-            "AI hooks",
-            False,
-            f"not installed for: {', '.join(missing)}",
-            fix="run `ggshield machine setup`",
-        )
-    installed = ", ".join(status.display_name for status in statuses)
-    return Check("AI hooks", True, f"installed for: {installed}")
+    return Check(
+        "AI hooks",
+        all(status.ok for status in statuses),
+        f"{_AI_HOOKS_DETAIL}; {_VERIFY_HINT}",
+        lines=[line for status in statuses for line in format_hook_status(status)],
+    )
 
 
 def _check_ai_hooks_for_each_user() -> Check:
     """As root, check every user's home, where `machine setup` puts the AI hook.
 
     Each user's files are read as that user, so a symlink they planted cannot make
-    root read something they could not.
+    root read something they could not. Root's current directory is no project of
+    theirs, so only their user settings are checked.
     """
 
-    def posture() -> List[Tuple[str, bool]]:
-        return [(status.display_name, status.installed) for status in ai_hook_posture()]
+    def posture() -> List[Tuple[bool, List[str]]]:
+        return [
+            (status.ok, format_hook_status(status, fix=""))
+            for status in ai_hook_posture(project=False)
+        ]
 
     try:
         targets = resolve_targets(None, None)
     except Exception as exc:  # e.g. an unreadable passwd database
         return Check("AI hooks", False, f"could not list the users: {exc}")
 
-    installed: List[str] = []
-    missing: List[str] = []
-    unchecked: List[str] = []
+    ok = True
+    lines: List[str] = []
     for target in targets:
         try:
             statuses = run_as_user(target.uid, target.home, posture)
         except Exception as exc:  # one user must not hide the others
-            unchecked.append(f"{target.username} ({exc})")
+            ok = False
+            lines.append(f"{target.username}: could not check ({exc})")
             continue
-        ok = [name for name, is_installed in statuses if is_installed]
-        ko = [name for name, is_installed in statuses if not is_installed]
-        if ok:
-            installed.append(f"{target.username} ({', '.join(ok)})")
-        if ko:
-            missing.append(f"{target.username} ({', '.join(ko)})")
+        if statuses:
+            lines.append(f"{target.username}:")
+        for status_ok, status_lines in statuses:
+            ok = ok and status_ok
+            lines.extend(f"  {line}" for line in status_lines)
 
-    details = [
-        f"{label}: {'; '.join(names)}"
-        for label, names in (
-            ("installed for", installed),
-            ("not installed for", missing),
-            ("could not check", unchecked),
-        )
-        if names
-    ]
-    if not details:
+    if not lines:
         return Check("AI hooks", True, "no AI coding assistants detected")
-    if missing or unchecked:
-        return Check(
-            "AI hooks",
-            False,
-            ". ".join(details),
-            fix="run `ggshield machine setup` as root",
-        )
-    return Check("AI hooks", True, ". ".join(details))
+    return Check(
+        "AI hooks",
+        ok,
+        _AI_HOOKS_DETAIL,
+        fix="" if ok else "run `ggshield machine setup` as root",
+        lines=lines,
+    )
+
+
+def _hook_activity() -> List[Tuple[bool, str]]:
+    now = int(time.time())
+    return [
+        (ok, f"{agent.display_name}: {text}")
+        for agent in AGENTS.values()
+        if agent.is_present()
+        for ok, text in [describe(read_status(agent.name), now)]
+    ]
+
+
+def _check_ai_hook_activity() -> Check:
+    """What each detected assistant's hook last did, as this machine recorded it.
+
+    Offline machines and failed scans never reach GitGuardian, so only this file
+    can tell a hook that runs but does not scan. As root, each user's is read as
+    that user, as in `_check_ai_hooks_for_each_user`.
+    """
+    name = "AI hook activity"
+    if not is_root():
+        activity = _hook_activity()
+    else:
+        try:
+            targets = resolve_targets(None, None)
+        except Exception as exc:  # e.g. an unreadable passwd database
+            return Check(name, False, f"could not list the users: {exc}")
+        activity = []
+        for target in targets:
+            try:
+                rows = run_as_user(target.uid, target.home, _hook_activity)
+            except Exception as exc:  # one user must not hide the others
+                activity.append((False, f"{target.username}: could not check ({exc})"))
+                continue
+            activity.extend((ok, f"{target.username}: {line}") for ok, line in rows)
+    if not activity:
+        return Check(name, True, "no AI coding assistants detected")
+    return Check(
+        name,
+        all(ok for ok, _ in activity),
+        "what each hook last did on this machine",
+        fix="run `ggshield machine doctor --probe <agent>` to see where it stops;"
+        " the row updates on the agent's next run",
+        lines=[line for _, line in activity],
+    )
 
 
 def _check_git_hooks() -> Check:
@@ -285,15 +372,15 @@ def _check_scopes(scopes: Optional[List[str]], plugin_installed: bool) -> List[C
             )
         ]
 
-    # Scopes are a property of the token, not of `machine setup` — fixing them means
+    # Scopes are a property of the token, not of `machine setup`: fixing them means
     # using a token that carries them (re-auth or a service-account token), not
-    # re-running setup. honeytokens:write and endpoints:send are additionally gated
-    # server-side on a paid plan (Business or Enterprise).
-    def _scope_fix(scope: str, *, paid_plan: bool = False) -> str:
-        account = " from a Business or Enterprise account" if paid_plan else ""
+    # re-running setup. The server grants some scopes only to some plans or roles.
+    # `auth login` keeps a still-valid token, hence the logout first.
+    def _scope_fix(scope: str, *, account: str = "", login_args: str = "") -> str:
         return (
-            f"use a token{account} that has the `{scope}` scope "
-            f"(re-run `ggshield auth login` or create a service-account token)"
+            f"use a token{account} that has the `{scope}` scope (run "
+            f"`ggshield auth logout` then `ggshield auth login{login_args}`, "
+            f"or create a service-account token)"
         )
 
     checks = [
@@ -306,14 +393,18 @@ def _check_scopes(scopes: Optional[List[str]], plugin_installed: bool) -> List[C
         Check(
             f"Scope `{_HONEYTOKEN_SCOPE}`",
             _HONEYTOKEN_SCOPE in scopes,
-            "honeytoken protection — Business or Enterprise plans only",
-            fix=_scope_fix(_HONEYTOKEN_SCOPE, paid_plan=True),
+            "honeytoken protection: needs the honeytoken product, and the Manager "
+            "role for a personal access token",
+            fix="on a workspace with the honeytoken product, as a Manager: "
+            + _scope_fix(
+                _HONEYTOKEN_SCOPE, login_args=f" --scopes {_HONEYTOKEN_SCOPE}"
+            ),
         ),
         Check(
             f"Scope `{_AI_DISCOVER_SCOPE}`",
             _AI_DISCOVER_SCOPE in scopes,
-            "AI agent discovery upload — Business or Enterprise plans only",
-            fix=_scope_fix(_AI_DISCOVER_SCOPE, paid_plan=True),
+            "AI agent discovery upload: available on every plan",
+            fix=_scope_fix(_AI_DISCOVER_SCOPE),
         ),
     ]
     if plugin_installed:
@@ -321,8 +412,11 @@ def _check_scopes(scopes: Optional[List[str]], plugin_installed: bool) -> List[C
             Check(
                 f"Scope `{_ENDPOINT_SCOPE}`",
                 _ENDPOINT_SCOPE in scopes,
-                "machine_scan plugin — Business or Enterprise plans only",
-                fix=_scope_fix(_ENDPOINT_SCOPE, paid_plan=True),
+                "machine_scan plugin: Growth or Enterprise plans, or a trial",
+                fix=_scope_fix(
+                    _ENDPOINT_SCOPE,
+                    account=" from a Growth or Enterprise workspace (or a trial)",
+                ),
             )
         )
     return checks
@@ -369,6 +463,8 @@ def _render(checks: List[Check]) -> None:
             mark = click.style("✗", fg="red")
         detail = f" — {check.detail}" if check.detail else ""
         click.echo(f"  {mark} {check.name}{detail}")
+        for line in check.lines:
+            click.echo(f"      {line}")
         if (check.failed or check.skipped) and check.fix:
             click.echo(f"      {click.style('↳ fix:', fg='yellow')} {check.fix}")
     failed = [check for check in checks if check.failed]

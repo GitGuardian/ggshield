@@ -1,0 +1,12 @@
+# The expiry date is shown in the time zone it was saved with: June 15 at 23:30 -05:00 is
+# June 16 in UTC, but June 15 is shown.
+command: [auth, login, --method, oob]
+env:
+  {
+    GITGUARDIAN_API_KEY: null,
+    GITGUARDIAN_API_URL: null,
+    GITGUARDIAN_INSTANCE: '{{mock_url}}',
+  }
+# api_calls.yaml is hand-written: logging in needs a token the recording
+# would have to send to the real API.
+record_api: false

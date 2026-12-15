@@ -1,0 +1,12 @@
+# A commit deletes a file that holds a secret: the deletion is sent, its secret
+# is counted as ignored, and the exit code is 0.
+setup:
+  - [git, init, -q]
+  - [git, add, config.env]
+  - [git, commit, -q, -m, base]
+  - [git, update-ref, refs/remotes/origin/main, HEAD]
+  - [git, rm, -q, config.env]
+  - [git, commit, -q, -m, remove config]
+command: [secret, scan, pre-push, origin, https://example.com/repo.git]
+stdin: |
+  refs/heads/main d45c8c53cca23306a9985f905912886cddabddf6 refs/heads/main 0ec449457c0ae316487d1acce5782a4848a0e229

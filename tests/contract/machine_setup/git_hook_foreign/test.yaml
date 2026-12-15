@@ -1,0 +1,5 @@
+# A pre-commit hook that does not run ggshield is left untouched and fails the
+# run; pre-push is still installed and the later steps still run.
+command: [machine, setup, --no-ai-hooks, --no-plugins, --no-honeytokens]
+env:
+  GGSHIELD_NO_ENDPOINT_REGISTRATION: '1'

@@ -1,0 +1,9 @@
+# The scan request gets a 403 HTML page (proxy or firewall): the content was
+# not scanned, the command fails as for an unavailable server.
+# stdout is blank: Python prints a blank line before the error, Rust nothing.
+setup:
+  - [git, init]
+  - [git, add, config.env]
+command: [secret, scan, pre-commit]
+# api_calls.yaml is hand-written: the real API never gives this answer to a valid key.
+record_api: false

@@ -1,0 +1,9 @@
+exit_code: 0
+stdout: full
+stderr: full
+files:
+  data/system/git-hooks/pre-commit: full
+  data/system/git-hooks/pre-push: full
+file_modes:
+  data/system/git-hooks/pre-commit: '0755'
+  data/system/git-hooks/pre-push: '0755'

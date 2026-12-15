@@ -1,0 +1,9 @@
+# --system when the system core.hooksPath points at current ggshield hooks:
+# nothing is written.
+command:
+  [machine, setup, --system, --no-ai-hooks, --no-plugins, --no-honeytokens]
+env:
+  GGSHIELD_NO_ENDPOINT_REGISTRATION: '1'
+  GG_SYSTEM_DATA_DIR: '{{data}}/system'
+  GIT_CONFIG_SYSTEM: '{{config}}/system-gitconfig'
+  GIT_CONFIG_NOSYSTEM: null

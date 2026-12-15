@@ -1,0 +1,1 @@
+[contract-user] deployment dep-kube: entry holds a different token, left untouched

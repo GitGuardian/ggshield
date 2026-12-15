@@ -5,8 +5,10 @@
 
 use serde::Deserialize;
 use serde_json::{Value, json};
+use ureq::RequestBuilder;
 
-use crate::error::{Cause, Error};
+use crate::error::{Cause, ENROLL_AGAIN, Error};
+use crate::services::MACHINE_MISMATCH_DETAIL;
 use crate::subcommands::secret::scan::ai_hook::config::{
     self, Config, Limits, SIZE_METADATA_OVERHEAD,
 };
@@ -35,6 +37,7 @@ fn detail_suffix(detail: Option<&str>) -> String {
 
 /// `_API_PATH_MAX_LENGTH` in secret_scanner.py.
 const API_PATH_MAX_LENGTH: usize = 256;
+const MACHINE_ID_HEADER: &str = "GGShield-Machine-Id";
 /// How long to wait for the API to answer. `_resolve_timeout()` in
 /// core/client.py: the environment variable wins over the config file. Where
 /// Python refuses an unusable value, the hook ignores it and carries on: it
@@ -93,16 +96,17 @@ pub enum Validity {
 }
 
 impl Validity {
-    /// The label the block message uses, which is always lower case.
+    /// The plain words the block message uses for the validity.
     pub fn label(&self) -> String {
         match self {
-            Validity::Unknown => "unknown",
-            Validity::CannotCheck => "cannot check",
-            Validity::NoChecker => "no checker",
-            Validity::FailedToCheck => "failed to check",
-            Validity::NotChecked => "not checked",
-            Validity::Invalid => "invalid",
-            Validity::Valid => "valid",
+            Validity::Unknown => "GitGuardian does not know whether it works",
+            Validity::CannotCheck | Validity::NoChecker => {
+                "GitGuardian cannot check whether it works"
+            }
+            Validity::FailedToCheck => "GitGuardian failed to check whether it works",
+            Validity::NotChecked => "GitGuardian has not checked whether it works",
+            Validity::Invalid => "it does not work",
+            Validity::Valid => "it works",
             Validity::Other(raw) => return raw.to_lowercase(),
         }
         .to_string()
@@ -283,9 +287,21 @@ fn env_usize(key: &str) -> Option<usize> {
     std::env::var(key).ok()?.trim().parse().ok()
 }
 
+/// Returns `request` with the machine ID that the token of `config` is bound to, if
+/// it is a machine token.
+fn with_bound_machine_id<Body>(
+    request: RequestBuilder<Body>,
+    config: &Config,
+) -> RequestBuilder<Body> {
+    match config.bound_machine_id() {
+        Some(machine_id) => request.header(MACHINE_ID_HEADER, machine_id),
+        None => request,
+    }
+}
+
 fn fetch_metadata(config: &Config) -> Option<Value> {
     let url = format!("{}/v1/metadata", config.api_url);
-    let mut response = config
+    let request = config
         .agent()
         .ok()?
         .get(&url)
@@ -293,9 +309,8 @@ fn fetch_metadata(config: &Config) -> Option<Value> {
         .timeout_global(Some(std::time::Duration::from_secs(timeout_secs(config))))
         .http_status_as_error(true)
         .build()
-        .header("Authorization", format!("Token {}", config.token().ok()?))
-        .call()
-        .ok()?;
+        .header("Authorization", format!("Token {}", config.token().ok()?));
+    let mut response = with_bound_machine_id(request, config).call().ok()?;
     response.body_mut().read_json().ok()
 }
 
@@ -360,7 +375,7 @@ pub fn encoded_size(config: &Config, doc: &Document) -> usize {
 pub fn multiscan<'a>(
     config: &Config,
     agent: crate::subcommands::secret::scan::ai_hook::payload::Agent,
-    identity: &[Header],
+    extra_headers: &[Header],
     documents: impl IntoIterator<Item = &'a Document>,
 ) -> Result<Vec<DocumentResult>, Error> {
     let payload: Vec<Value> = documents
@@ -369,15 +384,22 @@ pub fn multiscan<'a>(
         .collect();
     let body = Value::Array(payload).to_string();
 
-    let (status, text) = send_with_retries(config, agent, identity, &body)?;
-    if status == 401 || status == 403 {
-        return Err(Cause::Unauthorized.into());
-    }
+    let (status, text) = send_with_retries(config, agent, extra_headers, &body)?;
     if status != 200 {
         let detail = serde_json::from_str::<Value>(&text)
             .ok()
             .and_then(|v| v.get("detail").and_then(Value::as_str).map(str::to_string));
-        return Err(ApiError::Status { status, detail }.into());
+        let machine_token = config.bound_machine_id().is_some();
+        return Err(match status {
+            401 | 403 if !machine_token => Cause::Unauthorized.into(),
+            401 => Error::from(Cause::NoUsableMachineToken)
+                .context("GitGuardian rejected the machine access token of this machine.")
+                .context(ENROLL_AGAIN),
+            403 if detail.as_deref() == Some(MACHINE_MISMATCH_DETAIL) => {
+                Cause::MachineMismatch.into()
+            }
+            _ => ApiError::Status { status, detail }.into(),
+        });
     }
 
     let results: Vec<ScanResult> =
@@ -394,17 +416,17 @@ pub fn multiscan<'a>(
 fn send_with_retries(
     config: &Config,
     agent: crate::subcommands::secret::scan::ai_hook::payload::Agent,
-    identity: &[Header],
+    extra_headers: &[Header],
     body: &str,
 ) -> Result<(u16, String), Error> {
-    let mut answer = send_once(config, agent, identity, body);
+    let mut answer = send_once(config, agent, extra_headers, body);
     for backoff in RETRY_BACKOFF_SECS {
         match &answer {
             Ok((status, _)) if RETRY_STATUSES.contains(status) => {}
             _ => break,
         }
         std::thread::sleep(std::time::Duration::from_secs(backoff));
-        answer = send_once(config, agent, identity, body);
+        answer = send_once(config, agent, extra_headers, body);
     }
     answer
 }
@@ -412,7 +434,7 @@ fn send_with_retries(
 fn send_once(
     config: &Config,
     agent: crate::subcommands::secret::scan::ai_hook::payload::Agent,
-    identity: &[Header],
+    extra_headers: &[Header],
     body: &str,
 ) -> Result<(u16, String), Error> {
     let url = format!("{}/v1/multiscan?all_secrets=True", config.api_url);
@@ -437,11 +459,14 @@ fn send_once(
             "User-Agent",
             concat!("ggshield-hook/", env!("GGSHIELD_VERSION")),
         );
-    let mut response = identity
+    let machine_id = config.bound_machine_id();
+    let request = extra_headers
         .iter()
+        .filter(|(name, _)| machine_id.is_none() || *name != MACHINE_ID_HEADER)
         .fold(request, |request, (name, value)| {
             request.header(*name, value)
-        })
+        });
+    let mut response = with_bound_machine_id(request, config)
         .send(body)
         .map_err(ApiError::Transport)?;
 
@@ -506,6 +531,8 @@ mod tests {
     use std::net::TcpListener;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::{Arc, Mutex};
+
+    use crate::subcommands::secret::scan::ai_hook::error::warning;
 
     /// GIVEN the version this binary reports in `GGShield-Version` and `User-Agent`
     /// WHEN it is compared with ggshield's `__version__`
@@ -668,6 +695,50 @@ mod tests {
         assert_eq!(bodies.lock().expect("lock").len(), 1);
     }
 
+    /// GIVEN a config with a machine token and an instance rejecting the token
+    /// WHEN a batch is scanned
+    /// THEN the user is told to enroll the machine again, not to log in.
+    #[test]
+    fn a_rejected_machine_token_reports_the_enrollment() {
+        let (url, _) = scan_api(vec![401]);
+        let config = Config::with_machine_token(url, "bound-machine");
+
+        let Err(error) = scan_one(&config, "nothing here") else {
+            panic!("a 401 must not look like a clean scan");
+        };
+
+        let message = warning(&error);
+        assert!(
+            message.contains("machine access token")
+                && message.contains("machine enroll")
+                && !message.contains("auth login"),
+            "{message}"
+        );
+    }
+
+    /// GIVEN a config with a machine token and an instance that answers 403 for
+    /// another reason than the machine binding
+    /// WHEN a batch is scanned
+    /// THEN the warning names the answer of the API and advises neither a new
+    /// enrollment nor a login.
+    #[test]
+    fn a_403_for_a_machine_token_is_not_a_rejected_token() {
+        let (url, _) = scan_api(vec![403]);
+        let config = Config::with_machine_token(url, "bound-machine");
+
+        let Err(error) = scan_one(&config, "nothing here") else {
+            panic!("a 403 must not look like a clean scan");
+        };
+
+        let message = warning(&error);
+        assert!(
+            message.contains("HTTP 403")
+                && !message.contains("machine enroll")
+                && !message.contains("auth login"),
+            "{message}"
+        );
+    }
+
     /// A clean `/v1/multiscan` responder that keeps each request's raw head, as
     /// bytes: a latin-1 header value is not UTF-8.
     fn head_api() -> (String, Arc<Mutex<Vec<Vec<u8>>>>) {
@@ -731,6 +802,30 @@ mod tests {
         assert!(!id.is_empty());
         assert!(header(&head, "GGShield-Machine-Username").is_some());
         assert_eq!(header(&head, "GGShield-Machine-Hostname"), None);
+    }
+
+    /// GIVEN a config with a machine token
+    /// WHEN a scan reaches the API with the identity headers of this machine
+    /// THEN it carries the machine ID of the token, once, and not the ID of this
+    /// machine.
+    #[test]
+    fn a_scan_with_a_machine_token_sends_the_machine_id_of_the_token() {
+        let (url, heads) = head_api();
+        let config = Config::with_machine_token(url, "bound-machine");
+
+        scan_one(&config, "nothing to see").expect("scan");
+
+        let head = heads.lock().expect("lock")[0].clone();
+        let ids: Vec<&[u8]> = head
+            .split(|byte| *byte == b'\n')
+            .filter(|line| {
+                line.to_ascii_lowercase()
+                    .starts_with(b"ggshield-machine-id:")
+            })
+            .map(|line| line[b"ggshield-machine-id:".len()..].trim_ascii())
+            .collect();
+        assert_eq!(ids, [&b"bound-machine"[..]]);
+        assert!(header(&head, "GGShield-Machine-Username").is_some());
     }
 
     /// GIVEN a header value with an accent, encoded as latin-1
@@ -1131,8 +1226,19 @@ fn validity_labels_cover_the_known_ids_and_keep_unknown_ones() {
             .expect("any string is a validity")
             .label()
     };
-    assert_eq!(label("valid"), "valid");
-    assert_eq!(label("cannot_check"), "cannot check");
-    assert_eq!(label("failed_to_check"), "failed to check");
+    assert_eq!(label("valid"), "it works");
+    assert_eq!(label("invalid"), "it does not work");
+    assert_eq!(
+        label("no_checker"),
+        "GitGuardian cannot check whether it works"
+    );
+    assert_eq!(
+        label("cannot_check"),
+        "GitGuardian cannot check whether it works"
+    );
+    assert_eq!(
+        label("failed_to_check"),
+        "GitGuardian failed to check whether it works"
+    );
     assert_eq!(label("Something-New"), "something-new");
 }

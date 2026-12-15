@@ -137,7 +137,7 @@ fn a_dispatcher_that_is_its_own_launcher_stops_instead_of_looping() {
 }
 
 /// GIVEN a bundle directory holding the dispatcher and no launcher beside it
-/// WHEN a delegated command (`auth login`) is run
+/// WHEN a delegated command (`config list`) is run
 /// THEN it exits non-zero with nothing on stdout, naming the missing launcher and
 /// an "incomplete" install on stderr.
 ///
@@ -147,7 +147,7 @@ fn a_missing_launcher_is_a_loud_failure() {
     // Deliberately no `ggshield-py` next to it.
     let (_dir, ggshield) = bundle_with_dispatcher();
 
-    let out = run(&ggshield, &["auth", "login"], "");
+    let out = run(&ggshield, &["config", "list"], "");
 
     assert_ne!(out.code, 0);
     assert!(out.stdout.is_empty(), "stdout was {:?}", out.stdout);
@@ -237,6 +237,44 @@ mod unix {
              stdin:payload on stdin\n"
         );
         assert_eq!(out.stderr, "on-stderr\n");
+    }
+
+    /// GIVEN a fake `ggshield-py` next to the dispatcher
+    /// WHEN the native hook command runs with `GGSHIELD_FORCE_PYTHON` unset, off and on
+    /// THEN only a value other than empty, `0` or `false` sends it to `ggshield-py`.
+    #[test]
+    fn the_force_python_variable_delegates_native_commands() {
+        let bundle = fake_bundle(0);
+        let config = tempfile::tempdir().expect("tempdir");
+
+        let run_hook = |force_python: Option<&str>| {
+            let mut command = std::process::Command::new(bundle.path().join("ggshield"));
+            command
+                .args(["secret", "scan", "ai-hook"])
+                .env("GG_CONFIG_DIR", config.path())
+                .env("GG_CACHE_DIR", config.path().join("cache"))
+                .env("GITGUARDIAN_API_KEY", "")
+                .env("GITGUARDIAN_DONT_LOAD_ENV", "1")
+                .env_remove("GGSHIELD_FORCE_PYTHON")
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::piped());
+            if let Some(value) = force_python {
+                command.env("GGSHIELD_FORCE_PYTHON", value);
+            }
+            let out = super::spawn_once_written(&mut command)
+                .wait_with_output()
+                .expect("run");
+            String::from_utf8_lossy(&out.stdout).to_string()
+        };
+
+        for off in [None, Some(""), Some("0"), Some("false"), Some("FALSE")] {
+            assert!(!run_hook(off).contains("argv:"), "{off:?} delegated");
+        }
+        assert_eq!(
+            run_hook(Some("1")),
+            "argv:secret\nargv:scan\nargv:ai-hook\nstdin:\n"
+        );
     }
 
     /// GIVEN a symlink in an unrelated directory pointing at the bundled dispatcher

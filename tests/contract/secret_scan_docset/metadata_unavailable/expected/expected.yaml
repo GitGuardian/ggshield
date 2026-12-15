@@ -1,0 +1,8 @@
+exit_code: 4
+stdout:
+  contains: []
+  absent:
+  - No secrets have been found
+stderr:
+  contains:
+  - Internal server error

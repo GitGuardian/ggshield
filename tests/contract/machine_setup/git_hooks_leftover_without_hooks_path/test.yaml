@@ -1,0 +1,5 @@
+# Current ggshield hooks are already in the default folder but core.hooksPath
+# is not set: git is pointed at the folder, the hooks are left as they are.
+command: [machine, setup, --no-ai-hooks, --no-plugins, --no-honeytokens]
+env:
+  GGSHIELD_NO_ENDPOINT_REGISTRATION: '1'

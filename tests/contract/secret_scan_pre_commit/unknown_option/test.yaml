@@ -1,0 +1,5 @@
+# An unknown option: usage error naming it.
+setup:
+  - [git, init]
+  - [git, add, config.env]
+command: [secret, scan, pre-commit, --bogus-option]

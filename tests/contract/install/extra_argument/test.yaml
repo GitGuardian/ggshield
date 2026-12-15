@@ -1,0 +1,2 @@
+# The command takes no argument: usage error.
+command: [install, -m, local, bogusarg]

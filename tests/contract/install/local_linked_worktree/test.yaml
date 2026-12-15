@@ -1,0 +1,6 @@
+# In a linked worktree, .git is a file: Python crashes with a traceback (bug). NotADirectoryError on Linux and macOS, FileExistsError on Windows.
+setup:
+  - [git, init, '{{tmp}}/main']
+  - [git, -C, '{{tmp}}/main', commit, --allow-empty, -m, init]
+  - [git, -C, '{{tmp}}/main', worktree, add, '{{work}}']
+command: [install, -m, local]

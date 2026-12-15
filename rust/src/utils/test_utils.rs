@@ -38,10 +38,8 @@ pub fn secret_config(yaml: &str, arguments: &[&str]) -> SecretScanConfig {
         )
         .expect("arguments");
     let args = SecretScanArgs::from_arg_matches(&matches).expect("secret scan arguments");
-    let sources = Sources::load(matches)
-        .and_then(Sources::check_versions)
-        .expect("sources");
-    let global = Config::try_from(&sources).expect("global config");
+    let sources = Sources::load(matches).expect("sources");
+    let (global, _) = Config::load(&sources, None).expect("global config");
     args.into_config(&sources, global).expect("secret config")
 }
 
@@ -78,6 +76,7 @@ pub fn scanned(name: &str, secrets: Vec<Secret>) -> Scanned {
             name: name.to_string(),
             path: None,
             scan: ReportScan::Command,
+            mode: None,
         },
         secrets,
         ignored_secrets: Vec::new(),

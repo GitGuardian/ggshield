@@ -1,0 +1,10 @@
+# --token-name and --lifetime are sent in the state of the authorize URL: the JSON
+# {"token_name": ..., "lifetime": 30}, URL-quoted by ggshield, then by the OAuth library.
+# The name has a /, a non-ASCII letter and quotes: json.dumps escapes é as \u00e9, and the first
+# quoting leaves / as is, the second turns it into %2F. stdin is empty: ggshield aborts at the code prompt.
+# stderr is compared whole, as one regex. With no terminal, Python's hidden prompt also prints
+# "Warning: Password input may be echoed.": that line is optional, nothing else is.
+command:
+  [auth, login, --method, oob, --token-name, "ci/\xE9 \"x\"", --lifetime, '30']
+stdin: ''
+skip_on_windows: hidden prompts read the console on Windows, not stdin

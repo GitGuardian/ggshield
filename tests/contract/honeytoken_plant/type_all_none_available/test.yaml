@@ -1,0 +1,4 @@
+# --type all: no type reconciles, every error is reported and the run fails
+# as an authentication error.
+command: [honeytoken, plant, --type, all]
+record_api: false

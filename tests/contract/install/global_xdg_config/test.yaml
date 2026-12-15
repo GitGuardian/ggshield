@@ -1,0 +1,2 @@
+# Only the XDG git config exists (~/.config/git/config): git writes core.hooksPath there.
+command: [install, -m, global]

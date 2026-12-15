@@ -1,0 +1,15 @@
+# Without MERGE_HEAD (a squash merge stages the changes without it),
+# GIT_REFLOG_ACTION='merge feature' marks a merge: config.env, unchanged from
+# feature, is not scanned.
+setup:
+  - [git, init]
+  - [git, add, notes.txt]
+  - [git, commit, -m, base]
+  - [git, checkout, -q, -b, feature]
+  - [git, add, config.env]
+  - [git, commit, -m, feature]
+  - [git, checkout, -q, main]
+  - [git, merge, -q, --squash, feature]
+env:
+  GIT_REFLOG_ACTION: merge feature
+command: [secret, scan, pre-commit]

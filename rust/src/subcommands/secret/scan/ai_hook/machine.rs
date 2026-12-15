@@ -11,29 +11,14 @@ use std::time::{Duration, Instant};
 
 use ureq::http::HeaderValue;
 
+use crate::telemetry::CI_VARIABLES;
+use crate::utils::latin1_header_value;
+
 /// Bounds the system-id subprocesses, so a hung WMI service cannot freeze the hook.
 const SUBPROCESS_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// A legitimate fallback cache holds one UUID line.
 const CACHE_READ_MAX: u64 = 65536;
-
-/// `running_on_ci()` and `SupportedCI.from_ci_env()`.
-const CI_ENV_VARS: [&str; 14] = [
-    "CI",
-    "CODEBUILD_BUILD_ID",
-    "TEAMCITY_VERSION",
-    "bamboo_buildNumber",
-    "GITLAB_CI",
-    "GITHUB_ACTIONS",
-    "TRAVIS",
-    "JENKINS_HOME",
-    "JENKINS_URL",
-    "CIRCLECI",
-    "BITBUCKET_COMMIT",
-    "HARNESS_BUILD_ID",
-    "DRONE",
-    "BUILD_BUILDID",
-];
 
 /// Placeholder SMBIOS UUIDs from unconfigured or cloned firmware: they identify
 /// an image, not a machine. Same list as Python's `_SENTINEL_UUID_HEX`.
@@ -49,15 +34,6 @@ const SENTINEL_UUID_HEX: [&str; 6] = [
 
 pub type Header = (&'static str, HeaderValue);
 
-/// The `session_id` of `_WARM_UP_EVENT` in ggshield/verticals/ai/installation.py.
-const SETUP_WARM_UP_SESSION_ID: &str = "ggshield-machine-setup";
-
-/// `machine setup` runs its warm-up event through the hook: no agent ran it, so it
-/// must not tell the server this machine's agent has hooks installed.
-pub fn is_setup_warm_up(raw: &serde_json::Value) -> bool {
-    raw.get("session_id").and_then(serde_json::Value::as_str) == Some(SETUP_WARM_UP_SESSION_ID)
-}
-
 /// The `GGShield-Machine-*` headers. The server reads them as latin-1, so a value
 /// latin-1 cannot hold is left out rather than sent mangled.
 pub fn headers(config_opt_out: bool) -> Vec<Header> {
@@ -72,7 +48,7 @@ pub fn headers(config_opt_out: bool) -> Vec<Header> {
     }
     values
         .into_iter()
-        .filter_map(|(name, value)| Some((name, latin1_header(&value)?)))
+        .filter_map(|(name, value)| Some((name, latin1_header_value(&value)?)))
         .collect()
 }
 
@@ -80,14 +56,6 @@ pub fn headers(config_opt_out: bool) -> Vec<Header> {
 thread_local! {
     /// How many times this thread built the headers, for the tests.
     pub static HEADERS_BUILT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
-fn latin1_header(value: &str) -> Option<HeaderValue> {
-    let bytes: Option<Vec<u8>> = value
-        .chars()
-        .map(|c| u8::try_from(u32::from(c)).ok())
-        .collect();
-    HeaderValue::from_bytes(&bytes?).ok()
 }
 
 fn env_is_set(name: &str) -> bool {
@@ -99,7 +67,7 @@ fn env_is_set(name: &str) -> bool {
 fn sends_hostname(config_opt_out: bool, is_set: impl Fn(&str) -> bool) -> bool {
     !config_opt_out
         && !is_set("GGSHIELD_NO_ENDPOINT_REGISTRATION")
-        && !CI_ENV_VARS.iter().any(|name| is_set(name))
+        && !CI_VARIABLES.iter().any(|name| is_set(name))
 }
 
 /// `getpass.getuser()`.
@@ -529,19 +497,6 @@ fn write_fallback(path: &Path, id: &str) -> std::io::Result<()> {
 mod tests {
     use super::*;
 
-    /// GIVEN names latin-1 can hold, one it cannot, and a control character
-    /// WHEN they are turned into header values
-    /// THEN `Clément` is sent as latin-1 bytes, the others are left out.
-    #[test]
-    fn header_values_are_latin1_or_left_out() {
-        assert_eq!(
-            latin1_header("Clément").expect("latin-1").as_bytes(),
-            b"Cl\xe9ment"
-        );
-        assert!(latin1_header("Łukasz").is_none());
-        assert!(latin1_header("a\nb").is_none());
-    }
-
     /// GIVEN no opt-out, a config opt-out, the env opt-out, or any CI variable
     /// WHEN deciding whether to send the hostname
     /// THEN only the first sends it, as `ScanContext.get_http_headers()` does.
@@ -550,7 +505,7 @@ mod tests {
         assert!(sends_hostname(false, |_| false));
         assert!(!sends_hostname(true, |_| false));
         assert!(!sends_hostname(false, |name| name == "GGSHIELD_NO_ENDPOINT_REGISTRATION"));
-        for ci in CI_ENV_VARS {
+        for ci in CI_VARIABLES {
             assert!(!sends_hostname(false, |name| name == ci), "{ci}");
         }
     }

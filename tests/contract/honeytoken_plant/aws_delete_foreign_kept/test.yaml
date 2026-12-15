@@ -1,0 +1,4 @@
+# The profile to remove holds another key: left untouched, still confirmed
+# removed (the revoked decoy is no longer on disk).
+command: [honeytoken, plant]
+record_api: false

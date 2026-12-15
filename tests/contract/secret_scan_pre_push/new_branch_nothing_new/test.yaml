@@ -1,0 +1,11 @@
+# Push of a new branch whose commits the remote already has: the range is empty,
+# a warning is shown and the push is allowed.
+setup:
+  - [git, init, -q]
+  - [git, add, notes.txt]
+  - [git, commit, -q, -m, base]
+  - [git, update-ref, refs/remotes/origin/main, HEAD]
+  - [git, checkout, -q, -b, feature]
+command: [secret, scan, pre-push, origin, https://example.com/repo.git]
+stdin: |
+  refs/heads/feature 6eaad3d9b1268c8baa4ae402594ddd467d48f700 refs/heads/feature 0000000000000000000000000000000000000000

@@ -1,0 +1,14 @@
+# --method, --filename and --profile-name are sent to steer a new deployment;
+# aws_config_profile writes a [profile <name>] section.
+command:
+  [
+    honeytoken,
+    plant,
+    --method,
+    aws_config_profile,
+    --filename,
+    config,
+    --profile-name,
+    decoy,
+  ]
+record_api: false

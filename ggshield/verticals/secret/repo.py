@@ -20,7 +20,7 @@ from ggshield.core.errors import ExitCode, UnexpectedError, handle_exception
 from ggshield.core.scan import Commit, ScanContext
 from ggshield.core.scanner_ui import create_message_only_scanner_ui
 from ggshield.core.text_utils import STYLE, format_text
-from ggshield.utils.git_shell import get_list_commit_SHA, is_git_dir
+from ggshield.utils.git_shell import get_list_all_commit_SHA, is_git_dir
 from ggshield.utils.os import cd
 from ggshield.verticals.secret.secret_scanner import (
     get_required_token_scopes_from_config,
@@ -56,7 +56,7 @@ def scan_repo_path(
             return scan_commit_range(
                 client=client,
                 cache=cache,
-                commit_list=get_list_commit_SHA("--all"),
+                commit_list=get_list_all_commit_SHA(),
                 output_handler=output_handler,
                 exclusion_regexes=exclusion_regexes,
                 scan_context=scan_context,

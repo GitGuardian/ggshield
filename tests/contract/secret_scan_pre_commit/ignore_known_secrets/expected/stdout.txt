@@ -1,0 +1,6 @@
+
+> commit://staged/config.env: 0 secrets detected
+>                             1 secret ignored - use the `--all-secrets` option to display it
+
+Warning: 1 secret ignored because it is already known by your GitGuardian dashboard and you used the `--ignore-known-secrets` option.
+

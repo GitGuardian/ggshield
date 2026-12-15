@@ -1,0 +1,8 @@
+# The only secret is known by the dashboard, with --ignore-known-secrets: the file
+# is listed with 1 secret ignored, then a warning, and the exit code is 0.
+setup:
+  - [git, init]
+  - [git, add, config.env]
+command: [secret, scan, pre-commit, --ignore-known-secrets]
+# api_calls.yaml is hand-written: the real API never gives this answer to a valid key.
+record_api: false

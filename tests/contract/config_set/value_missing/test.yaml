@@ -1,0 +1,2 @@
+# A key without a value: usage error.
+command: [config, set, instance]

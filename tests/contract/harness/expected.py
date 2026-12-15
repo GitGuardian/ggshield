@@ -9,16 +9,21 @@
 
 `expected.yaml`:
 
-    exit_code: 0
+    exit_code: 0                 # or a hand-written list of accepted codes
     stdout: full                 # compared exactly with stdout.json or stdout.txt
     stderr:
       contains: [--recursive]    # hand-written: only these words must appear
+      matches: ['^Usage: ']      # hand-written: each regex must match a part
+      absent: [--all]            # optional: these words must not appear
     files: ...                   # written files: see expected_files.py
+    browser:                     # web login only: what the localhost server
+    - 301 {{mock_url}}/authenticated  # answered each call (browser.py)
 """
 
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Union
@@ -32,7 +37,11 @@ from .text import canonical_json, comparable_data, comparable_text, diff, indent
 
 
 STREAMS = ("stdout", "stderr")
-# A stream's mode in expected.yaml: "full", or {"contains": [...]}
+ABSENT = "absent"
+# The hand-written modes of a stream, which check only parts of it
+PARTIAL_MODES = {CompareMode.CONTAINS.value, CompareMode.MATCHES.value}
+# A stream's mode in expected.yaml: "full", or {"contains": [...], "matches": [...]}
+# with one or both keys, and optionally "absent": [...]
 StreamMode = Union[str, Dict[str, List[str]]]
 
 
@@ -42,6 +51,8 @@ class Outputs:
     stdout: str
     stderr: str
     written: WrittenFiles = field(default_factory=WrittenFiles)
+    # Web login (`browser:` in test.yaml): the answer to each call, else None
+    browser: Optional[List[str]] = None
 
 
 def _as_json(text: str) -> Optional[Any]:
@@ -62,10 +73,15 @@ def _load_spec(expected_dir: Path) -> Dict[str, Any]:
 
 
 def record(expected_dir: Path, outputs: Outputs) -> None:
-    """Save outputs as the expected output. Hand-written `contains` modes are kept."""
+    """Save outputs as the expected output. Hand-written `contains` and `matches`
+    modes are kept, and so is a list of exit codes that holds the actual one."""
     expected_dir.mkdir(parents=True, exist_ok=True)
     previous = _load_spec(expected_dir)
-    spec: Dict[str, Any] = {"exit_code": outputs.exit_code}
+    previous_code = previous.get("exit_code")
+    keep_codes = isinstance(previous_code, list) and outputs.exit_code in previous_code
+    spec: Dict[str, Any] = {
+        "exit_code": previous_code if keep_codes else outputs.exit_code
+    }
 
     for stream in STREAMS:
         mode: StreamMode = previous.get(stream, CompareMode.FULL.value)
@@ -84,6 +100,8 @@ def record(expected_dir: Path, outputs: Outputs) -> None:
             write_utf8(expected_dir / f"{stream}.txt", text)
 
     spec.update(expected_files.record(expected_dir, outputs.written, previous))
+    if outputs.browser is not None:
+        spec["browser"] = outputs.browser
 
     write_utf8(
         expected_dir / "expected.yaml",
@@ -100,7 +118,8 @@ def compare(expected_dir: Path, outputs: Outputs) -> List[str]:
     failures = []
 
     expected_code = spec.get("exit_code")
-    if expected_code != outputs.exit_code:
+    accepted = expected_code if isinstance(expected_code, list) else [expected_code]
+    if outputs.exit_code not in accepted:
         failures.append(f"exit code: expected {expected_code}, got {outputs.exit_code}")
 
     for stream in STREAMS:
@@ -108,15 +127,49 @@ def compare(expected_dir: Path, outputs: Outputs) -> List[str]:
         mode: StreamMode = spec.get(stream, CompareMode.FULL.value)
         if mode == CompareMode.FULL:
             failure = _compare_full(expected_dir, stream, actual)
-        elif isinstance(mode, dict) and CompareMode.CONTAINS in mode:
-            failure = _compare_contains(stream, mode[CompareMode.CONTAINS], actual)
+        elif _is_partial_mode(mode):
+            assert isinstance(mode, dict)
+            failure = _compare_partial(
+                stream,
+                mode.get(CompareMode.CONTAINS) or [],
+                mode.get(CompareMode.MATCHES) or [],
+                mode.get(ABSENT) or [],
+                actual,
+            )
         else:
             failure = f"{stream}: unknown compare mode {mode!r} in expected.yaml"
         if failure:
             failures.append(failure)
 
     failures += expected_files.compare(expected_dir, outputs.written, spec)
+
+    expected_browser = spec.get("browser")
+    if expected_browser != outputs.browser:
+        failures.append(
+            f"browser (callback answer): expected {expected_browser!r},"
+            f" got {outputs.browser!r}"
+        )
     return failures
+
+
+def _is_partial_mode(mode: StreamMode) -> bool:
+    """Whether `mode` is a valid hand-written mode: `contains` or `matches`, with
+    `absent` optional, each a list of strings, and each regex valid."""
+    if not isinstance(mode, dict) or not set(mode) & PARTIAL_MODES:
+        return False
+    if not set(mode) <= PARTIAL_MODES | {ABSENT}:
+        return False
+    for values in mode.values():
+        if values is not None and not (
+            isinstance(values, list) and all(isinstance(v, str) for v in values)
+        ):
+            return False
+    try:
+        for pattern in mode.get(CompareMode.MATCHES) or []:
+            re.compile(pattern)
+    except re.error:
+        return False
+    return True
 
 
 def _compare_full(expected_dir: Path, stream: str, actual: str) -> Optional[str]:
@@ -144,12 +197,29 @@ def _compare_full(expected_dir: Path, stream: str, actual: str) -> Optional[str]
     return f"{stream}:\n" + diff(expected, actual, f"expected/{txt_path.name}")
 
 
-def _compare_contains(stream: str, words: List[str], actual: str) -> Optional[str]:
-    missing = [
-        word for word in words if comparable_text(word) not in comparable_text(actual)
+def _compare_partial(
+    stream: str,
+    words: List[str],
+    patterns: List[str],
+    absent: List[str],
+    actual: str,
+) -> Optional[str]:
+    """Each word must appear in `actual`, each regex must match a part of it, and
+    each absent word must not appear. `^` and `$` match at each line. A regex is
+    searched in the text as compared: on Windows, write / for a path separator."""
+    text = comparable_text(actual)
+    missing = [repr(word) for word in words if comparable_text(word) not in text]
+    missing += [
+        f"/{pattern}/"
+        for pattern in patterns
+        if not re.search(pattern, text, re.MULTILINE)
     ]
-    if not missing:
+    present = [repr(word) for word in absent if comparable_text(word) in text]
+    if not missing and not present:
         return None
-    return f"{stream}: missing {', '.join(repr(w) for w in missing)} in:\n" + indent(
-        actual or "<empty>"
-    )
+    problems = []
+    if missing:
+        problems.append(f"missing {', '.join(missing)}")
+    if present:
+        problems.append(f"unexpected {', '.join(present)}")
+    return f"{stream}: {'; '.join(problems)} in:\n" + indent(actual or "<empty>")

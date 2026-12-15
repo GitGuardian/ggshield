@@ -1,0 +1,2 @@
+# The global git config already sets core.hooksPath (with ~): the hook goes there and the config is unchanged.
+command: [install, -m, global]

@@ -1,0 +1,6 @@
+# --instance also works before the command name.
+command: [--instance, '{{mock_url}}', quota, --json]
+env:
+  GITGUARDIAN_API_URL: null
+# api_calls.yaml is hand-written: a recorded answer would hold the usage of a workspace.
+record_api: false

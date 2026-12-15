@@ -1,0 +1,2 @@
+# An empty global core.hooksPath writes the hook into the current directory (looks like a bug).
+command: [install, -m, global]

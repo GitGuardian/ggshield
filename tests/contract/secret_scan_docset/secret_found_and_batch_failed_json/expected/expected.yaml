@@ -1,0 +1,18 @@
+exit_code: 1
+stdout:
+  contains:
+  - 00a48f033f342801618d08ab70903e7a44872edb27ef643acce698ddc6b7d4fe
+  matches:
+  - '^\{"id": ?"\{\{command_id\}\}", ?"type": ?"docset", ?"scans": ?\[\{"id": ?"docset\.jsonl"'
+  - '"errors": ?\[\{"files": ?\[\], ?"description": ?"Some files were not scanned: [^"]*HTTP 500[^"]*"\}\], ?"total_incidents": ?1, ?"total_occurrences": ?1\}\], ?"total_incidents"'
+  absent:
+  - 7dfc7a8b97409e216c35b21e4008938d599def9a
+stderr:
+  contains:
+  - 'Error: Some files were not scanned: '
+  - HTTP 500
+  - Internal server error
+files:
+  work/.cache_ggshield: data
+file_modes:
+  work/.cache_ggshield: '0600'

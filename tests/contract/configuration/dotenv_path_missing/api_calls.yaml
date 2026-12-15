@@ -4,6 +4,13 @@ calls:
     uri: /v1/api_tokens/self
     headers:
       Authorization: Token {{api_key}}
+      GGShield-Command-Id: '*'
+      GGShield-Command-Path: ggshield api-status
+      GGShield-Machine-Id: '*'
+      GGShield-Machine-Username: '*'
+      GGShield-OS-Name: '*'
+      GGShield-OS-Version: '*'
+      GGShield-Version: '*'
       User-Agent: '*'
     body: null
   response:
@@ -22,6 +29,13 @@ calls:
     uri: /v1/health
     headers:
       Authorization: Token {{api_key}}
+      GGShield-Command-Id: '*'
+      GGShield-Command-Path: ggshield api-status
+      GGShield-Machine-Id: '*'
+      GGShield-Machine-Username: '*'
+      GGShield-OS-Name: '*'
+      GGShield-OS-Version: '*'
+      GGShield-Version: '*'
       User-Agent: '*'
     body: null
   response:

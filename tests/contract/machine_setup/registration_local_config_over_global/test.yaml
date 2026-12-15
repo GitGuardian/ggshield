@@ -1,0 +1,11 @@
+# endpoint_registration: false in the local config wins over true in the
+# global one.
+command:
+  [
+    machine,
+    setup,
+    --no-ai-hooks,
+    --no-git-hooks,
+    --no-plugins,
+    --no-honeytokens,
+  ]

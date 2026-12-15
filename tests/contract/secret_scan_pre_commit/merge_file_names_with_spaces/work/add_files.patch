@@ -1,0 +1,14 @@
+diff --git a/dir with space/a  b.env b/dir with space/a  b.env
+new file mode 100644
+index 0000000..8abc0ca
+--- /dev/null
++++ b/dir with space/a  b.env	
+@@ -0,0 +1 @@
++GITHUB_CLIENT_SECRET=7dfc7a8b97409e216c35b21e4008938d599def9a
+diff --git a/two words.env b/two words.env
+new file mode 100644
+index 0000000..8abc0ca
+--- /dev/null
++++ b/two words.env	
+@@ -0,0 +1 @@
++GITHUB_CLIENT_SECRET=7dfc7a8b97409e216c35b21e4008938d599def9a

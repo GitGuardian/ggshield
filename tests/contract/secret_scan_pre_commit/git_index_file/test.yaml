@@ -1,0 +1,15 @@
+# GIT_INDEX_FILE names another index, as `git commit -a` does: only that index
+# is scanned. The default index stages other.txt, which must not be sent.
+setup:
+  - [git, init]
+  - [git, add, notes.txt]
+  - [git, commit, -m, base]
+  - [git, checkout, -q, -b, staged]
+  - [git, add, config.env]
+  - [git, commit, -m, secret]
+  - [git, checkout, -q, main]
+  - [git, read-tree, --index-output=.git/other-index, staged]
+  - [git, add, other.txt]
+env:
+  GIT_INDEX_FILE: '{{work}}/.git/other-index'
+command: [secret, scan, pre-commit]

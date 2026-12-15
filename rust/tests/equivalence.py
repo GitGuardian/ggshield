@@ -14,7 +14,7 @@ sides must produce but whose value is allowed to differ (see `same_request`).
   python3 tests/equivalence.py            # equivalence only
   python3 tests/equivalence.py --bench N  # also time both, N iterations/side
 
-Thirteen matrices:
+Sixteen matrices:
   agents   6 assistants x their own payload shapes x {clean, secret}
   config   .gitguardian.yaml cases: discovery, precedence, and every key that
            changes the verdict or the request
@@ -30,6 +30,14 @@ Thirteen matrices:
            implementations resolve from it
   exclude  the default ignored-path wildcards: which files a vendored *name*
            may and may not swallow
+  context  the agent marker and event context headers, and the setup warm-up
+           that sends no scan at all
+  verify   `machine doctor --verify`: which scans may write the receipt, and
+           that both sides write the same one
+  probe    `machine doctor --probe`: no replay, no cache, no marker, each step
+           reported, and every agent's probe event scanned by the native hook
+  status   the per-agent status `machine doctor` reads: one format, whichever
+           side wrote it
   extra    fail-open, and the unrecognized-agent case
   on_error `secret.ai_hook_failure_policy` x {allow, block}: a missing token
            and an unreachable API for every agent, an unrecognized agent, and
@@ -1452,7 +1460,7 @@ def compare_one(
     payload points at, and runs again for each side so neither inherits the
     other's state.
     """
-    results, bodies = {}, {}
+    results, bodies, contexts = {}, {}, {}
     for side, cmd in (("python", PY_CMD), ("rust", RS_CMD)):
         workdir = make_workdir(
             tmp,
@@ -1465,12 +1473,18 @@ def compare_one(
         before = len(read_requests(log))
         proc, _ = run(cmd, payload, port, workdir, env_extra=env_extra)
         results[side] = proc
-        bodies[side] = [r["body"] for r in read_requests(log)[before:]]
+        entries = read_requests(log)[before:]
+        bodies[side] = [r["body"] for r in entries]
+        contexts[side] = [r["context"] for r in entries]
     py, rs = results["python"], results["rust"]
     verdict_ok = same_stdout(py.stdout, rs.stdout) and py.returncode == rs.returncode
     # The scanned document itself must match, not just the verdict: a verdict
-    # can agree by luck while the wrong bytes were sent.
-    request_ok = same_requests(bodies["python"], bodies["rust"])
+    # can agree by luck while the wrong bytes were sent. So must the agent
+    # marker and event context the server counts activity from.
+    request_ok = (
+        same_requests(bodies["python"], bodies["rust"])
+        and contexts["python"] == contexts["rust"]
+    )
     return verdict_ok, request_ok, py, rs, bodies
 
 
@@ -1729,18 +1743,17 @@ def exclusion_cases():
     cases = [
         # Teeth: with nothing excluded, this payload shape does block.
         ("plain_file", EXCL_PLAIN, "src/creds.env", "block", "block"),
-        # The checkout's own path runs through `vendor/`. Python tests the
-        # absolute identifier, so `**/vendor/**/*` matches on that ancestor and
-        # nothing in the project is ever scanned; Rust tests the path relative
-        # to the event cwd. Tracked in `known_divergences`.
-        ("vendor_ancestor", EXCL_VENDORED, "src/creds.env", "allow", "block"),
-        # A symlink parked in `node_modules` pointing outside it. Python
-        # excludes on the link's name; Rust resolves it first. Also tracked.
+        # The checkout's own path runs through `vendor/`. Both sides test the
+        # path relative to the event cwd, so `**/vendor/**/*` cannot match on
+        # that ancestor and exclude the whole project.
+        ("vendor_ancestor", EXCL_VENDORED, "src/creds.env", "block", "block"),
+        # A symlink parked in `node_modules` pointing outside it. Both sides
+        # resolve it first, so the link's name cannot hide the file.
         (
             "symlink_out_of_node_modules",
             EXCL_PLAIN,
             "node_modules/.cache/x",
-            "allow",
+            "block",
             "block",
         ),
         # A file that really does live in a vendored tree inside the project
@@ -1760,6 +1773,274 @@ def exclusion_cases():
             ("backslash_filename", EXCL_PLAIN, BACKSLASH_NAME, "block", "block")
         )
     return cases
+
+
+def compare_hook_context(tmp):
+    """Both sides mark agent scans and send the same event context.
+
+    The server counts an agent as active from marked scans only, so the setup
+    warm-up must send no scan at all, and a model must never be guessed.
+    """
+    failures = []
+    print("\nHook context: GGShield-Hook-Origin and the event context")
+    log = tmp / "requests-context.jsonl"
+    mock, port = start_mock("clean", log)
+    payloads = agent_payloads()
+    mcp_call = {
+        **payloads["claude"]["post_bash"],
+        "tool_name": "mcp__github__create_issue",
+        "tool_input": {"title": "t"},
+    }
+    # name -> (payload, the context the server must receive)
+    cases = {
+        "claude_prompt": (
+            payloads["claude"]["user_prompt"],
+            {
+                "ggshield-hook-origin": "agent",
+                "ggshield-hook-event": "UserPromptSubmit",
+                "ggshield-session-id": agent_bases()["claude"]["session_id"],
+            },
+        ),
+        "claude_mcp": (
+            mcp_call,
+            {
+                "ggshield-hook-origin": "agent",
+                "ggshield-hook-event": "PostToolUse",
+                "ggshield-tool-name": "mcp__github__create_issue",
+                "ggshield-tool-class": "mcp",
+                "ggshield-mcp-server": "github",
+                "ggshield-session-id": agent_bases()["claude"]["session_id"],
+            },
+        ),
+        # Both sides must split an odd run of underscores the same way.
+        "claude_mcp_odd_underscores": (
+            {**mcp_call, "tool_name": "mcp__foo___tool"},
+            {
+                "ggshield-hook-origin": "agent",
+                "ggshield-hook-event": "PostToolUse",
+                "ggshield-tool-name": "mcp__foo___tool",
+                "ggshield-tool-class": "mcp",
+                "ggshield-mcp-server": "foo",
+                "ggshield-session-id": agent_bases()["claude"]["session_id"],
+            },
+        ),
+        "codex_bash": (
+            payloads["codex"]["pre_bash"],
+            {
+                "ggshield-hook-origin": "agent",
+                "ggshield-hook-event": "PreToolUse",
+                "ggshield-tool-name": "Bash",
+                "ggshield-tool-class": "shell",
+                "ggshield-session-id": agent_bases()["codex"]["session_id"],
+                "ggshield-model": "gpt-5.4",
+            },
+        ),
+        "copilot_bash": (
+            payloads["copilot"]["pre_bash"],
+            {
+                "ggshield-hook-origin": "agent",
+                "ggshield-hook-event": "PreToolUse",
+                "ggshield-tool-name": "bash",
+                "ggshield-tool-class": "shell",
+                "ggshield-session-id": agent_bases()["copilot"]["session_id"],
+            },
+        ),
+        # Copilot's MCP tool names carry no prefix: the class is the only MCP signal.
+        "copilot_mcp": (
+            {
+                **payloads["copilot"]["pre_bash"],
+                "tool_name": "github-create_issue",
+                "tool_input": {"title": "t"},
+            },
+            {
+                "ggshield-hook-origin": "agent",
+                "ggshield-hook-event": "PreToolUse",
+                "ggshield-tool-name": "github-create_issue",
+                "ggshield-tool-class": "mcp",
+                "ggshield-session-id": agent_bases()["copilot"]["session_id"],
+            },
+        ),
+        "codex_write": (
+            payloads["codex"]["post_edit"],
+            {
+                "ggshield-hook-origin": "agent",
+                "ggshield-hook-event": "PostToolUse",
+                "ggshield-tool-name": "apply_patch",
+                "ggshield-tool-class": "write",
+                "ggshield-session-id": agent_bases()["codex"]["session_id"],
+                "ggshield-model": "gpt-5.4",
+            },
+        ),
+        "cursor_prompt": (
+            payloads["cursor"]["user_prompt"],
+            {
+                "ggshield-hook-origin": "agent",
+                "ggshield-hook-event": "beforeSubmitPrompt",
+                "ggshield-session-id": agent_bases()["cursor"]["conversation_id"],
+                "ggshield-model": "default",
+            },
+        ),
+    }
+    try:
+        for name, (payload, expected) in cases.items():
+            sent = {}
+            for side, cmd in (("python", PY_CMD), ("rust", RS_CMD)):
+                before = len(read_requests(log))
+                run(cmd, payload, port, make_workdir(tmp, f"context-{name}-{side}"))
+                sent[side] = [
+                    entry["context"]
+                    for entry in read_requests(log)[before:]
+                    if "multiscan" in entry["path"]
+                ]
+            ok = sent["python"] == sent["rust"] == [expected]
+            print(f"  {'OK ' if ok else 'BAD'} context/{name}")
+            if not ok:
+                failures.append(f"context/{name}")
+                print(
+                    f"        python: {sent['python']}\n        rust:   {sent['rust']}"
+                )
+
+        # `machine setup` pipes `_WARM_UP_EVENT` (ggshield/verticals/ai/installation.py)
+        # into the hook only to have it read its token: neither side scans it.
+        warm_up = {
+            "hook_event_name": "UserPromptSubmit",
+            "session_id": "ggshield-machine-setup",
+            "transcript_path": "ggshield-machine-setup/claude-code.jsonl",
+            "prompt": "ggshield setup: checking the AI hook can read its token.",
+        }
+        for side, cmd in (("python", PY_CMD), ("rust", RS_CMD)):
+            before = len(read_requests(log))
+            proc, _ = run(cmd, warm_up, port, make_workdir(tmp, f"warm-up-{side}"))
+            entries = read_requests(log)[before:]
+            ok = proc.returncode == 0 and proc.stdout == b"" and entries == []
+            print(f"  {'OK ' if ok else 'BAD'} context/setup_warm_up ({side})")
+            if not ok:
+                failures.append(f"context/setup_warm_up/{side}")
+                print(f"        exit={proc.returncode} stdout={proc.stdout[:200]!r}")
+                print(f"        requests: {entries}")
+    finally:
+        mock.kill()
+    return failures
+
+
+def probe_steps(stderr):
+    """The step names a probed hook reported on stderr."""
+    prefix = "ggshield-probe:"
+    return [
+        json.loads(line[len(prefix) :])["step"]
+        for line in stderr.decode(errors="replace").splitlines()
+        if line.startswith(prefix)
+    ]
+
+
+def compare_probe(tmp):
+    """`machine doctor --probe`: every probe reaches the API, unmarked.
+
+    Both sides run the same event twice: the replay and the verdict cache must
+    answer neither, no scan carries the agent marker, and each run reports its
+    steps. Then the native hook scans each agent's probe event, as doctor builds
+    it in ggshield/verticals/ai/probe.py.
+    """
+    failures = []
+    print("\nProbe: machine doctor --probe")
+    log = tmp / "requests-probe.jsonl"
+    mock, port = start_mock("clean", log)
+    probe_env = {"GGSHIELD_AI_HOOK_PROBE": "eq-probe"}
+    try:
+        payload = agent_payloads()["claude"]["user_prompt"]
+        for side, cmd in (("python", PY_CMD), ("rust", RS_CMD)):
+            workdir = make_workdir(tmp, f"probe-{side}")
+            before = len(read_requests(log))
+            steps = [
+                probe_steps(run(cmd, payload, port, workdir, probe_env)[0].stderr)
+                for _ in range(2)
+            ]
+            contexts = [
+                entry["context"]
+                for entry in read_requests(log)[before:]
+                if "multiscan" in entry["path"]
+            ]
+            ok = contexts == [{}, {}] and steps == [["started", "token", "scanned"]] * 2
+            print(f"  {'OK ' if ok else 'BAD'} probe/repeated ({side})")
+            if not ok:
+                failures.append(f"probe/repeated/{side}")
+                print(f"        steps: {steps}\n        contexts: {contexts}")
+
+        events = json.loads(
+            subprocess.run(
+                [
+                    str(PYTHON),
+                    "-c",
+                    "import json; from ggshield.verticals.ai.agents import AGENTS;"
+                    " from ggshield.verticals.ai.probe import probe_event;"
+                    " print(json.dumps({a: probe_event(a, '/tmp') for a in AGENTS}))",
+                ],
+                capture_output=True,
+                check=True,
+                env={**os.environ, "PYTHONPATH": str(PY_SOURCES)},
+            ).stdout
+        )
+        for agent, event in events.items():
+            before = len(read_requests(log))
+            proc, _ = run(
+                RS_CMD, event, port, make_workdir(tmp, f"probe-{agent}"), probe_env
+            )
+            scans = [
+                entry
+                for entry in read_requests(log)[before:]
+                if "multiscan" in entry["path"]
+            ]
+            ok = (
+                probe_steps(proc.stderr) == ["started", "token", "scanned"]
+                and len(scans) == 1
+                and "ggshield machine doctor" in json.dumps(scans[0])
+            )
+            print(f"  {'OK ' if ok else 'BAD'} probe/event/{agent} (rust)")
+            if not ok:
+                failures.append(f"probe/event/{agent}")
+                print(f"        stderr: {proc.stderr[:300]!r}\n        scans: {scans}")
+    finally:
+        mock.kill()
+    return failures
+
+
+def compare_status(tmp):
+    """Both sides keep the agent status `machine doctor` reads, in one format.
+
+    A scan, then a run with no token: the status keeps the last scan across the
+    failure and names the failure, never the event's content.
+    """
+    failures = []
+    print("\nHook status: the per-agent file machine doctor reads")
+    log = tmp / "requests-status.jsonl"
+    mock, port = start_mock("clean", log)
+    payloads = agent_payloads()["claude"]
+    files = {}
+    try:
+        for side, cmd in (("python", PY_CMD), ("rust", RS_CMD)):
+            workdir = make_workdir(tmp, f"status-{side}")
+            run(cmd, payloads["pre_bash"], port, workdir)
+            run(cmd, payloads["user_prompt"], port, workdir, NO_TOKEN)
+            path = workdir / "cache" / "ai_hook_status_claude-code.json"
+            status = json.loads(path.read_text()) if path.exists() else {}
+            # Timestamps differ between the sides; their presence must not.
+            files[side] = {
+                key: type(value).__name__ if key == "last_run" else value
+                for key, value in status.items()
+                if key != "last_scan"
+            } | {"has_last_scan": isinstance(status.get("last_scan"), int)}
+    finally:
+        mock.kill()
+    ok = (
+        files["python"] == files["rust"]
+        and files["rust"].get("last_outcome") == "failed"
+        and files["rust"]["has_last_scan"]
+    )
+    print(f"  {'OK ' if ok else 'BAD'} status/scan_then_no_token")
+    if not ok:
+        failures.append("status/scan_then_no_token")
+        print(f"        python: {files['python']}\n        rust:   {files['rust']}")
+    return failures
 
 
 def compare_exclusions(tmp):
@@ -1991,23 +2272,6 @@ def compare_machine_identity(tmp):
                     f"        python: {sent['python']}\n        rust:   {sent['rust']}"
                 )
 
-        # `machine setup` runs `_WARM_UP_EVENT` (ggshield/verticals/ai/installation.py)
-        # through the native hook only, so Python is out of scope. Identity there
-        # would mark Claude Code's hooks as installed although no agent ran them.
-        warm_up = {
-            "hook_event_name": "UserPromptSubmit",
-            "session_id": "ggshield-machine-setup",
-            "transcript_path": "ggshield-machine-setup/claude-code.jsonl",
-            "prompt": "ggshield setup: checking the AI hook can read its token.",
-        }
-        before = len(read_requests(log))
-        run(RS_CMD, warm_up, port, make_workdir(tmp, "machine-warm-up-rust"))
-        entries = read_requests(log)[before:]
-        ok = len(entries) == 1 and entries[0]["machine"] == {}
-        print(f"  {'OK ' if ok else 'BAD'} machine/setup_warm_up (rust only)")
-        if not ok:
-            failures.append("machine/setup_warm_up")
-            print(f"        rust: {[entry['machine'] for entry in entries]}")
     finally:
         mock.kill()
     return failures
@@ -2313,6 +2577,162 @@ def on_error_cases():
                     )
                 )
     return cases
+
+
+VERIFY_CODE = "ggshield-check-0011aabb"
+VERIFY_DIR = Path("/tmp/ggshield-hook-equivalence-verify")
+VERIFY_FILE = VERIFY_DIR / "code.txt"
+# Under a default ignored-path wildcard on both sides.
+VERIFY_EXCLUDED = VERIFY_DIR / "node_modules" / "pkg" / "code.txt"
+CLEAR_RECEIPT = "clear receipt"
+
+
+def verify_cases():
+    """`machine doctor --verify`. `(name, agent, events, steps, receipt event)`.
+
+    `steps` are hook events run in one workdir, or CLEAR_RECEIPT. The receipt
+    event is what the receipt left at the end must name, None for no receipt.
+    """
+    claude = {**agent_bases()["claude"], "cwd": str(VERIFY_DIR)}
+    other_session = {**claude, "session_id": "0f4e2a77-1d0b-4c39-9a7e-2b5c6d7e8f90"}
+
+    def prompt(text, base=claude):
+        return {**base, "hook_event_name": "UserPromptSubmit", "prompt": text}
+
+    def read(path, event="PreToolUse"):
+        payload = {
+            **claude,
+            "hook_event_name": event,
+            "tool_name": "Read",
+            "tool_input": {"file_path": str(path)},
+        }
+        if event == "PostToolUse":
+            payload["tool_response"] = {"content": "whatever the agent got back"}
+        return payload
+
+    bash = {
+        **claude,
+        "hook_event_name": "PreToolUse",
+        "tool_name": "Bash",
+        "tool_input": {"command": f"echo {VERIFY_CODE}"},
+    }
+    prompts = ["user_prompt"]
+    reads = ["pre_tool_use", "post_tool_use"]
+    return [
+        (
+            "prompt",
+            "claude-code",
+            prompts,
+            [prompt(f"echo {VERIFY_CODE}")],
+            "user_prompt",
+        ),
+        ("file_read", "claude-code", reads, [read(VERIFY_FILE)], "pre_tool_use"),
+        # Another session of the same agent scans, without the code.
+        (
+            "other_session",
+            "claude-code",
+            prompts,
+            [prompt("hello", other_session)],
+            None,
+        ),
+        ("wrong_agent", "codex", prompts, [prompt(VERIFY_CODE)], None),
+        ("wrong_event", "claude-code", prompts, [bash], None),
+        # A second hook config replays the first verdict without scanning.
+        (
+            "replay",
+            "claude-code",
+            prompts,
+            [prompt(VERIFY_CODE), CLEAR_RECEIPT, prompt(VERIFY_CODE)],
+            None,
+        ),
+        # PostToolUse of the same read is answered from the clean-verdict cache.
+        (
+            "cache_hit",
+            "claude-code",
+            reads,
+            [read(VERIFY_FILE), CLEAR_RECEIPT, read(VERIFY_FILE, "PostToolUse")],
+            None,
+        ),
+        ("exclusion", "claude-code", reads, [read(VERIFY_EXCLUDED)], None),
+        # The prompt text is scanned; the mentioned file holding the code is not.
+        (
+            "partial_batch",
+            "claude-code",
+            prompts,
+            [prompt(f"check @{VERIFY_EXCLUDED}")],
+            None,
+        ),
+    ]
+
+
+def write_private(path, data):
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as file:
+        json.dump(data, file)
+
+
+def compare_verify(tmp):
+    """Only a fresh scan of the awaited document writes a receipt, the same one."""
+    failures = []
+    print("\nmachine doctor --verify: who may write the receipt")
+    log = tmp / "requests-verify.jsonl"
+    mock, port = start_mock("clean", log)
+    try:
+        for name, agent, events, steps, wanted in verify_cases():
+            receipts = {}
+            for side, cmd in (("python", PY_CMD), ("rust", RS_CMD)):
+                workdir = make_workdir(tmp, f"verify-{name}-{side}")
+                for path in (VERIFY_FILE, VERIFY_EXCLUDED):
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_text(f"{VERIFY_CODE}\n")
+                cache = workdir / "cache"
+                write_private(
+                    cache / "ai_hook_verify.json",
+                    {
+                        "code": VERIFY_CODE,
+                        "agent": agent,
+                        "events": events,
+                        "expires_at": time.time() + 60,
+                    },
+                )
+                receipt = cache / "ai_hook_verify_receipt.json"
+                for step in steps:
+                    if step == CLEAR_RECEIPT:
+                        # The first step must have written one, or the case
+                        # proves nothing.
+                        if not receipt.exists():
+                            failures.append(
+                                f"verify/{name} ({side} wrote no first receipt)"
+                            )
+                        receipt.unlink(missing_ok=True)
+                    else:
+                        run(cmd, step, port, workdir)
+                receipts[side] = (
+                    json.loads(receipt.read_text()) if receipt.exists() else None
+                )
+            event = {side: r and r.get("event") for side, r in receipts.items()}
+            shape_ok = all(
+                r is None
+                or (
+                    r.get("code") == VERIFY_CODE
+                    and r.get("agent") == agent
+                    and isinstance(r.get("time"), int)
+                    and set(r) == {"code", "agent", "event", "time"}
+                )
+                for r in receipts.values()
+            )
+            ok = shape_ok and event["python"] == event["rust"] == wanted
+            print(
+                f"  [{'MATCH' if ok else 'DIFF '}] verify/{name}  "
+                f"(python={event['python']} rust={event['rust']}, wanted {wanted})"
+            )
+            if not ok:
+                failures.append(f"verify/{name}")
+    finally:
+        mock.kill()
+        shutil.rmtree(VERIFY_DIR, ignore_errors=True)
+    return failures
 
 
 def compare_on_error(tmp):
@@ -2741,7 +3161,11 @@ def main():
         failures += compare_verdict_cache(tmp)
         failures += compare_dotenv(tmp)
         failures += compare_machine_identity(tmp)
+        failures += compare_hook_context(tmp)
+        failures += compare_probe(tmp)
+        failures += compare_status(tmp)
         failures += compare_exclusions(tmp)
+        failures += compare_verify(tmp)
         failures += extra_cases(tmp)
         failures += compare_on_error(tmp)
         failures += check_kiro(tmp)
@@ -2895,20 +3319,6 @@ def main():
                 "output. Remove with the Python ai-hook, which is being retired; "
                 "Rust is the reference implementation and this change is not "
                 "back-ported."
-            ),
-            "exclusion/vendor_ancestor": (
-                "the default wildcards are tested against the path relative to "
-                "the event cwd, not the absolute identifier. Python's hook "
-                "matches `**/vendor/**/*` on an ancestor *above* the checkout, "
-                "so a project living under any vendor-like directory has every "
-                "read excluded and is never scanned at all. Remove once the "
-                "Python hook tests the project-relative path too."
-            ),
-            "exclusion/symlink_out_of_node_modules": (
-                "the default wildcards are tested against the resolved path, so "
-                "a symlink parked in `node_modules/` cannot hide a file that "
-                "lives outside it. Python excludes on the link's own name. "
-                "Remove once the Python hook resolves the path too."
             ),
         }
 

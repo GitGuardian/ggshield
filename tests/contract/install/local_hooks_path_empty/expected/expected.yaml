@@ -1,0 +1,7 @@
+exit_code: 0
+stdout: full
+stderr: full
+files:
+  work/pre-commit: full
+file_modes:
+  work/pre-commit: '0700'

@@ -1,0 +1,4 @@
+# --force replaces an existing pre-commit hook.
+setup:
+  - [git, init, --template=template]
+command: [install, -m, local, --force]

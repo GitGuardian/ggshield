@@ -1,0 +1,4 @@
+# --instance must be a URL.
+command: [auth, login, --method, token, --instance, not-a-url]
+env: { GITGUARDIAN_API_URL: null }
+stdin: contract-test-fake-token-login

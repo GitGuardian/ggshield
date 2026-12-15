@@ -1,0 +1,3 @@
+# A delete without its token removes the profile by name, whatever it holds.
+command: [honeytoken, plant]
+record_api: false

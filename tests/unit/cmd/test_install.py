@@ -499,7 +499,8 @@ class TestInstallAIHook:
         )
         assert_invoke_ok(result)
         assert Path(".claude/settings.json").is_file()
-        assert "the hook is ready to scan" in result.output
+        assert "ggshield can authenticate with GitGuardian" in result.output
+        assert "ggshield machine doctor --verify <agent>" in result.output
 
     @patch("ggshield.verticals.ai.installation._is_interactive", return_value=True)
     @patch(
@@ -540,7 +541,8 @@ class TestInstallAIHook:
         assert_invoke_ok(result)
         assert Path(".claude/settings.json").is_file()
         create_client_mock.assert_not_called()
-        assert "ready to scan" not in result.output
+        assert "can authenticate" not in result.output
+        assert "--verify" not in result.output
 
     @patch("ggshield.verticals.ai.installation._is_interactive", return_value=True)
     @patch("ggshield.verticals.ai.installation.create_client_from_config")

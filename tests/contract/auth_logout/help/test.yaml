@@ -1,0 +1,2 @@
+# --help lists the options.
+command: [auth, logout, --help]

@@ -1,0 +1,5 @@
+# --exclude matches the staged file: it is not sent, exit code 0.
+setup:
+  - [git, init]
+  - [git, add, config.env]
+command: [secret, scan, pre-commit, --exclude, '*.env']

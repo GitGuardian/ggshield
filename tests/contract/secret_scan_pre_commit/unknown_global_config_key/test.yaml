@@ -1,0 +1,5 @@
+# The global config has an unknown key: a warning, then the scan runs.
+setup:
+  - [git, init]
+  - [git, add, notes.txt]
+command: [secret, scan, pre-commit]

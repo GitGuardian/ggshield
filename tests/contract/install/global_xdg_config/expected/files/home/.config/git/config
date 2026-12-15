@@ -1,0 +1,4 @@
+[init]
+	defaultBranch = main
+[core]
+	hooksPath = {{data}}/git-hooks

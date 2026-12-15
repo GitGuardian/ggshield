@@ -1,0 +1,13 @@
+# --source-uuid with a token without the scan:create-incidents scope.
+# stdout is blank: Python prints a blank line before the error, Rust nothing.
+setup:
+  - [git, init]
+  - [git, add, config.env]
+command:
+  - secret
+  - scan
+  - pre-commit
+  - --source-uuid
+  - 11111111-2222-4333-8444-555555555555
+# api_calls.yaml is hand-written: the real API never gives this answer to a valid key.
+record_api: false

@@ -1,0 +1,2 @@
+Error: Maximum number of personal access tokens reached. Could not provision a new personal access token.
+Go to your workspace to manage your tokens: {{mock_url}}/api/personal-access-tokens

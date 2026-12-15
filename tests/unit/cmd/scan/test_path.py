@@ -415,6 +415,34 @@ class TestScanDirectory:
         assert self.path_line("dir/subdir/file3") in result.output
         assert "No secrets have been found" in result.output
 
+    def test_directory_under_a_directory_named_like_an_exclusion(
+        self, tmp_path: Path, cli_runner: CliRunner, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """
+        GIVEN a project stored under a directory named `tmp`
+        AND a `tmp/**` exclusion pattern
+        WHEN scanning the project
+        THEN the files of the project are listed
+        AND the files of the project's own `tmp` directory are not
+        """
+        project = tmp_path / "tmp" / "proj"
+        # A repository, so that the project root does not depend on where tmp_path is
+        Repository.create(project)
+        write_text(project / "file1", "This is a file with no secrets.")
+        (project / "tmp").mkdir()
+        write_text(project / "tmp" / "file2", "This is a file with no secrets.")
+        monkeypatch.chdir(project)
+
+        result = cli_runner.invoke(
+            cli,
+            ["secret", "scan", "-v", "path", str(project), "-r", "--exclude", "tmp/**"],
+            input="n\n",
+        )
+
+        assert_invoke_ok(result)
+        assert self.path_line(str(project / "file1")) in result.output
+        assert "file2" not in result.output
+
     def test_scan_path_should_detect_non_git_files(self, cli_fs_runner):
         """
         GIVEN a path scan on a git repository

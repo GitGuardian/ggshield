@@ -1,0 +1,7 @@
+# SKIP names another hook only: the scan runs and reports the secret.
+setup:
+  - [git, init]
+  - [git, add, config.env]
+env:
+  SKIP: ggshield-x
+command: [secret, scan, pre-commit]

@@ -1,0 +1,5 @@
+exit_code: 128
+stdout: full
+stderr:
+  contains:
+  - Failed to connect to http://localhost:9

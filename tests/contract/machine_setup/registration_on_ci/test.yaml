@@ -1,0 +1,12 @@
+# On CI the machine is not registered.
+command:
+  [
+    machine,
+    setup,
+    --no-ai-hooks,
+    --no-git-hooks,
+    --no-plugins,
+    --no-honeytokens,
+  ]
+env:
+  CI: 'true'

@@ -1,0 +1,3 @@
+# --type all uses the default placement of each type: --method is a usage error.
+command: [honeytoken, plant, --type, all, --method, kubeconfig]
+record_api: false

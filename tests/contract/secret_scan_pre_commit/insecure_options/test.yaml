@@ -1,0 +1,5 @@
+# --insecure and the deprecated --allow-self-signed are accepted.
+setup:
+  - [git, init]
+  - [git, add, config.env]
+command: [secret, scan, pre-commit, --insecure, --allow-self-signed]

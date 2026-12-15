@@ -1,0 +1,7 @@
+exit_code: 0
+stdout: full
+stderr: full
+files:
+  home/.aws/config: full
+file_modes:
+  home/.aws/config: '0600'

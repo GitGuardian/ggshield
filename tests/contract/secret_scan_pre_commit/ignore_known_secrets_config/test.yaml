@@ -1,0 +1,8 @@
+# Same as ignore_known_secrets, set with secret.ignore_known_secrets in the local
+# config.
+setup:
+  - [git, init]
+  - [git, add, config.env]
+command: [secret, scan, pre-commit]
+# api_calls.yaml is hand-written: the real API never gives this answer to a valid key.
+record_api: false

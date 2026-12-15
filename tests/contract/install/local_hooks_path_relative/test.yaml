@@ -1,0 +1,5 @@
+# A relative core.hooksPath in the repository config: the hook goes there.
+setup:
+  - [git, init]
+  - [git, config, core.hooksPath, myhooks]
+command: [install, -m, local]

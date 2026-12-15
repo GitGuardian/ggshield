@@ -1,0 +1,5 @@
+# --no-git-hooks on its own: no hook written, the git config is left alone,
+# the other steps still run.
+command: [machine, setup, --no-git-hooks, --no-honeytokens]
+env:
+  GGSHIELD_NO_ENDPOINT_REGISTRATION: '1'

@@ -1,0 +1,9 @@
+# The API refuses to revoke the token: the logout fails, and the token stays
+# in the configuration. The auth check cache is deleted before the request, the
+# HasMySecretLeaked token is kept (GG_CACHE_DIR points to a tracked folder so
+# this is checked).
+command: [auth, logout]
+env: { GITGUARDIAN_API_KEY: null, GG_CACHE_DIR: '{{data}}/cache' }
+# api_calls.yaml is hand-written: the real API never refuses to revoke a token
+# it accepts.
+record_api: false

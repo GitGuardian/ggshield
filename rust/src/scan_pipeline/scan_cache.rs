@@ -5,9 +5,9 @@ use std::time::Duration;
 
 use gg_fs::{ReadOptions, Trust, WriteOptions, create_dir_all, read_to_string_with, write_with};
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use tracing::warn;
 
+use crate::cache::CacheKey;
 use crate::scan_pipeline::Secret;
 use crate::utils::now;
 
@@ -15,22 +15,8 @@ use crate::utils::now;
 const FILE_NAME: &str = "scan_cache.json";
 /// The largest number of results kept.
 const MAX_ENTRIES: usize = 500;
-
-/// Identifies a scan result in the cache.
-#[derive(Debug, Clone)]
-pub struct CacheKey(String);
-
-impl CacheKey {
-    /// Returns the key for `parts`.
-    pub fn new(parts: &[&str]) -> Self {
-        Self(format!("{:x}", Sha256::digest(parts.join("\0"))))
-    }
-
-    /// Returns the key as text.
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-}
+/// How long an entry stays fresh.
+const TTL: Duration = Duration::from_secs(15 * 60);
 
 /// The content of the cache file.
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -47,22 +33,20 @@ struct Content {
 pub struct ScanCache {
     /// The cache file.
     path: PathBuf,
-    /// How long an entry stays fresh.
-    ttl: Duration,
 }
 
 impl ScanCache {
-    /// Returns a cache in `directory` whose entries stay fresh for `ttl`.
-    pub fn new(directory: &Path, ttl: Duration) -> Self {
+    /// Returns a cache in `directory`, the cache directory of ggshield. Its entries
+    /// stay fresh for 15 minutes.
+    pub fn new(directory: &Path) -> Self {
         Self {
             path: directory.join(FILE_NAME),
-            ttl,
         }
     }
 
     /// Returns the result stored under `key`, or `None` on a miss.
     pub fn lookup(&self, key: &CacheKey) -> Option<Vec<Secret>> {
-        let scanned_at = self.read().clean_entries.get(&key.0).copied()?;
+        let scanned_at = self.read().clean_entries.get(key.as_str()).copied()?;
         self.is_fresh(scanned_at, now()).then(Vec::new)
     }
 
@@ -72,7 +56,7 @@ impl ScanCache {
             return;
         }
         let mut content = self.read();
-        content.clean_entries.insert(key.0.clone(), now());
+        content.clean_entries.insert(key.as_str().to_owned(), now());
         self.write(content);
     }
 
@@ -127,7 +111,7 @@ impl ScanCache {
 
     /// Whether an entry stored at `stored_at` is still fresh at `now`.
     fn is_fresh(&self, stored_at: f64, now: f64) -> bool {
-        (0.0..self.ttl.as_secs_f64()).contains(&(now - stored_at))
+        (0.0..TTL.as_secs_f64()).contains(&(now - stored_at))
     }
 }
 
@@ -139,8 +123,6 @@ mod tests {
 
     use super::*;
     use crate::utils::test_utils::secret;
-
-    const TTL: Duration = Duration::from_secs(900);
 
     fn write_content(directory: &TempDir, content: &Value) {
         write_with(
@@ -160,7 +142,7 @@ mod tests {
     )]
     fn only_results_without_secrets_are_kept(secrets: Vec<Secret>, expected: Option<usize>) {
         let directory = tempdir().expect("tempdir");
-        let cache = ScanCache::new(directory.path(), TTL);
+        let cache = ScanCache::new(directory.path());
         let key = CacheKey::new(&["https://api.gitguardian.com", "config.py", "content"]);
 
         cache.store(&key, &secrets);
@@ -181,10 +163,10 @@ mod tests {
         let key = CacheKey::new(&["document"]);
         write_content(
             &directory,
-            &json!({ "clean_entries": { key.0.clone(): now() + offset } }),
+            &json!({ "clean_entries": { key.as_str(): now() + offset } }),
         );
 
-        let cache = ScanCache::new(directory.path(), TTL);
+        let cache = ScanCache::new(directory.path());
 
         assert_eq!(cache.lookup(&key).is_some(), found);
     }
@@ -200,14 +182,14 @@ mod tests {
             .map(|age| (format!("entry {age}"), json!(now - age as f64)))
             .collect();
         write_content(&directory, &json!({ "clean_entries": entries }));
-        let cache = ScanCache::new(directory.path(), TTL);
+        let cache = ScanCache::new(directory.path());
         let key = CacheKey::new(&["new document"]);
 
         cache.store(&key, &[]);
 
         let kept = cache.read().clean_entries;
         assert_eq!(kept.len(), MAX_ENTRIES);
-        assert!(kept.contains_key(&key.0));
+        assert!(kept.contains_key(key.as_str()));
         assert!(!kept.contains_key(&format!("entry {MAX_ENTRIES}")));
     }
 }

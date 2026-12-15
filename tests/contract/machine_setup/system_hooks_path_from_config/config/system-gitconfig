@@ -1,0 +1,2 @@
+[core]
+	hooksPath = {{data}}/shared-hooks

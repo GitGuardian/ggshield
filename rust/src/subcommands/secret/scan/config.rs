@@ -1,16 +1,118 @@
-#![allow(dead_code, reason = "no scan command has these options yet")]
-
 use std::num::NonZeroUsize;
 use std::path::PathBuf;
+use std::str::FromStr;
 use std::thread::available_parallelism;
 
 use clap::Args;
 use uuid::Uuid;
 
 use crate::config::ConfigParameterValue::CommandArg;
-use crate::config::{Config, Setting, Sources};
+use crate::config::{Boolish, Config, Setting, Sources};
 use crate::error::Error;
-use crate::scan_pipeline::{IgnoredMatch, OutputFormat, SecretScanConfig};
+use crate::exit_code::ExitCodePolicy;
+use crate::scan_pipeline::{
+    AiHookFailurePolicy, DEFAULT_IGNORED_PATHS, IgnoredMatch, OutputFormat, SecretScanConfig,
+};
+
+/// The `--fail-on-server-error` option of the git hook and CI scan commands.
+#[derive(Debug, Default, Args)]
+pub struct FailOnServerErrorArgs {
+    /// Whether git hook and CI scan commands should fail when the GitGuardian server
+    /// is unreachable or does not scan the content (rate limit, 5xx response, or a
+    /// refusal from a proxy, gateway or firewall). When disabled, the command exits
+    /// with code 0 and a warning is displayed instead of blocking the git operation.
+    /// Defaults to enabled. Can also be set with the
+    /// `GITGUARDIAN_FAIL_ON_SERVER_ERROR` environment variable.
+    #[arg(long, overrides_with = "no_fail_on_server_error")]
+    fail_on_server_error: bool,
+    #[arg(long, overrides_with = "fail_on_server_error", hide = true)]
+    no_fail_on_server_error: bool,
+}
+
+impl FailOnServerErrorArgs {
+    /// Returns the exit code policy of scans, with `fail_on_server_error` from the
+    /// options, `GITGUARDIAN_FAIL_ON_SERVER_ERROR` or `secret.fail_on_server_error`.
+    pub fn exit_code_policy(&self, sources: &Sources) -> Result<ExitCodePolicy, Error> {
+        Ok(ExitCodePolicy {
+            fail_on_server_error: self.fail_on_server_error(sources)?,
+            ..ExitCodePolicy::new(sources)?
+        })
+    }
+
+    /// Whether an unavailable server fails the command. Fails if
+    /// `GITGUARDIAN_FAIL_ON_SERVER_ERROR` is not a `Boolish`.
+    fn fail_on_server_error(&self, sources: &Sources) -> Result<bool, Error> {
+        if self.fail_on_server_error {
+            return Ok(true);
+        }
+        if self.no_fail_on_server_error {
+            return Ok(false);
+        }
+        let fail_on_server_error = sources
+            .setting(
+                Setting::new()
+                    .variable("GITGUARDIAN_FAIL_ON_SERVER_ERROR")
+                    .ignore_empty_variable()
+                    .key("secret.fail_on_server_error")
+                    .default_value(Boolish(true)),
+            )
+            .map_err(|error| error.context("option --fail-on-server-error"))?;
+        Ok(fail_on_server_error.value().0)
+    }
+}
+
+/// The number of commits that a hook scans at most when no setting gives it.
+const DEFAULT_MAX_COMMITS_FOR_HOOK: i64 = 50;
+
+/// The number of files of a commit that one git command reads at most when no
+/// setting gives it.
+const DEFAULT_MAX_DOCS_PER_COMMIT: usize = 20;
+
+/// The settings of the hooks that scan a list of commits.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CommitHookConfig {
+    /// The number of the newest commits that the hook scans at most.
+    pub max_commits: i64,
+    /// The number of files of a commit that one git command reads at most.
+    pub max_docs_per_commit: usize,
+}
+
+impl CommitHookConfig {
+    /// Reads the settings. `max_commits` is `GITGUARDIAN_MAX_COMMITS_FOR_HOOK` if
+    /// it is an integer other than 0, else the config key `max_commits_for_hook`,
+    /// else 50. The group reports an invalid variable. `max_docs_per_commit` is
+    /// `GG_MAX_DOCS_PER_COMMIT`, or 20.
+    pub fn new(sources: &Sources) -> Result<Self, Error> {
+        Ok(Self {
+            max_commits: Self::max_commits(sources)?,
+            max_docs_per_commit: *sources
+                .setting(
+                    Setting::new()
+                        .variable("GG_MAX_DOCS_PER_COMMIT")
+                        .default_value(DEFAULT_MAX_DOCS_PER_COMMIT),
+                )?
+                .value(),
+        })
+    }
+
+    fn max_commits(sources: &Sources) -> Result<i64, Error> {
+        let variable = sources
+            .setting::<String, _>(Setting::new().variable("GITGUARDIAN_MAX_COMMITS_FOR_HOOK"))?;
+        if let Some(max_commits) = variable
+            .value()
+            .and_then(|text| text.parse::<i64>().ok())
+            .filter(|max_commits| *max_commits != 0)
+        {
+            return Ok(max_commits);
+        }
+        let key = sources.setting(
+            Setting::new()
+                .key("max_commits_for_hook")
+                .default_value(DEFAULT_MAX_COMMITS_FOR_HOOK),
+        )?;
+        Ok(*key.value())
+    }
+}
 
 #[derive(Debug, Default, Args)]
 pub struct SecretScanArgs {
@@ -35,6 +137,9 @@ pub struct SecretScanArgs {
     /// Exclude results from a detector.
     #[arg(long, short = 'b', value_name = "DETECTOR", global = true)]
     pub banlist_detector: Vec<String>,
+    /// Display full details about the dashboard incident if one is found (JSON and SARIF formats only). Requires the 'incidents:read' scope.
+    #[arg(long, global = true)]
+    pub with_incident_details: bool,
     /// Do not ignore any secret. Possible ignore-reason is shown as well.
     #[arg(long, global = true)]
     pub all_secrets: bool,
@@ -69,10 +174,20 @@ impl SecretScanArgs {
 
         let prereceive_remediation_message = sources
             .setting::<String, _>(Setting::new().key("secret.prereceive_remediation_message"))?;
-        let source_uuid = sources.setting::<Uuid, _>(
+        let source_uuid = sources.setting::<SourceUuid, _>(
             Setting::new()
                 .option("source_uuid")
                 .key("secret.source_uuid"),
+        )?;
+        let fail_on_server_error = sources.flag(
+            Setting::new()
+                .key("secret.fail_on_server_error")
+                .default_value(true),
+        );
+        let ai_hook_failure_policy = sources.setting(
+            Setting::new()
+                .key("secret.ai_hook_failure_policy")
+                .default_value(AiHookFailurePolicy::default()),
         )?;
         let maximum_document_size = sources.setting(Setting::new().variable("GG_MAX_DOC_SIZE"))?;
         let maximum_documents_per_scan = sources.setting(Setting::new().variable("GG_MAX_DOCS"))?;
@@ -96,22 +211,48 @@ impl SecretScanArgs {
             show_secrets: flag("show_secrets", "secret.show_secrets"),
             ignored_detectors: ignored_detectors.all().flatten().cloned().collect(),
             ignored_matches: ignored_matches.all().flatten().cloned().collect(),
-            ignored_paths: ignored_paths.all().flatten().cloned().collect(),
+            ignored_paths: ignored_paths
+                .all()
+                .flatten()
+                .cloned()
+                .chain(DEFAULT_IGNORED_PATHS.map(str::to_string))
+                .collect(),
             ignore_known_secrets: flag("ignore_known_secrets", "secret.ignore_known_secrets"),
-            with_incident_details: false,
+            with_incident_details: flag("with_incident_details", "secret.with_incident_details"),
             all_secrets: flag("all_secrets", "secret.all_secrets"),
             prereceive_remediation_message: prereceive_remediation_message
                 .value()
                 .cloned()
                 .unwrap_or_default(),
-            source_uuid: source_uuid.value().copied(),
+            source_uuid: source_uuid.value().map(|uuid| uuid.0),
             filename_only: flag("filename_only", "secret.filename_only"),
+            fail_on_server_error: *fail_on_server_error.value(),
+            ai_hook_failure_policy: *ai_hook_failure_policy.value(),
             maximum_document_size: maximum_document_size.value().copied(),
             maximum_documents_per_scan: maximum_documents_per_scan.value().copied(),
             maximum_workers: (*maximum_workers.value()).min(cpu_count),
         })
     }
 }
+
+/// The UUID of a custom source.
+#[derive(Debug, Clone, Copy)]
+struct SourceUuid(Uuid);
+
+impl FromStr for SourceUuid {
+    type Err = InvalidSourceUuid;
+
+    fn from_str(text: &str) -> Result<Self, InvalidSourceUuid> {
+        Uuid::parse_str(text)
+            .map(Self)
+            .map_err(|_| InvalidSourceUuid)
+    }
+}
+
+/// A source UUID that is not a UUID.
+#[derive(Debug, thiserror::Error)]
+#[error("source-uuid must be a valid UUID")]
+struct InvalidSourceUuid;
 
 #[cfg(test)]
 mod tests {
@@ -122,7 +263,8 @@ mod tests {
 
     /// GIVEN ignore lists in the config file and on the command line
     /// WHEN the secret config is built
-    /// THEN each list holds the values of both.
+    /// THEN each list holds the values of both, and the ignored paths also hold the
+    /// default patterns.
     #[test]
     fn ignore_lists_merge_the_file_and_the_command_line() {
         let config = secret_config(
@@ -135,10 +277,12 @@ mod tests {
             config.ignored_detectors,
             BTreeSet::from(["AWS Keys".to_string(), "Generic Password".to_string()])
         );
-        assert_eq!(
-            config.ignored_paths,
-            BTreeSet::from(["dist/**".to_string(), "vendor/**".to_string()])
-        );
+        let expected_paths: BTreeSet<String> = ["dist/**", "vendor/**"]
+            .into_iter()
+            .chain(DEFAULT_IGNORED_PATHS)
+            .map(str::to_string)
+            .collect();
+        assert_eq!(config.ignored_paths, expected_paths);
         assert_eq!(
             config.ignored_matches,
             [IgnoredMatch {

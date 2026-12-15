@@ -1,0 +1,8 @@
+# The current repository sets its own core.hooksPath, which takes precedence
+# over the global one: a warning, the run still succeeds.
+setup:
+  - [git, init]
+  - [git, config, core.hooksPath, .husky]
+command: [machine, setup, --no-ai-hooks, --no-plugins, --no-honeytokens]
+env:
+  GGSHIELD_NO_ENDPOINT_REGISTRATION: '1'

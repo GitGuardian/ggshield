@@ -1,0 +1,4 @@
+# The saved token has expired: it is removed from the configuration without the
+# revoke request, which the server would refuse (api_calls.yaml is absent).
+command: [auth, logout]
+env: { GITGUARDIAN_API_KEY: null }

@@ -5,6 +5,7 @@ import pytest
 
 from ggshield.core.config.utils import (
     find_local_config_path,
+    load_yaml_dict,
     remove_common_dict_items,
     remove_url_trailing_slash,
     replace_dash_in_keys,
@@ -143,3 +144,42 @@ def test_find_config_in_root(tmp_path: Path):
 
     with cd(str(dir_path)):
         assert find_local_config_path() == config_path
+
+
+@pytest.mark.parametrize("strict_mapping", [False, True])
+@pytest.mark.parametrize(
+    "content",
+    [
+        pytest.param("exit_zero: *undefined\n", id="undefined-alias"),
+        pytest.param("exit_zero: !!python/name:os.system\n", id="python-tag"),
+        pytest.param("exit_zero: true\x01\n", id="control-character"),
+    ],
+)
+def test_load_yaml_dict_invalid_yaml(
+    tmp_path: Path, content: str, strict_mapping: bool
+):
+    """
+    GIVEN a YAML file that PyYAML cannot load, for another reason than a syntax error
+    WHEN load_yaml_dict() reads it
+    THEN it raises a ValueError naming the file, as for a syntax error
+    """
+    path = tmp_path / "config.yaml"
+    path.write_bytes(content.encode())
+
+    with pytest.raises(ValueError, match="is not a valid YAML file") as exc_info:
+        load_yaml_dict(path, strict_mapping=strict_mapping)
+    assert str(path) in str(exc_info.value)
+
+
+def test_load_yaml_dict_several_documents(tmp_path: Path):
+    """
+    GIVEN a YAML file with several documents
+    WHEN load_yaml_dict() reads it
+    THEN it raises a ValueError naming the file
+    """
+    path = tmp_path / "config.yaml"
+    path.write_text("exit_zero: true\n---\nexit_zero: false\n")
+
+    with pytest.raises(ValueError, match="is not a valid YAML file") as exc_info:
+        load_yaml_dict(path)
+    assert str(path) in str(exc_info.value)

@@ -1,0 +1,3 @@
+{"type": "github_issue", "id": "https://github.com/foo/bar/issues/2", "documents": [{"id": "https://github.com/foo/bar/issues/2", "content": "Typo in the README", "authors": [{"id": "user"}]}, {"id": "https://github.com/foo/bar/issues/2#issuecomment-7", "content": "Fixed, thanks", "authors": [{"id": "user"}]}]}
+
+{"type": "github_issue", "id": "https://github.com/foo/bar/issues/1", "documents": [{"id": "https://github.com/foo/bar/issues/1", "content": "Deploy fails on staging", "authors": [{"id": "user"}]}, {"id": "https://github.com/foo/bar/issues/1#issuecomment-42", "content": "Try with GITHUB_CLIENT_SECRET=7dfc7a8b97409e216c35b21e4008938d599def9a", "authors": [{"id": "user"}]}]}

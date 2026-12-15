@@ -1,0 +1,6 @@
+# The global git config cannot be parsed: git cannot be pointed at the hooks,
+# and each hook install fails on the same git error. The error names the git
+# executable, which depends on the machine: only the warnings are checked.
+command: [machine, setup, --no-ai-hooks, --no-plugins, --no-honeytokens]
+env:
+  GGSHIELD_NO_ENDPOINT_REGISTRATION: '1'

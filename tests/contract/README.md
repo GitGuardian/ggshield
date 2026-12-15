@@ -50,18 +50,54 @@ command runs with umask 022, so modes are the same on every machine. Modes are n
 command: [api-status, --json]
 setup: # optional; commands run in {{work}} before it (git only for now)
   - [git, init]
-env: # optional; a null value unsets the variable
+cwd: src # optional; folder of {{work}} the command runs in (relative, no placeholder); setup runs in {{work}}
+env: # optional; for the command only, not for setup; a null value unsets the variable
   GITGUARDIAN_INSTANCE: null
 stdin: '...' # optional
 record_api: false # optional: api_calls.yaml is hand-written, see below
+browser: # optional: the harness answers a web login, see "OAuth logins"
+  code: contract-test-code
+skip_on_windows: hidden prompts read the console on Windows # optional
+program: git # optional: runs `git <command>` instead of ggshield, see "Git hooks"
 ```
 
 Placeholders, replaced as plain text in the command, env, stdin and text files
 of `work/`, and turned back into placeholders in the outputs: `{{work}}`,
 `{{home}}`, `{{config}}`, `{{cache}}`, `{{data}}` (ggshield's folders),
-`{{tmp}}` (the test's temporary root, also `TMPDIR`) and `{{mock_url}}`. The
+`{{tmp}}` (the test's temporary root, also `TMPDIR`), `{{mock_url}}` and
+`{{ggshield_version}}` (`__version__`, which reports such as SARIF name). The
 most specific placeholder wins: a file in the cache shows as `{{cache}}/...`,
-not `{{tmp}}/cache/...`.
+not `{{tmp}}/cache/...`. A value URL-encoded (a URL inside a query) is turned
+back into its own placeholder, `{{mock_url:urlencoded}}` for example, so the
+encoding is still compared. OAuth logins add three placeholders, for values
+that change on every run: see "OAuth logins".
+
+The identity of the machine, which `honeytoken plant` sends in `machine_info`,
+shows as `{{machine_id}}` (the hardware id ggshield derives) and `{{hostname}}`.
+The sandbox's `~/.ggshield/machine_id` is created beforehand with a fixed id,
+so the command does not write it on a machine without a hardware id. When the
+command fails to read the hardware id (on Windows, WMIC and PowerShell may
+time out under load), it sends the fixed one: both show as `{{machine_id}}`. The user
+is the same everywhere: `LOGNAME`, `USER`, `LNAME` and `USERNAME` are set to
+`contract-user`, which Python's `getpass.getuser()` reads before asking the OS
+(a Rust port must read them too).
+
+`{{command_id}}` only appears in outputs. ggshield sends a random id in the
+`GGShield-Command-Id` header on every run, and JSON output repeats it. When the
+command sent exactly one id to the mock, that id shows as `{{command_id}}` in
+outputs and written files.
+
+## Git hooks
+
+A hook command (`secret scan pre-push`) can also be run as git runs it. With
+`program: git`, the command runs `git` instead of ggshield, `git push` for
+example. The hook script, in `work/`, calls `{{ggshield_command}}`: the
+ggshield under test, as a shell command line (`<python> -m ggshield` or the
+Rust binary, with forward slashes, since git runs hooks with `sh` on Windows
+too). `{{ggshield}}` is another value: the path ggshield writes into the hooks
+it installs, which Python cannot run on its own. Setup points `core.hooksPath` to the script's folder, and the script
+must be executable. A remote is a bare repository in `{{tmp}}`, which is not
+compared.
 
 ## Running
 
@@ -92,6 +128,11 @@ on all three.
   API fails, or a path has no entry under `response_json` in `scrub.yaml`
   (`{}` when its answer holds nothing to replace), the test fails and
   nothing is saved.
+- A `response_json` rule in `scrub.yaml` names a field by its path in the
+  answer: `version` for a top-level field, `[].policy_breaks[].incident_url`
+  for a field inside lists, where `[]` stands for every item. A missing field
+  is skipped. An empty value (`null`, `""`) is kept, as it can carry meaning,
+  such as an unknown secret that has no incident.
 - Tests with `record_api: false` keep their hand-written `api_calls.yaml`
   (error answers the real API never gives a valid key: 401, 403, an HTML
   page): `--record-api` records their expected output like `--record`.
@@ -106,6 +147,52 @@ Use fabricated secrets only (or GitGuardian's test tokens). `work/`,
 They are also kept byte for byte: pre-commit formatters skip them and
 `.gitattributes` turns off line-ending conversion.
 
+## OAuth logins
+
+`auth login` gets a token in two steps: the user signs in on the dashboard, which
+gives a code, then ggshield exchanges the code for a token
+(`POST /v1/oauth/token`). The harness stands in for the user and the dashboard,
+so both login methods can be tested end to end.
+
+- `--method oob` prints an authorize URL and reads the code from stdin: give
+  it in `stdin`.
+- The web method prints the authorize URL, opens it in the browser, and waits
+  on a localhost server for the browser to come back with the code. With
+  `browser:` in `test.yaml`, the harness reads the URL as the command prints it
+  (stdout or stderr), and calls that server with the query parameters given
+  (`code: ...`, or `error: access_denied`), plus the `state` of the URL. Give
+  `state` to send another one, or `state: null` to send none. A list makes one
+  call per entry, in order (a forged call, then the genuine one). What the
+  server answers each call (a redirect to the dashboard's success or error page)
+  is saved as `browser` in `expected.yaml`.
+
+`BROWSER` is a Python script that writes down the URLs it is given (run as
+`<python> <script> %s`, so in a test with `browser:` the paths of Python and of
+the sandbox must have no space): the command must
+open the URL it printed, once, with `$BROWSER` (Python's `webbrowser` honours
+it; a Rust port must too). A command that opens a browser in a test without
+`browser:` fails. When the redirect_uri is not `http://localhost:<port>`, the
+command is stopped at once. Problems of this kind (no URL, a call that fails,
+the wrong URL opened) fail the test and are never recorded.
+
+PKCE values are random: the token request sends a `code_verifier` whose SHA-256
+is the `code_challenge` of the authorize URL. The mock replaces the verifier
+with `{{code_verifier}}` before matching the request, and the challenge shows as
+`{{code_challenge}}` in the outputs. What is checked instead, with the API
+calls: the two belong together (S256), have the format of RFC 7636, and the
+verifier is random (never sent twice in a pytest session).
+`{{callback_port}}` is the port of the web login's localhost server: only the
+port is replaced, so the host and the encoding around it are still compared.
+
+Form bodies (`a=1&b=2`, as in the token request) are compared as data, like
+JSON: field order and URL encoding don't matter.
+
+The command runs with no controlling terminal, so hidden prompts (the token
+of `--method token`, the code of `--method oob`) read stdin instead of waiting
+for the developer. On Windows, they read the console instead: tests marked with
+`skip_on_windows: <reason>` in `test.yaml` (those that reach a hidden prompt)
+are skipped there.
+
 ## Comparing
 
 Outputs are compared exactly after cleanup (colours, line endings, placeholders).
@@ -116,21 +203,49 @@ differ between Python and Rust, write `expected/expected.yaml` by hand:
 exit_code: 0
 stdout:
   contains: [--json, --instance]
+  absent: [--all]
 stderr: full
 ```
 
-`--record` updates the exit code and `full` outputs, and keeps `contains` lists.
+`absent` is optional and lists words that must not appear. It checks that a
+value stays hidden, such as a secret that must be masked: `contains` asks for
+its first characters, `absent` for the full value.
+
+When the two implementations print the same thing in two formats, and the
+difference is intended, `matches` takes regular expressions. Each one must match
+a part of the output; `^` and `$` match at each line. Give an example of both
+formats in the comment of `test.yaml` (`--record` rewrites `expected.yaml` and
+drops its comments):
+
+```yaml
+stderr:
+  matches: ['(\[D\]| DEBUG ThreadId\()']
+```
+
+A stream can have both `contains` and `matches`. Use `matches` only for an
+intended difference: it shows that each output is acceptable, not that both are
+the same.
+
+When the exit codes differ on purpose, `exit_code` takes the list of accepted
+codes, such as `exit_code: [128, 3]`. Give the reason in the comment of
+`test.yaml`.
+
+`--record` updates the exit code and `full` outputs, and keeps `contains`,
+`matches` and `absent` lists, and a list of exit codes that holds the code.
 
 On Windows, `\` and `/` are compared as the same character, in outputs and
 written files: Windows prints paths with `\` (`.git\hooks\pre-commit`), and
-recordings come from Linux or macOS. In JSON output and files compared as
+recordings come from Linux or macOS. An escaped `\\` reads as `/` too: git
+writes a path into its config files that way. In JSON output and files compared as
 `data`, this applies to the parsed strings, so JSON escapes are left alone. A `\`
 printed instead of a `/` is only caught on Linux and macOS.
 
 API requests must start with `/exposed`: ggshield treats the mock, on localhost,
 as a self-hosted instance. The mock removes the prefix, and `api_calls.yaml`
 stores paths without it. They must match `api_calls.yaml` (method, path, query,
-JSON body), in any order; an unexpected or missing call fails the test. The headers a call
+JSON body), in any order; an unexpected or missing call fails the test. Two
+forms that the API reads alike are equal: `True` and `true` in a query parameter,
+and a null member and a missing member in a JSON body. The headers a call
 lists are checked too: a value is compared exactly (`Token {{api_key}}`
 for the fake key), `'*'` only requires the header to be present, `null` requires it to be absent
 (`--record-api` writes `null` for the `absence_recorded` headers of

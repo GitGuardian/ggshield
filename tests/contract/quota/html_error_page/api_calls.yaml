@@ -1,0 +1,13 @@
+calls:
+- request:
+    method: GET
+    uri: /v1/quotas
+    headers:
+      Authorization: Token {{api_key}}
+      User-Agent: '*'
+    body: null
+  response:
+    status: 500
+    headers:
+      Content-Type: text/html
+    body: <html><body>Internal Server Error</body></html>

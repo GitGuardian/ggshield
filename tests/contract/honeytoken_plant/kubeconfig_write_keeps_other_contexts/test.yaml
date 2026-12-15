@@ -1,0 +1,4 @@
+# The kubeconfig already holds a real context, which stays current; its
+# comment is kept.
+command: [honeytoken, plant, --type, kubeconfig]
+record_api: false

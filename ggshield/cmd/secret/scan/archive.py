@@ -50,6 +50,7 @@ def archive_cmd(
         files, binary_paths = create_files_from_paths(
             paths=[temp_path],
             exclusion_regexes=ctx_obj.exclusion_regexes,
+            exclusion_root=temp_path,
             list_files_mode=ListFilesMode.ALL,
         )
         print_file_list(files, binary_paths)

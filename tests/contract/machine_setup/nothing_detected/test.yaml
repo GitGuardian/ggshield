@@ -1,0 +1,7 @@
+# Default run on an empty home: no AI assistant detected, global git hooks
+# installed in the data dir, plugin catalog refused over plain HTTP (skipped).
+# Honeytokens and endpoint registration send the hostname and machine id,
+# which differ per machine: left out (see END-1860).
+command: [machine, setup, --no-honeytokens]
+env:
+  GGSHIELD_NO_ENDPOINT_REGISTRATION: '1'

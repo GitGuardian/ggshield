@@ -1,0 +1,4 @@
+# GIT_CONFIG_GLOBAL names the global git config: core.hooksPath is written there.
+env:
+  GIT_CONFIG_GLOBAL: '{{home}}/custom.gitconfig'
+command: [install, -m, global]

@@ -1,0 +1,2 @@
+Git hooks
+Endpoints: skipped (disabled by GGSHIELD_NO_ENDPOINT_REGISTRATION)

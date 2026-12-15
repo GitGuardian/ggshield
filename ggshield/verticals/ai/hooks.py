@@ -25,7 +25,7 @@ from ggshield.core.filter import censor_match
 from ggshield.core.scan import Scannable, ScannerProtocol
 from ggshield.core.scan import SecretProtocol as Secret
 from ggshield.core.scanner_ui import create_message_only_scanner_ui
-from ggshield.core.text_utils import pluralize, translate_validity
+from ggshield.core.text_utils import pluralize
 from ggshield.utils.files import is_path_excluded
 from ggshield.utils.os import getenv_bool
 from ggshield.verticals.ai.mcp import is_mcp_activity_payload, send_mcp_activity
@@ -33,6 +33,7 @@ from ggshield.verticals.ai.mcp import is_mcp_activity_payload, send_mcp_activity
 from .agents import AGENTS
 from .cache import has_clean_verdict, store_clean_verdict, verdict_key
 from .models import (
+    SETUP_WARM_UP_SESSION_ID,
     Agent,
     EventType,
     HookPayload,
@@ -40,6 +41,8 @@ from .models import (
     Tool,
     markdown_hard_breaks,
 )
+from .probe import is_probing
+from .verify import load_pending
 
 
 AI_HOOK_FAILURE_POLICY_ENV_VAR = "GITGUARDIAN_AI_HOOK_FAILURE_POLICY"
@@ -87,6 +90,7 @@ TOOL_NAME_TO_TOOL = {
     "bash": Tool.BASH,  # Claude Code, Mistral Vibe
     "git_bash": Tool.BASH,  # Mistral Vibe
     "powershell": Tool.BASH,  # Mistral Vibe, on Windows
+    "process.start": Tool.BASH,  # Mistral Vibe 3, background process
     "run_in_terminal": Tool.BASH,  # Copilot
     "read": Tool.READ,  # Claude/Cursor
     "read_file": Tool.READ,  # Copilot
@@ -301,6 +305,7 @@ def parse_hook_input(raw_content: str) -> list[HookPayload]:
             raw=data,
             timestamp=timestamp,
             read_range=read_range,
+            cwd=cwd,
         )
     )
 
@@ -350,11 +355,20 @@ def emit_cannot_scan_response(stdin_content: str, error: Exception, fail: bool) 
 
 
 def _cannot_scan_warning(error: Exception) -> str:
+    reason, remediation = _cannot_scan_reason_and_remediation(error)
+    return f"{reason} — this action was NOT scanned for secrets. {remediation}"
+
+
+def cannot_scan_reason(error: Exception) -> str:
+    """Why an event went unscanned, without the remediation."""
+    return _cannot_scan_reason_and_remediation(error)[0]
+
+
+def _cannot_scan_reason_and_remediation(error: Exception) -> Tuple[str, str]:
     if isinstance(error, UnrecognizedAgentError):
         return (
-            "ggshield does not recognize the AI agent that called it — this action "
-            "was NOT scanned for secrets. Update ggshield, as this agent may need a "
-            "newer version."
+            "ggshield does not recognize the AI agent that called it",
+            "Update ggshield, as this agent may need a newer version.",
         )
     cause = error.__cause__ if isinstance(error, AuthError) else None
     failure = cause.failure if isinstance(cause, KeystoreError) else None
@@ -388,12 +402,14 @@ def _cannot_scan_warning(error: Exception) -> str:
         detail = str(error).splitlines()[0] if str(error) else error.__class__.__name__
         reason = f"ggshield could not scan ({detail})"
         remediation = "Run 'ggshield api-status' to diagnose."
-    return f"{reason} — this action was NOT scanned for secrets. {remediation}"
+    return reason, remediation
 
 
 def _parse_tool(data: Dict[str, Any]) -> Tool:
     """Parse the tool name."""
-    tool_name = data.get("tool_name", "").lower()
+    # Vibe 3 hands hooks its built-in tools as `file_system.read_file` and
+    # `file_system.bash`, while the model sees the bare names.
+    tool_name = data.get("tool_name", "").lower().removeprefix("file_system.")
     if tool_name.startswith("mcp"):
         return Tool.MCP
     return TOOL_NAME_TO_TOOL.get(tool_name, Tool.OTHER)
@@ -407,13 +423,106 @@ def _detect_agent(data: Dict[str, Any]) -> Agent:
     raise UnrecognizedAgentError()
 
 
-def build_agent_headers(content: str) -> Dict[str, str]:
-    """Additional headers to identify the agent."""
+def is_setup_warm_up(content: str) -> bool:
+    """Whether this is the `machine setup` event, which only reads the token."""
     try:
-        agent = _detect_agent(json.loads(content))
-        return {"Agent-Name": agent.name}
+        data = json.loads(content)
+    except ValueError:
+        return False
+    return isinstance(data, dict) and data.get("session_id") == SETUP_WARM_UP_SESSION_ID
+
+
+def is_agent_invoked(data: Dict[str, Any]) -> bool:
+    """Whether an agent ran this hook. Only these scans carry the hook context."""
+    return data.get("session_id") != SETUP_WARM_UP_SESSION_ID and not is_probing()
+
+
+def _header_value(value: str) -> Optional[str]:
+    """`value` if it can be sent as a header as is, else None.
+
+    Same rule as the native hook: latin-1, no control character, no surrounding
+    whitespace. Anything else is dropped rather than sent mangled.
+    """
+    if not value or value != value.strip():
+        return None
+    if any(
+        ord(c) > 0xFF or ord(c) == 0x7F or (ord(c) < 0x20 and c != "\t") for c in value
+    ):
+        return None
+    return value
+
+
+def _first_str(data: Dict[str, Any], *keys: str) -> str:
+    """The first of `keys` holding a non-empty string, as the native hook reads them."""
+    for key in keys:
+        if isinstance(value := data.get(key), str) and value:
+            return value
+    return ""
+
+
+def _mcp_server(tool_name: str) -> str:
+    """The MCP server a tool name spells out, or "" when only discovery could tell."""
+    if tool_name.startswith("mcp__"):
+        return "__".join(tool_name.split("__")[1:-1])
+    if tool_name.startswith("@") and "/" in tool_name:
+        return tool_name[1:].partition("/")[0]
+    return ""
+
+
+# File-writing tools, as captured from each agent: Claude Code and Copilot CLI,
+# Codex, Kiro CLI, Kiro IDE and Mistral Vibe.
+_WRITE_TOOL_NAMES = {
+    "edit",
+    "write",
+    "apply_patch",
+    "fs_write",
+    "str_replace",
+    "file_system.search_replace",
+}
+
+
+def _tool_class(tool: Optional[Tool], tool_name: str) -> str:
+    """shell, read, write, mcp or other; "" for an event without a tool."""
+    if tool is None:
+        return ""
+    if tool == Tool.OTHER:
+        return "write" if tool_name.lower() in _WRITE_TOOL_NAMES else "other"
+    return {Tool.BASH: "shell", Tool.READ: "read", Tool.MCP: "mcp"}[tool]
+
+
+def build_agent_headers(content: str) -> Dict[str, str]:
+    """Headers naming the agent and, when an agent ran the hook, the event context.
+
+    Never tool input or file content: only names and ids the payload carries.
+    """
+    try:
+        data = json.loads(content)
+        agent = _detect_agent(data)
     except Exception:
         return {}
+    headers = {"Agent-Name": agent.name}
+    if not is_agent_invoked(data):
+        return headers
+    tool_name = _first_str(data, "tool_name")
+    try:
+        # The event itself is the last payload, as the scan sees it.
+        tool = parse_hook_input(content)[-1].tool
+    except Exception:
+        tool = None
+    context = {
+        "Hook-Origin": "agent",
+        "Hook-Event": _first_str(data, "hook_event_name", "hookEventName"),
+        "Tool-Name": tool_name,
+        "Tool-Class": _tool_class(tool, tool_name),
+        "MCP-Server": _mcp_server(tool_name),
+        # Cursor names its session a conversation.
+        "Session-Id": _first_str(data, "session_id", "conversation_id"),
+        "Model": _first_str(data, "model"),
+    }
+    for name, value in context.items():
+        if (sendable := _header_value(value)) is not None:
+            headers[name] = sendable
+    return headers
 
 
 def _parse_user_prompt(
@@ -441,6 +550,7 @@ def _parse_user_prompt(
                 agent=agent,
                 raw={},
                 timestamp=timestamp,
+                cwd=cwd,
             )
         )
     return payloads
@@ -470,6 +580,7 @@ def _parse_command(
                 agent=agent,
                 raw={},
                 timestamp=timestamp,
+                cwd=cwd,
             )
         )
     return payloads
@@ -523,7 +634,7 @@ def _send_desktop_notification(title: str, message: str) -> None:
 # detected secrets, see _post_remediation_steps().
 
 _USER_PROMPT_TEMPLATE = """\
-**🚨 Detected {count} {secrets} in your prompt 🚨**
+**🛡️ Detected {count} {secrets} in your prompt 🛡️**
 {secret_lines}
 
 The prompt was not sent to the agent and the {secrets} {were} not leaked.
@@ -537,7 +648,7 @@ The prompt was not sent to the agent and the {secrets} {were} not leaked.
 {agent_instructions}"""
 
 _PRE_BASH_TEMPLATE = """\
-**🚨 Detected {count} {secrets} in the command 🚨**
+**🛡️ Detected {count} {secrets} in the command 🛡️**
 {secret_lines}
 
 The command was not executed and the {secrets} {were} not leaked.
@@ -550,7 +661,7 @@ The command was not executed and the {secrets} {were} not leaked.
 {agent_instructions}"""
 
 _PRE_READ_TEMPLATE = """\
-**🚨 Detected {count} {secrets} in {identifier} 🚨**
+**🛡️ Detected {count} {secrets} in {identifier} 🛡️**
 {secret_lines}
 
 The file content was not shown to the agent and the {secrets} {were} not leaked.
@@ -564,7 +675,7 @@ The file content was not shown to the agent and the {secrets} {were} not leaked.
 {agent_instructions}"""
 
 _PRE_OTHER_TEMPLATE = """\
-**🚨 Detected {count} {secrets} in the tool input 🚨**
+**🛡️ Detected {count} {secrets} in the tool input 🛡️**
 {secret_lines}
 
 The tool call was not executed and the {secrets} {were} not leaked.
@@ -618,7 +729,7 @@ The {secrets} {were} exposed to the AI agent and may persist in conversation log
 # A file change the agent made: its output never reached the model, and the hook
 # redacted it from the stored transcript (see Agent.is_file_change).
 _POST_FILE_CHANGE_TEMPLATE = """\
-**🚨 Detected {count} {secrets} in {file_path} 🚨**
+**🛡️ Detected {count} {secrets} in {file_path} 🛡️**
 {secret_lines}
 
 The agent's change to this file went through, and its result did not reach the model.
@@ -639,6 +750,13 @@ _POST_TEMPLATES: Dict[Optional[Tool], str] = {
 }
 
 
+def _content_or_empty(scannable: Scannable) -> str:
+    try:
+        return scannable.content
+    except Exception:
+        return ""
+
+
 def _tool_file_path(payload: HookPayload) -> str:
     """The path the agent sent in `tool_input`, else the payload identifier."""
     tool_input = payload.raw.get("tool_input")
@@ -646,21 +764,44 @@ def _tool_file_path(payload: HookPayload) -> str:
     return path if isinstance(path, str) else payload.identifier
 
 
-def _secret_lines(secrets: List[Secret], escape_markdown: bool) -> List[str]:
-    """One line per secret, plus its incident URL when it is a known secret:
+_VALIDITY_WORDS = {
+    "unknown": "GitGuardian does not know whether it works",
+    "cannot_check": "GitGuardian cannot check whether it works",
+    "no_checker": "GitGuardian cannot check whether it works",
+    "failed_to_check": "GitGuardian failed to check whether it works",
+    "not_checked": "GitGuardian has not checked whether it works",
+    "invalid": "it does not work",
+    "valid": "it works",
+}
 
-    - Generic High Entropy Secret (**valid**): byIvS••••TXHU
+# The only detector whose trigger the reason line describes: a random-looking
+# value is reported next to a name like `api_key`, not on its own.
+_GENERIC_HIGH_ENTROPY_DETECTOR = "Generic High Entropy Secret"
+_GENERIC_REASON_LINE = (
+    "    Reported as a random-looking value next to a name like `api_key` or `token`."
+)
+
+
+def _secret_lines(secrets: List[Secret], escape_markdown: bool) -> List[str]:
+    """One line per secret, plus why a generic one was reported and its incident
+    URL when it is a known secret:
+
+    - Generic High Entropy Secret (**it works**): byIvS••••TXHU
+      Reported as a random-looking value next to a name like `api_key` or `token`.
       Incident URL: https://dashboard.gitguardian.com/workspace/1/incidents/9
     """
     lines: List[str] = []
     for secret in secrets:
-        validity = translate_validity(secret.validity).lower()
-        if validity == "valid":
+        validity_id = "unknown" if secret.validity is None else secret.validity
+        validity = _VALIDITY_WORDS.get(validity_id, validity_id.lower())
+        if validity_id == "valid":
             validity = f"**{validity}**"
         match_str = ", ".join(censor_match(m) for m in secret.matches)
         if escape_markdown:
             match_str = match_str.replace("*", "•")
         lines.append(f"  - {secret.detector_display_name} ({validity}): {match_str}")
+        if secret.detector_display_name == _GENERIC_HIGH_ENTROPY_DETECTOR:
+            lines.append(_GENERIC_REASON_LINE)
         if secret.known_secret and secret.incident_url:
             lines.append(f"    Incident URL: {secret.incident_url}")
     return lines
@@ -707,9 +848,9 @@ def _this_is_a_false_positive(secrets: Sequence[Secret]) -> str:
             "this is a false positive", len(unchecked), "these are false positives"
         )
     return pluralize(
-        "the secret not marked valid is a false positive",
+        "the secret not marked as working is a false positive",
         len(unchecked),
-        "the secrets not marked valid are false positives",
+        "the secrets not marked as working are false positives",
     )
 
 
@@ -759,7 +900,7 @@ def _notification_hint(secrets: Sequence[Secret], valid_elsewhere: bool = False)
     if len(unchecked) < len(secrets) or valid_elsewhere:
         return (
             f"If {this_is_a_false_positive}, do not run ggshield secret ignore "
-            "--last-found: it would also ignore any secret marked valid."
+            "--last-found: it would also ignore any secret marked as working."
         )
     return f"If {this_is_a_false_positive}, run: ggshield secret ignore --last-found"
 
@@ -785,6 +926,8 @@ class AIHookScanner:
     ):
         self.scanner = scanner
         self.exclusion_regexes = exclusion_regexes or set()
+        # How the last scan() ended, for the hook status.
+        self.outcome = "skipped"
 
     def _is_excluded(self, payload: HookPayload) -> bool:
         """Whether `secret.ignored_paths` covers what this payload would scan.
@@ -792,14 +935,21 @@ class AIHookScanner:
         READ only: every other tool's identifier is a command or a content hash,
         which a path pattern must not be tested against. A USER_PROMPT
         @-mention is a READ too, so both ways of naming a file are covered.
+
+        The path is tested relative to the event's cwd, the project the patterns
+        are written for: tested as an absolute path, `tmp/**` would exclude
+        every file of a project stored under `/tmp`.
         """
         if not self.exclusion_regexes or payload.tool != Tool.READ:
             return False
-        return is_path_excluded(payload.identifier, self.exclusion_regexes)
+        return is_path_excluded(
+            payload.identifier, self.exclusion_regexes, root=payload.cwd or None
+        )
 
     def scan(self, content: str) -> int:
         """Scan the content, print the result and return the exit code."""
-        if content.strip() and has_already_been_seen(content):
+        if content.strip() and not is_probing() and has_already_been_seen(content):
+            self.outcome = "replayed"
             return 0
 
         try:
@@ -930,7 +1080,8 @@ class AIHookScanner:
                     scannable.filename,
                     content,
                 )
-                if content
+                # A probe must reach the API every time.
+                if content and not is_probing()
                 else None
             )
 
@@ -941,12 +1092,16 @@ class AIHookScanner:
             # catch that pair, as it debounces on the raw stdin payload, which differs
             # between the two events.
             if key and has_clean_verdict(key):
+                self.outcome = "scanned"
                 continue
 
             to_scan.append((index, scannable, key))
 
         if not to_scan:
             return results
+        # The only cost of `machine doctor --verify` on a normal run: one lookup.
+        verification = load_pending()
+        self.outcome = "scanned"
 
         # A batch is looked up by url, so each url must appear at most once per round;
         # a repeat waits for the next round. Today's parsers never repeat a url (BASH:
@@ -979,6 +1134,8 @@ class AIHookScanner:
                     # Scan said nothing about this document (skipped or degraded): not
                     # a verdict, so nothing to cache and nothing to block on.
                     continue
+                if verification:
+                    verification.record(payloads[index], _content_or_empty(scannable))
                 # One document can hold the same value twice (a Claude Code Edit
                 # output has the file and its diff); that is one secret to report,
                 # keyed like `ignored_matches`.

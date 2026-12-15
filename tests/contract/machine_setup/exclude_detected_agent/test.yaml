@@ -1,0 +1,13 @@
+# Claude Code is detected (~/.claude exists) but excluded: nothing is configured.
+command:
+  [
+    machine,
+    setup,
+    --exclude-agent,
+    claude-code,
+    --no-git-hooks,
+    --no-plugins,
+    --no-honeytokens,
+  ]
+env:
+  GGSHIELD_NO_ENDPOINT_REGISTRATION: '1'

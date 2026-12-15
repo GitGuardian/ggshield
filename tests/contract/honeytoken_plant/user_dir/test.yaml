@@ -1,0 +1,3 @@
+# --user-dir plants in another home, for the current user.
+command: [honeytoken, plant, --user-dir, '{{work}}/other-home']
+record_api: false

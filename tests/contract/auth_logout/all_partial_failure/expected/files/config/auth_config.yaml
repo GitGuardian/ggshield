@@ -1,0 +1,16 @@
+default_token_lifetime: null
+instances:
+- accounts:
+  - null
+  default_token_lifetime: null
+  name: null
+  url: {{mock_url}}
+- accounts:
+  - expire_at: null
+    token: contract-test-fake-token-other
+    token_name: other-token
+    type: PAT
+    workspace_id: 2
+  default_token_lifetime: null
+  name: null
+  url: http://localhost:9

@@ -1,0 +1,3 @@
+# The reconcile is refused (400): the error is printed, the run fails.
+command: [honeytoken, plant, --filename, ../escape]
+record_api: false

@@ -138,6 +138,9 @@ class HookResult:
         )
 
 
+# The `session_id` of the event `machine setup` sends to warm up the credential store.
+SETUP_WARM_UP_SESSION_ID = "ggshield-machine-setup"
+
 #: NAME_MAX and PATH_MAX. Nothing over them can name an existing file.
 _NAME_MAX = 255
 _PATH_MAX = 4096
@@ -167,6 +170,9 @@ class HookPayload:
     timestamp: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
     # Lines a Tool.READ is about to expose; None means the whole file.
     read_range: Optional[ReadRange] = None
+    # The event's working directory, the project secret.ignored_paths is relative
+    # to; "" when unknown.
+    cwd: str = ""
 
     @cached_property
     def scannable(self) -> Scannable:
@@ -319,6 +325,14 @@ class Agent(ABC):
     def post_install_warning(self, mode: Literal["local", "global"]) -> Optional[str]:
         """Warning to show after a successful install, if the assistant needs
         one more step before it will actually load the hooks."""
+        return None
+
+    def hooks_disabled_reason(self, project: Optional[Path]) -> Optional[str]:
+        """Which setting turns every hook off, if one does. None skips project settings."""
+        return None
+
+    def hook_approval_hint(self) -> Optional[str]:
+        """A hint that the agent may still wait for the user to approve its hook."""
         return None
 
     @property
@@ -550,6 +564,10 @@ class Agent(ABC):
         SQLite databases, etc.
         """
         return iter(())
+
+    hook_exec_form_on_windows: ClassVar[bool] = False
+    """Whether, on Windows, the hook is written as an executable and its
+    arguments, which the agent runs without a shell."""
 
     agent_activity_sources: ClassVar[List["ActivitySource"]] = []
     """Subclasses set this to the list of agent-activity sources they expose.

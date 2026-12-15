@@ -1,0 +1,7 @@
+Warning:   could not authenticate to GitGuardian: A GitGuardian API key is needed to use ggshield.
+To get one, authenticate to your dashboard by running:
+
+    ggshield auth login --instance {{mock_url}}
+
+Alternatively, set the GITGUARDIAN_API_KEY environment variable.
+Read the following documentation for more information: https://docs.gitguardian.com/ggshield-docs/reference/auth/login

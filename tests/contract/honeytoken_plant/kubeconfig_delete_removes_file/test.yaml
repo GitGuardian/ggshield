@@ -1,0 +1,3 @@
+# The only context of the kubeconfig is revoked: the file is deleted.
+command: [honeytoken, plant, --type, kubeconfig]
+record_api: false

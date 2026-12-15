@@ -1,4 +1,5 @@
 //! The exit codes of ggshield, and how the configuration of a command changes them.
+use crate::config::{Boolish, Setting, Sources};
 use crate::error::{Cause, Error};
 
 /// The exit codes of the ggshield command
@@ -11,17 +12,24 @@ pub enum ExitCode {
     HookBlock,
     AuthenticationFailure,
     ServerUnavailable,
+    MachineTokensUnavailable,
+    MachineRefused,
+    NoUsableMachineToken,
     GenericFailure,
+    Aborted,
 }
 
 impl From<ExitCode> for i32 {
     fn from(code: ExitCode) -> Self {
         match code {
             ExitCode::Success => 0,
-            ExitCode::ScanFoundProblems | ExitCode::HookInputFailure => 1,
+            ExitCode::ScanFoundProblems | ExitCode::HookInputFailure | ExitCode::Aborted => 1,
             ExitCode::UsageFailure | ExitCode::HookBlock => 2,
             ExitCode::AuthenticationFailure => 3,
             ExitCode::ServerUnavailable => 4,
+            ExitCode::MachineTokensUnavailable => 5,
+            ExitCode::MachineRefused => 6,
+            ExitCode::NoUsableMachineToken => 7,
             ExitCode::GenericFailure => 128,
         }
     }
@@ -45,15 +53,49 @@ impl Default for ExitCodePolicy {
     }
 }
 
+/// The error of a failed command and the exit code that its policy gives it.
+#[derive(Debug)]
+pub struct Failure {
+    pub error: Error,
+    pub code: ExitCode,
+}
+
 impl ExitCodePolicy {
-    /// Returns the exit code of a command that finished with `result`.
-    pub fn apply_to(&self, result: &Result<ExitCode, Error>) -> ExitCode {
+    /// Returns the policy of a scan command, with `exit_zero` from `sources`.
+    ///
+    /// Fails if `GITGUARDIAN_EXIT_ZERO` is not a `Boolish`. An empty variable counts
+    /// as unset.
+    pub fn new(sources: &Sources) -> Result<Self, Error> {
+        let exit_zero = sources
+            .setting(
+                Setting::new()
+                    .option("exit_zero")
+                    .variable("GITGUARDIAN_EXIT_ZERO")
+                    .ignore_empty_variable()
+                    .key("exit_zero")
+                    .default_value(Boolish(false)),
+            )
+            .map_err(|error| error.context("option --exit-zero"))?;
+        Ok(Self {
+            exit_zero: exit_zero.value().0,
+            ..Self::default()
+        })
+    }
+
+    /// Returns the exit code of a command that finished with `result`. A failure
+    /// keeps its error, which `main` prints. If the server is unavailable and the
+    /// policy does not fail on it, the code is `Success` and the error says that
+    /// the checks are skipped.
+    pub fn apply(&self, result: Result<ExitCode, Error>) -> Result<ExitCode, Failure> {
         match result {
-            Ok(ExitCode::ScanFoundProblems) if self.exit_zero => ExitCode::Success,
-            Ok(code) => *code,
-            Err(error) => match Self::exit_code_of(error) {
-                ExitCode::ServerUnavailable if !self.fail_on_server_error => ExitCode::Success,
-                code => code,
+            Ok(ExitCode::ScanFoundProblems) if self.exit_zero => Ok(ExitCode::Success),
+            Ok(code) => Ok(code),
+            Err(error) => match Self::exit_code_of(&error) {
+                ExitCode::ServerUnavailable if !self.fail_on_server_error => Err(Failure {
+                    error: error.context("Skipping ggshield checks."),
+                    code: ExitCode::Success,
+                }),
+                code => Err(Failure { error, code }),
             },
         }
     }
@@ -61,32 +103,63 @@ impl ExitCodePolicy {
     /// Returns the exit code that the cause of `error` leads to.
     ///
     /// Several scan failures lead to the exit code of the first one that is not a server
-    /// outage, so that `fail_on_server_error` cannot hide another failure.
+    /// outage, so that `fail_on_server_error` cannot hide another failure. A token
+    /// that a scan request rejected is a usage failure, as in the Python ggshield.
     fn exit_code_of(error: &Error) -> ExitCode {
         match error.cause() {
             Cause::ScanFailures(failures) => failures
                 .iter()
-                .map(Self::exit_code_of)
+                .map(|failure| match failure.cause() {
+                    Cause::Unauthorized => ExitCode::UsageFailure,
+                    _ => Self::exit_code_of(failure),
+                })
                 .find(|code| *code != ExitCode::ServerUnavailable)
                 .unwrap_or(ExitCode::ServerUnavailable),
+            Cause::DeploymentFailures(failures) => {
+                if failures
+                    .iter()
+                    .any(|failure| Self::exit_code_of(failure) == ExitCode::AuthenticationFailure)
+                {
+                    ExitCode::AuthenticationFailure
+                } else {
+                    ExitCode::GenericFailure
+                }
+            }
             Cause::HookInput(_) => ExitCode::HookInputFailure,
-            Cause::Unauthorized | Cause::CredentialStore(_) | Cause::TokenStore(_) => {
-                ExitCode::AuthenticationFailure
-            }
-            Cause::InvalidUrlScheme { .. } | Cause::Usage(_) | Cause::InvalidSetting(_) => {
-                ExitCode::UsageFailure
-            }
-            Cause::ServerUnavailable(_) => ExitCode::ServerUnavailable,
+            Cause::Unauthorized
+            | Cause::MissingApiKey
+            | Cause::AuthenticationExpired(_)
+            | Cause::CredentialStore(_)
+            | Cause::TokenStore(_)
+            | Cause::MachineMismatch => ExitCode::AuthenticationFailure,
+            Cause::InvalidUrlScheme { .. }
+            | Cause::Usage(_)
+            | Cause::InvalidSetting(_)
+            | Cause::NoTargetUsers => ExitCode::UsageFailure,
+            Cause::ServerUnavailable(_) | Cause::NotScanned(_) => ExitCode::ServerUnavailable,
+            Cause::Aborted => ExitCode::Aborted,
+            Cause::MachineTokensUnavailable => ExitCode::MachineTokensUnavailable,
+            Cause::MachineRefused(_) => ExitCode::MachineRefused,
+            Cause::NoUsableMachineToken => ExitCode::NoUsableMachineToken,
             Cause::UnrecognizedAgent
             | Cause::Config(_)
             | Cause::FileSystem(_)
+            | Cause::Input(_)
             | Cause::Output(_)
+            | Cause::InvalidJson { .. }
             | Cause::Tls(_)
             | Cause::UnexpectedResponse(_)
+            | Cause::Git(_)
             | Cause::Internal
             | Cause::Unsupported(_)
             | Cause::MissingScopes(_)
-            | Cause::ApiClient(_) => ExitCode::GenericFailure,
+            | Cause::PrivilegesRequired
+            | Cause::ApiClient(_)
+            | Cause::SourceNotFound
+            | Cause::QuotaLimitReached
+            | Cause::UnreadableScanResult
+            | Cause::Login(_)
+            | Cause::Failed(_) => ExitCode::GenericFailure,
         }
     }
 }
@@ -94,6 +167,7 @@ impl ExitCodePolicy {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::subcommands::auth::login::LoginError;
     use crate::subcommands::secret::scan::ai_hook::ApiError;
     use crate::subcommands::secret::scan::ai_hook::config::CredentialStoreError;
     use crate::utils::test_utils::status_error;
@@ -128,9 +202,11 @@ mod tests {
                 ExitCode::GenericFailure,
             ),
             (Cause::Internal, ExitCode::GenericFailure),
+            (Cause::Aborted, ExitCode::Aborted),
+            (LoginError::MachineToken.into(), ExitCode::GenericFailure),
             (
                 Cause::ScanFailures(vec![server_error().into(), Cause::Unauthorized.into()]),
-                ExitCode::AuthenticationFailure,
+                ExitCode::UsageFailure,
             ),
             (
                 Cause::ScanFailures(vec![server_error().into(), server_error().into()]),
@@ -153,16 +229,20 @@ mod tests {
             fail_on_server_error: false,
         };
 
+        let failure_code = |cause: Cause| {
+            policy
+                .apply(Err(Error::from(cause)))
+                .expect_err("failure")
+                .code
+        };
+
+        assert!(matches!(
+            policy.apply(Ok(ExitCode::ScanFoundProblems)),
+            Ok(ExitCode::Success)
+        ));
+        assert_eq!(failure_code(server_error()), ExitCode::Success);
         assert_eq!(
-            policy.apply_to(&Ok(ExitCode::ScanFoundProblems)),
-            ExitCode::Success
-        );
-        assert_eq!(
-            policy.apply_to(&Err(Error::from(server_error()))),
-            ExitCode::Success
-        );
-        assert_eq!(
-            policy.apply_to(&Err(Error::from(Cause::Unauthorized))),
+            failure_code(Cause::Unauthorized),
             ExitCode::AuthenticationFailure
         );
     }

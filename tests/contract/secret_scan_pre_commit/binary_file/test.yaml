@@ -1,0 +1,6 @@
+# Two binary files are staged next to a text file: a warning for data.dat,
+# nothing for logo.png, whose extension is known to be binary.
+setup:
+  - [git, init]
+  - [git, add, data.dat, logo.png, notes.txt]
+command: [secret, scan, pre-commit]

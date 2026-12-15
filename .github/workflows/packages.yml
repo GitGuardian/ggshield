@@ -2,6 +2,9 @@ name: Packages
 
 on:
   pull_request:
+    # The default types, plus ready_for_review: draft pull requests skip the
+    # jobs, and run them once marked ready.
+    types: [opened, synchronize, reopened, ready_for_review]
     paths-ignore:
       - '.pre-commit-config.yaml'
       - '.github/dependabot.yml'
@@ -26,6 +29,7 @@ permissions: {}
 
 jobs:
   build_os_packages:
+    if: github.event.pull_request.draft != true
     permissions:
       contents: read
     uses: ./.github/workflows/build_release_assets.yml

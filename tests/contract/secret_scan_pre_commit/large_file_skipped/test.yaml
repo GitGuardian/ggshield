@@ -1,0 +1,8 @@
+# GG_MAX_DOC_SIZE=10 is smaller than the staged file: the file is skipped, with
+# the reason in verbose mode, and no scan request is sent.
+setup:
+  - [git, init]
+  - [git, add, config.env]
+env:
+  GG_MAX_DOC_SIZE: '10'
+command: [secret, scan, pre-commit, -v]

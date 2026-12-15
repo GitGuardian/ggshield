@@ -1,0 +1,4 @@
+# --type kubeconfig: the context, cluster and user are written in a new
+# ~/.kube/config, which also gets current-context.
+command: [honeytoken, plant, --type, kubeconfig]
+record_api: false

@@ -1,0 +1,4 @@
+# --type all: a backend predating a type rejects the type field alone (400):
+# the type is skipped.
+command: [honeytoken, plant, --type, all]
+record_api: false

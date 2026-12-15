@@ -1,0 +1,16 @@
+# The repository has a remote with credentials and a port: the scan request
+# names it as github.com/example-org/example-repo.
+# Recorded with --record-api, then the header value was written by hand: a
+# recording keeps only its presence.
+setup:
+  - [git, init]
+  - [
+      git,
+      remote,
+      add,
+      origin,
+      'https://user:pass@github.com:443/example-org/example-repo.git',
+    ]
+  - [git, add, config.env]
+command: [secret, scan, pre-commit]
+record_api: false

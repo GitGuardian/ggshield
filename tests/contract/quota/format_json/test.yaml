@@ -1,0 +1,4 @@
+# `--format json` gives the same output as `--json`.
+command: [quota, --format, json]
+# api_calls.yaml is hand-written: a recorded answer would hold the usage of a workspace.
+record_api: false

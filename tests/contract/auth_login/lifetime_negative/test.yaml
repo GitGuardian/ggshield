@@ -1,0 +1,2 @@
+# --lifetime must be 0 or more.
+command: [auth, login, --method, oob, --lifetime, '-1']

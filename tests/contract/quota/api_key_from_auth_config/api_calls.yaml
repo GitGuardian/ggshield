@@ -1,0 +1,15 @@
+calls:
+- request:
+    method: GET
+    uri: /v1/quotas
+    headers:
+      Authorization: Token contract-test-fake-token-config
+      User-Agent: '*'
+    body: null
+  response:
+    status: 200
+    headers:
+      Content-Type: application/json
+      x-app-version: v0.0.0-test
+      x-secrets-engine-version: 0.0.0-test
+    body: '{"content": {"count": 1200, "limit": 5000, "remaining": 3800, "since": "2026-01-01"}}'

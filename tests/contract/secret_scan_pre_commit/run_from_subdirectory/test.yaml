@@ -1,0 +1,7 @@
+# Run from a subfolder of the repository: the staged file at the root is
+# scanned.
+setup:
+  - [git, init]
+  - [git, add, config.env]
+cwd: src
+command: [secret, scan, pre-commit]

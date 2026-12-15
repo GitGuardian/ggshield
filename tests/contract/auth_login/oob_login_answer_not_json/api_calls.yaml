@@ -1,0 +1,15 @@
+calls:
+- request:
+    method: POST
+    uri: /v1/oauth/token
+    headers:
+      Authorization: null
+      Content-Type: application/x-www-form-urlencoded
+    body: grant_type=authorization_code&code=contract-test-code&redirect_uri=urn:ietf:wg:oauth:2.0:oob&client_id=ggshield_oauth&code_verifier={{code_verifier}}&name=contract-test-token
+  response:
+    status: 200
+    headers:
+      Content-Type: text/html
+      x-app-version: v0.0.0-test
+      x-secrets-engine-version: 0.0.0-test
+    body: <html><body>Not the API</body></html>

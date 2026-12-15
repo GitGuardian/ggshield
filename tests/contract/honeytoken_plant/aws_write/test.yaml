@@ -1,0 +1,4 @@
+# Default type (aws): the reconcile answers a write, the profile is written in
+# ~/.aws/credentials and confirmed planted.
+command: [honeytoken, plant]
+record_api: false

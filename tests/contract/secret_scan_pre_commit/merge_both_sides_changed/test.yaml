@@ -1,0 +1,17 @@
+# A merge in progress where both branches changed settings.env, feature adding
+# a secret: the merged file differs from both sides, as a resolved conflict
+# does, so it is scanned and the secret reported.
+setup:
+  - [git, init]
+  - [git, add, settings.env]
+  - [git, commit, -m, base]
+  - [git, checkout, -q, -b, feature]
+  - [git, apply, --cached, feature.patch]
+  - [git, commit, -m, feature]
+  - [git, reset, -q, --hard]
+  - [git, checkout, -q, main]
+  - [git, apply, --cached, main.patch]
+  - [git, commit, -m, main]
+  - [git, reset, -q, --hard]
+  - [git, merge, --no-commit, --no-ff, feature]
+command: [secret, scan, pre-commit]

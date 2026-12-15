@@ -1,0 +1,4 @@
+
+> commit://staged/settings.env: 0 secrets detected
+>                               1 secret ignored - use the `--all-secrets` option to display it
+

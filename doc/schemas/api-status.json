@@ -14,7 +14,14 @@
       "description": "URL of the GitGuardian instance"
     },
     "instance_source": {
-      "enum": ["CMD_OPTION", "DOTENV", "ENV_VAR", "USER_CONFIG", "DEFAULT"],
+      "enum": [
+        "CMD_OPTION",
+        "DOTENV",
+        "ENV_VAR",
+        "USER_CONFIG",
+        "MACHINE_ENROLLMENT",
+        "DEFAULT"
+      ],
       "description": "Source the instance was read from"
     },
     "api_key_source": {

@@ -1,0 +1,5 @@
+# The SHA of the secret is in secret.ignored_matches: it is ignored.
+setup:
+  - [git, init]
+  - [git, add, config.env]
+command: [secret, scan, pre-commit]

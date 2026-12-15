@@ -1,0 +1,5 @@
+# Without --instance or GITGUARDIAN_INSTANCE, the instance of the local config
+# ({{work}}/.gitguardian.yaml) is logged out, not the default one.
+# --no-revoke: no API call.
+command: [auth, logout, --no-revoke]
+env: { GITGUARDIAN_API_KEY: null, GITGUARDIAN_API_URL: null }

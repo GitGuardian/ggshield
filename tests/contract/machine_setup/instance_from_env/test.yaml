@@ -1,0 +1,7 @@
+# GITGUARDIAN_INSTANCE sets where the plugin catalog is fetched from, as shown
+# by the refused plain HTTP URL.
+command: [machine, setup, --no-ai-hooks, --no-git-hooks, --no-honeytokens]
+env:
+  GGSHIELD_NO_ENDPOINT_REGISTRATION: '1'
+  GITGUARDIAN_API_URL: null
+  GITGUARDIAN_INSTANCE: '{{mock_url}}/other'

@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 from typing import Dict, List, Mapping, Optional
 
+from .machine_identity import USERNAME, USERNAME_VARIABLES
 from .sandbox import Sandbox
 
 
@@ -22,6 +23,7 @@ def build_env(
     sandbox: Sandbox,
     mock_url: str,
     extra: Optional[Mapping[str, Optional[str]]] = None,
+    browser: Optional[str] = None,
 ) -> Dict[str, str]:
     """A clean environment: nothing from the developer's machine leaks in."""
     env = {k: os.environ[k] for k in _INHERITED_VARIABLES if k in os.environ}
@@ -48,8 +50,15 @@ def build_env(
             # Not a terminal: no colours, no prompts expected
             "NO_COLOR": "1",
             "PYTHONIOENCODING": "utf-8",
+            # Python only: a hidden prompt without a terminal warns with the path
+            # of getpass.py, different on every machine. "Warning: Password input
+            # may be echoed." is still printed: tests allow it (see auth_login).
+            "PYTHONWARNINGS": "ignore::getpass.GetPassWarning",
             # Git: same commit hashes on every machine and run
             "GIT_CONFIG_NOSYSTEM": "1",
+            # Git stops looking for a repository at the sandbox, so a test
+            # without one never finds a repository above it
+            "GIT_CEILING_DIRECTORIES": str(sandbox.root),
             "GIT_AUTHOR_NAME": "Contract Test",
             "GIT_AUTHOR_EMAIL": "contract-test@example.com",
             "GIT_AUTHOR_DATE": "2026-01-01T00:00:00Z",
@@ -59,8 +68,14 @@ def build_env(
             "GIT_CONFIG_COUNT": "1",
             "GIT_CONFIG_KEY_0": "init.defaultBranch",
             "GIT_CONFIG_VALUE_0": "main",
+            # The user the command runs as, see machine_identity.py
+            **{name: USERNAME for name in USERNAME_VARIABLES},
         }
     )
+    if browser is not None:
+        # A web login opens a browser: run a script that writes the URL down
+        # instead (browser.py)
+        env["BROWSER"] = browser
     for key, value in (extra or {}).items():
         if value is None:
             env.pop(key, None)

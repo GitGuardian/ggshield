@@ -1,0 +1,15 @@
+exit_code: 0
+stdout:
+  contains:
+  - quota
+  - --format
+  - --json
+  - --instance
+  - --insecure
+  - --allow-self-signed
+  - --check-for-updates
+  - --no-check-for-updates
+  - --log-file
+  - --debug
+  - --verbose
+stderr: full

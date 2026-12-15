@@ -1,0 +1,2 @@
+Would plant for 1 user(s) [type=aws]:
+  contract-user  (uid -)  at {{home}}

@@ -1,0 +1,9 @@
+# --system with hooks written by ggshield 1.14.0 to 1.52.2 in the system hooks
+# folder: their generated block is replaced, the user's lines are kept.
+command:
+  [machine, setup, --system, --no-ai-hooks, --no-plugins, --no-honeytokens]
+env:
+  GGSHIELD_NO_ENDPOINT_REGISTRATION: '1'
+  GG_SYSTEM_DATA_DIR: '{{data}}/system'
+  GIT_CONFIG_SYSTEM: '{{config}}/system-gitconfig'
+  GIT_CONFIG_NOSYSTEM: null

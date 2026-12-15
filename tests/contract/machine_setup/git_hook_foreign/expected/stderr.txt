@@ -1,0 +1,1 @@
+Warning:   a non-ggshield global pre-commit hook is present; left untouched

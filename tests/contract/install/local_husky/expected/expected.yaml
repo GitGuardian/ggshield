@@ -1,0 +1,7 @@
+exit_code: 0
+stdout: full
+stderr: full
+files:
+  work/.husky/pre-commit: full
+file_modes:
+  work/.husky/pre-commit: '0700'

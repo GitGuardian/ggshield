@@ -1,0 +1,4 @@
+# --instance names an instance that is not in the configuration: the command
+# fails before any request, and the configuration is unchanged.
+command: [auth, logout, --instance, 'https://unknown.example.com']
+env: { GITGUARDIAN_API_KEY: null }

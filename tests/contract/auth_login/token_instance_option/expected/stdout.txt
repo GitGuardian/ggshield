@@ -1,0 +1,3 @@
+Authentication was successful.
+
+To make ggshield always use this instance, run "ggshield config set instance {{mock_url}}".
