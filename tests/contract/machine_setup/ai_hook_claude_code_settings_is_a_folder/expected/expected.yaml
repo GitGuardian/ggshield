@@ -2,5 +2,5 @@ exit_code: 1
 stdout: full
 stderr:
   matches:
-  - '(IsADirectoryError|PermissionError): '
+  - 'Error: cannot use the AI hook settings: '
   - \{\{home\}\}/+\.claude/+settings\.json
