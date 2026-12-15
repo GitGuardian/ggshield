@@ -133,6 +133,14 @@ mod tests {
             .and_then(|repository| local_hooks_dir(&repository));
         set_current_dir(previous).expect("leave the subdirectory");
 
-        assert_eq!(hooks_dir.expect("the hooks directory"), root.join(expected));
+        // The root as git spells it: `canonicalize` gives a verbatim `\\?\`
+        // path on Windows, which git does not.
+        let toplevel = Command::new("git")
+            .args(["rev-parse", "--show-toplevel"])
+            .current_dir(&root)
+            .output()
+            .expect("git runs");
+        let toplevel = PathBuf::from(String::from_utf8_lossy(&toplevel.stdout).trim());
+        assert_eq!(hooks_dir.expect("the hooks directory"), toplevel.join(expected));
     }
 }
