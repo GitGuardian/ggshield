@@ -1,6 +1,7 @@
 pub mod api_status;
 pub mod auth;
 pub mod honeytoken;
+pub mod install;
 pub mod machine;
 pub mod quota;
 pub mod secret;

@@ -1,6 +1,8 @@
 //! The exit codes of ggshield, and how the configuration of a command changes them.
 use crate::config::{Boolish, Setting, Sources};
 use crate::error::{Cause, Error};
+use crate::git::GitError;
+use crate::git_hooks::GitHookError;
 
 /// The exit codes of the ggshield command
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -17,13 +19,19 @@ pub enum ExitCode {
     NoUsableMachineToken,
     GenericFailure,
     Aborted,
+    /// A git hook could not be installed because its directory or its script
+    /// could not be read or written, or git failed.
+    GitHookFailure,
 }
 
 impl From<ExitCode> for i32 {
     fn from(code: ExitCode) -> Self {
         match code {
             ExitCode::Success => 0,
-            ExitCode::ScanFoundProblems | ExitCode::HookInputFailure | ExitCode::Aborted => 1,
+            ExitCode::ScanFoundProblems
+            | ExitCode::HookInputFailure
+            | ExitCode::Aborted
+            | ExitCode::GitHookFailure => 1,
             ExitCode::UsageFailure | ExitCode::HookBlock => 2,
             ExitCode::AuthenticationFailure => 3,
             ExitCode::ServerUnavailable => 4,
@@ -126,6 +134,13 @@ impl ExitCodePolicy {
                 }
             }
             Cause::HookInput(_) => ExitCode::HookInputFailure,
+            Cause::GitHook(GitHookError::IsDirectory(_)) => ExitCode::UsageFailure,
+            Cause::GitHook(
+                GitHookError::AlreadyExists(_) | GitHookError::Git(GitError::NotFound(_)),
+            ) => ExitCode::GenericFailure,
+            Cause::GitHook(
+                GitHookError::Git(_) | GitHookError::FileSystem(_) | GitHookError::Write { .. },
+            ) => ExitCode::GitHookFailure,
             Cause::Unauthorized
             | Cause::MissingApiKey
             | Cause::AuthenticationExpired(_)

@@ -12,6 +12,7 @@ use gitguardian_api::models::api_token::scope::ApiTokenScope;
 
 use crate::config::ConfigError;
 use crate::git::GitError;
+use crate::git_hooks::GitHookError;
 use crate::subcommands::auth::login::LoginError;
 use crate::subcommands::secret::scan::ai_hook::config::CredentialStoreError;
 use crate::subcommands::secret::scan::ai_hook::{ApiError, HookInputError};
@@ -127,6 +128,9 @@ pub enum Cause {
     Aborted,
     #[error(transparent)]
     Login(#[from] LoginError),
+    /// A git hook could not be installed.
+    #[error(transparent)]
+    GitHook(#[from] GitHookError),
 }
 
 impl Error {

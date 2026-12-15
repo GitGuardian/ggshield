@@ -1,5 +1,4 @@
 exit_code: 1
 stdout: full
 stderr:
-  contains:
-  - Traceback (most recent call last)
+  contains: []

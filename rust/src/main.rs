@@ -12,6 +12,7 @@ mod dispatch;
 mod error;
 mod exit_code;
 mod git;
+mod git_hooks;
 mod honeytoken;
 mod log_output;
 mod output;
