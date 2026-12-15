@@ -446,7 +446,8 @@ fn is_sharing_violation(_err: &io::Error) -> bool {
 }
 
 /// Each value as it can appear on disk: raw, JSON-escaped once, and twice (a
-/// tool input kept as a JSON string inside a JSON record), and YAML-quoted. Longest first, so a
+/// tool input kept as a JSON string inside a JSON record), YAML-quoted, and as
+/// a YAML block scalar indents each line after the first. Longest first, so a
 /// whole escaped value goes before the raw value it contains.
 pub(super) fn needles(values: &[String]) -> Vec<String> {
     let mut needles: Vec<String> = values
@@ -456,7 +457,8 @@ pub(super) fn needles(values: &[String]) -> Vec<String> {
             let twice = json_escaped(&once);
             // As a single-quoted YAML scalar writes it.
             let yaml = value.replace('\'', "''");
-            [value.clone(), once, twice, yaml]
+            let block = value.replace('\n', "\n  ");
+            [value.clone(), once, twice, yaml, block]
         })
         .collect();
     needles.sort_by(|a, b| b.len().cmp(&a.len()).then_with(|| a.cmp(b)));
@@ -552,12 +554,19 @@ pub(super) fn redact_range(
 /// holds none or would no longer parse.
 pub(super) fn redact_line(line: &[u8], needles: &[String], format: Format) -> Option<String> {
     let text = std::str::from_utf8(line).ok()?;
-    let masked = |mask: &str| {
+    // YAML keeps the newlines and indentation of a block scalar.
+    let keep_whitespace = format == Format::Yaml;
+    let masked = |mask: char| {
         needles.iter().fold(text.to_string(), |text, needle| {
-            text.replace(needle.as_str(), &mask.repeat(needle.len()))
+            // The mask is built only for a needle the line holds: most hold none.
+            if text.contains(needle.as_str()) {
+                text.replace(needle.as_str(), &mask_of(needle, mask, keep_whitespace))
+            } else {
+                text
+            }
         })
     };
-    let redacted = masked("*");
+    let redacted = masked('*');
     if redacted == text {
         return None;
     }
@@ -566,11 +575,22 @@ pub(super) fn redact_line(line: &[u8], needles: &[String], format: Format) -> Op
             .is_ok()
             .then_some(redacted),
         // A plain YAML scalar cannot start with `*`, which reads as an alias.
-        Format::Yaml => [redacted, masked("x")]
+        Format::Yaml => [redacted, masked('x')]
             .into_iter()
             .find(|text| session_copies::still_valid(text)),
         Format::Text => Some(redacted),
     }
+}
+
+/// `needle` with each character replaced by as many `mask` bytes as it takes.
+fn mask_of(needle: &str, mask: char, keep_whitespace: bool) -> String {
+    needle
+        .chars()
+        .map(|c| match c {
+            c if keep_whitespace && c.is_whitespace() => c.to_string(),
+            c => mask.to_string().repeat(c.len_utf8()),
+        })
+        .collect()
 }
 
 /// Writes the runs of bytes where `redacted` differs from `original`, at
@@ -1069,6 +1089,41 @@ mod tests {
         assert!(!redacted.contains(gone), "{redacted}");
         assert!(redacted.starts_with(starts), "{redacted}");
         assert!(session_copies::still_valid(&redacted), "{redacted}");
+    }
+
+    /// GIVEN a `workspace.yaml` whose name holds a multi-line value, written as a
+    /// `|-` block scalar with each line indented
+    /// WHEN the helper redacts it
+    /// THEN every line of the value is masked, and the newlines, the
+    /// indentation and valid YAML are kept.
+    #[test]
+    fn masks_a_multi_line_value_in_a_yaml_block() {
+        let key = "-----BEGIN FAKE KEY-----\nMIIEfakefakefake\n-----END FAKE KEY-----";
+        let root = tempfile::tempdir().expect("tempdir");
+        let path = root.path().join("workspace.yaml");
+        let content = format!(
+            "id: s1\nname: |-\n  my key:\n  {}\nuser_named: false\n",
+            key.replace('\n', "\n  ")
+        );
+        fs::write(&path, &content).expect("write");
+
+        redact_whole_files(
+            std::slice::from_ref(&path),
+            root.path(),
+            &needles(&[key.into()]),
+        );
+
+        let redacted = fs::read_to_string(&path).expect("read");
+        assert_eq!(
+            redacted,
+            "id: s1\nname: |-\n  my key:\n  ********** **** ********\n  \
+             ****************\n  ******** **** ********\nuser_named: false\n"
+        );
+        let yaml: serde_yaml_ng::Value = serde_yaml_ng::from_str(&redacted).expect("valid YAML");
+        assert_eq!(
+            yaml["name"].as_str().map(|name| name.lines().count()),
+            Some(4)
+        );
     }
 
     /// GIVEN a writer appending numbered JSON lines, some holding the value, as
