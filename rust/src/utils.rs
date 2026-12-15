@@ -5,6 +5,8 @@ use gitguardian_api::http::HeaderValue;
 
 pub mod browser;
 pub mod interrupt;
+#[cfg(unix)]
+pub mod run_as_user;
 #[cfg(test)]
 pub mod test_utils;
 

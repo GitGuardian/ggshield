@@ -804,8 +804,7 @@ dependencies = [
 [[package]]
 name = "gg_url"
 version = "0.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ee2ac5e6df36660154a12d20f25d4d4b622f5dc31565715cc9b9f36464824a2a"
+source = "git+https://github.com/GitGuardian/rust-libraries?rev=24ce9843b7bdcfd1f05b0983a0c96929fdef0f48#24ce9843b7bdcfd1f05b0983a0c96929fdef0f48"
 dependencies = [
  "regex",
  "thiserror",
@@ -866,8 +865,7 @@ dependencies = [
 [[package]]
 name = "gitguardian-api"
 version = "0.5.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ced8224e87a5789481a427ca1259347dfab4e4669b35c0173681e275e10628b7"
+source = "git+https://github.com/GitGuardian/rust-libraries?rev=24ce9843b7bdcfd1f05b0983a0c96929fdef0f48#24ce9843b7bdcfd1f05b0983a0c96929fdef0f48"
 dependencies = [
  "bytes",
  "chrono",
@@ -884,8 +882,7 @@ dependencies = [
 [[package]]
 name = "gitguardian-client"
 version = "0.5.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6d5e383233424c8f3b7e6b3cde604e4e75e1545a61c60571cfd3c83d1c9d80e1"
+source = "git+https://github.com/GitGuardian/rust-libraries?rev=24ce9843b7bdcfd1f05b0983a0c96929fdef0f48#24ce9843b7bdcfd1f05b0983a0c96929fdef0f48"
 dependencies = [
  "bytes",
  "gitguardian-api",

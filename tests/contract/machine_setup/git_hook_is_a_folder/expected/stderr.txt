@@ -1,1 +1,2 @@
 Warning:   could not install global pre-commit hook: {{data}}/git-hooks/pre-commit is a directory.
+Error: the setup failed for: git hooks
