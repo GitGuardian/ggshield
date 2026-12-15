@@ -1,0 +1,15 @@
+# A live ggshield hook whose command is over 1024 characters is kept, and sent
+# as hooks_command null: the server would refuse it, and with it every user.
+# The path is relative to {{work}}, under 1024 characters so the OS can stat it.
+command:
+  [
+    machine,
+    setup,
+    --agent,
+    codex,
+    --no-git-hooks,
+    --no-plugins,
+    --no-honeytokens,
+  ]
+record_api: false
+skip_on_windows: the hook path is longer than MAX_PATH

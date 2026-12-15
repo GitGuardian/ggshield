@@ -1,0 +1,12 @@
+# The user carries the AI hook installed by the same run.
+command:
+  [
+    machine,
+    setup,
+    --agent,
+    codex,
+    --no-git-hooks,
+    --no-plugins,
+    --no-honeytokens,
+  ]
+record_api: false

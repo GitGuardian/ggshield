@@ -1,0 +1,12 @@
+# The API cannot be reached (nothing listens on port 1): a warning, and the run still succeeds.
+command:
+  [
+    machine,
+    setup,
+    --no-ai-hooks,
+    --no-git-hooks,
+    --no-plugins,
+    --no-honeytokens,
+  ]
+env:
+  GITGUARDIAN_API_URL: http://localhost:1/exposed

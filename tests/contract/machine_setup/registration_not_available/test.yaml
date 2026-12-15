@@ -1,0 +1,11 @@
+# The workspace has no access to endpoint registration (404).
+command:
+  [
+    machine,
+    setup,
+    --no-ai-hooks,
+    --no-git-hooks,
+    --no-plugins,
+    --no-honeytokens,
+  ]
+record_api: false

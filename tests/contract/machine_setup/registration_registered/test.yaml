@@ -1,0 +1,11 @@
+# The machine is registered with its one user, without agents: the AI hooks step did not run.
+command:
+  [
+    machine,
+    setup,
+    --no-ai-hooks,
+    --no-git-hooks,
+    --no-plugins,
+    --no-honeytokens,
+  ]
+record_api: false
