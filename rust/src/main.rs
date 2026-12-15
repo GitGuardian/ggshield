@@ -15,6 +15,7 @@ mod git;
 mod git_hooks;
 mod honeytoken;
 mod log_output;
+mod machine_users;
 mod output;
 mod scan_pipeline;
 mod services;

@@ -15,8 +15,10 @@ use indexmap::IndexMap;
 
 use crate::error::Error;
 use crate::honeytoken::placement::{self, Overwrite, RemoveOutcome, WriteOutcome};
-use crate::honeytoken::targets::{Privilege, Target};
+use crate::honeytoken::secure_file::Ownership;
 use crate::honeytoken::{EndpointDeploymentsError, PlacementError};
+use crate::machine_users::{Privilege, Target};
+use crate::output::Output;
 use crate::ui::Ui;
 
 /// A type of honeytoken that can be planted on this machine.
@@ -213,7 +215,7 @@ fn apply_deployments(
     ui: &Ui,
 ) -> Applied {
     let user = &target.username;
-    let owner = target.ownership(privilege);
+    let owner = Ownership::from_target(target, privilege);
     let overwrite = if request.force {
         Overwrite::Force
     } else {
@@ -344,4 +346,59 @@ fn status_name(status: &DeploymentStatus) -> &'static str {
         DeploymentStatus::Removed => "removed",
         _ => "pending",
     }
+}
+
+/// Reconciles the honeytokens of each of `targets`, as `request` asks, and
+/// writes one line per user on `output`: the types that the workspace does not
+/// offer, and the counts of a reconciliation without failure. The counts of a
+/// reconciliation with failures are a message on `ui`. Returns the failures of
+/// every user. The error is a line that cannot be written.
+pub fn reconcile_targets(
+    client: &Client,
+    targets: &[Target],
+    request: &ReconcileRequest,
+    privilege: Privilege,
+    output: &Output,
+    ui: &Ui,
+) -> Result<Vec<Error>, Error> {
+    let mut failures = Vec::new();
+    for target in targets {
+        let reconciliation = reconcile(client, target, request, privilege, ui);
+        let user = &target.username;
+        for unavailable in &reconciliation.unavailable_types {
+            output.text(&format!(
+                "[{user}] {} honeytokens are not available on this workspace, skipped ({})",
+                unavailable.honeytoken_type.as_str(),
+                unavailable.error
+            ))?;
+        }
+        if let Some(counts) = reconciliation.counts {
+            let results = format!(
+                "{} written, {} skipped, {} removed",
+                counts.written, counts.skipped, counts.removed
+            );
+            let suppressed = suppressed_writes(counts);
+            if counts.failed == 0 {
+                output.text(&format!("[{user}] reconciled — {results}{suppressed}"))?;
+            } else {
+                ui.info(format_args!(
+                    "[{user}] reconciled with {} failure(s) ({results}){suppressed}",
+                    counts.failed
+                ));
+            }
+        }
+        failures.extend(reconciliation.failures);
+    }
+    Ok(failures)
+}
+
+/// Returns the note on the writes that `--remove-only` skipped, if any.
+fn suppressed_writes(counts: Counts) -> String {
+    if counts.suppressed == 0 {
+        return String::new();
+    }
+    format!(
+        " (remove-only: {} planting action(s) skipped)",
+        counts.suppressed
+    )
 }
