@@ -1,3 +1,6 @@
 exit_code: 128
 stdout: full
-stderr: full
+stderr:
+  contains:
+  - 'Error: Failed to update {{home}}/.claude/settings.json: '
+  - '. Please fix or remove the file before installing hooks.'
