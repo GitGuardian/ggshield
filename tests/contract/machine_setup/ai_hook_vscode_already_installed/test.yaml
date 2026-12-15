@@ -1,0 +1,14 @@
+# Every ggshield hook is already in VSCode's hooks file: nothing is added.
+command:
+  [
+    machine,
+    setup,
+    --agent,
+    vscode,
+    --no-git-hooks,
+    --no-plugins,
+    --no-honeytokens,
+  ]
+env:
+  GGSHIELD_NO_ENDPOINT_REGISTRATION: '1'
+skip_on_windows: on Windows the hooks file is rewritten with CRLF line endings even when no hook is added

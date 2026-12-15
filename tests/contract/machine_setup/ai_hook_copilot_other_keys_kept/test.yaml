@@ -1,0 +1,13 @@
+# Keys and hooks of the user in Copilot CLI's hooks file are kept, next to the ggshield hook.
+command:
+  [
+    machine,
+    setup,
+    --agent,
+    copilot,
+    --no-git-hooks,
+    --no-plugins,
+    --no-honeytokens,
+  ]
+env:
+  GGSHIELD_NO_ENDPOINT_REGISTRATION: '1'
