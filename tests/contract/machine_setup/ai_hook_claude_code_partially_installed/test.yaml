@@ -11,3 +11,4 @@ command:
   ]
 env:
   GGSHIELD_NO_ENDPOINT_REGISTRATION: '1'
+skip_on_windows: the Claude Code hook is written as an executable and its arguments on Windows, which the unit tests cover
