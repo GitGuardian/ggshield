@@ -54,8 +54,8 @@ clap = { version = "4.6.10", features = ["derive"] }
 uuid = { version = "1.24.0", features = ["v4"] }
 gg_credential_store = { git = "https://github.com/GitGuardian/rust-libraries", tag = "gg_credential_store-v0.2.5" }
 gg_machine_info = { git = "https://github.com/GitGuardian/rust-libraries", tag = "gg_machine_info-v0.2.1" }
-gitguardian-client = { version = "0.5.3", default-features = false, features = ["ureq"] }
-gitguardian-api = "0.5.3"
+gitguardian-client = { version = "0.6.0", default-features = false, features = ["ureq"] }
+gitguardian-api = "0.6.0"
 pariter = "0.6.0"
 anstream = "1.0.0"
 anstyle = "1.0.14"
@@ -117,10 +117,3 @@ codegen-units = 1
 strip = true
 # NOT panic = "abort": `run_hook()` catches unwinds so a bug still fails open
 # with a warning instead of killing the hook. See src/subcommands/secret/scan/ai_hook.rs.
-
-# TEMPORARY: the agents of endpoint registration users are on an unreleased
-# branch of rust-libraries. Replace with the release.
-[patch.crates-io]
-gitguardian-api = { git = "https://github.com/GitGuardian/rust-libraries", rev = "24ce9843b7bdcfd1f05b0983a0c96929fdef0f48" }
-gitguardian-client = { git = "https://github.com/GitGuardian/rust-libraries", rev = "24ce9843b7bdcfd1f05b0983a0c96929fdef0f48" }
-gg_url = { git = "https://github.com/GitGuardian/rust-libraries", rev = "24ce9843b7bdcfd1f05b0983a0c96929fdef0f48" }
