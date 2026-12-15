@@ -531,7 +531,9 @@ fn scan_payloads(
         let unambiguous = results.len() == chunk.len();
         for (item, result) in chunk.iter().zip(results) {
             if item.censor_only {
-                if unambiguous {
+                // A break this config ignores is not in `secrets`, so its value
+                // could not be censored: the command is then not quoted at all.
+                if unambiguous && result.filtered_out == 0 {
                     command_matches = Some(
                         result
                             .secrets
@@ -1210,6 +1212,39 @@ mod tests {
         assert!(body.contains(source), "{body}");
         assert!(!body.contains(SECRET), "{body}");
         assert!(!body.contains(VALID_SECRET), "{body}");
+    }
+
+    /// GIVEN a PostToolUse Bash event on Cursor whose output holds a secret and
+    /// whose command holds only a secret this config ignores
+    /// WHEN it is scanned and the leak banner is built
+    /// THEN the banner does not quote the command, so the ignored secret stays out.
+    #[test]
+    fn a_command_holding_an_ignored_secret_is_not_quoted_in_the_notification() {
+        let (_guard, _dir) = verdict_cache::with_cache_dir();
+        let (url, recorded) = mock_api(MockLimits::default());
+        let mut config = test_config(url);
+        config.user.secret.ignored_matches = vec![VALID_SECRET.into()];
+        let command = format!("AWS_KEY={VALID_SECRET} ./deploy.sh");
+        let mut p = text_payload("output", &format!("aws_key = {SECRET}"));
+        p.event_type = EventType::PostToolUse;
+        p.tool = Some(Tool::Bash);
+        p.agent = payload::Agent::Cursor;
+        p.raw = serde_json::json!({"tool_input": {"command": command}});
+        let mut payloads = [p];
+
+        let (_, secrets, _, command_matches) = scan_payloads(&config, &mut payloads)
+            .expect("scan")
+            .unwrap_or_default();
+
+        assert_eq!(recorded.batches.lock().expect("lock")[0].len(), 2);
+        assert_eq!((secrets.len(), command_matches.is_some()), (1, false));
+        let mut result = HookResult::block(&payloads[0], "nope".into(), secrets.len());
+        result.matches = secrets[0].matches.iter().map(|m| m.value.clone()).collect();
+        let (_, body) = notification(&result, true, "", command_matches.is_some());
+        assert!(body.contains("running a command"), "{body}");
+        assert!(!body.contains("./deploy.sh"), "{body}");
+        assert!(!body.contains(VALID_SECRET), "{body}");
+        assert!(!body.contains(SECRET), "{body}");
     }
 
     /// GIVEN one event carrying an empty, a clean, a leaky and another clean payload
