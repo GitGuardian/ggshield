@@ -77,6 +77,10 @@ wait-timeout = "0.2.1"
 # Edits the kubeconfig of `honeytoken plant` and keeps the comments and the layout
 # of the file.
 yaml-edit = { version = "0.3.6", default-features = false }
+# Writes Vibe's hooks.toml back with its comments and layout.
+toml_edit = "0.23"
+# Quotes and splits the AI hook command as Python's shlex does.
+shlex = "1.3"
 
 # O_NOFOLLOW and getuid for the cache files' ownership checks. Already in the
 # tree transitively; std exposes none of them.

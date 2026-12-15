@@ -22,6 +22,8 @@ pub enum ExitCode {
     /// A git hook could not be installed because its directory or its script
     /// could not be read or written, or git failed.
     GitHookFailure,
+    /// A step of `machine setup` failed, or a file it changes cannot be read.
+    SetupFailure,
 }
 
 impl From<ExitCode> for i32 {
@@ -31,7 +33,8 @@ impl From<ExitCode> for i32 {
             ExitCode::ScanFoundProblems
             | ExitCode::HookInputFailure
             | ExitCode::Aborted
-            | ExitCode::GitHookFailure => 1,
+            | ExitCode::GitHookFailure
+            | ExitCode::SetupFailure => 1,
             ExitCode::UsageFailure | ExitCode::HookBlock => 2,
             ExitCode::AuthenticationFailure => 3,
             ExitCode::ServerUnavailable => 4,
@@ -134,6 +137,7 @@ impl ExitCodePolicy {
                 }
             }
             Cause::HookInput(_) => ExitCode::HookInputFailure,
+            Cause::SetupStepFailures(_) | Cause::AgentSettingsFile(_) => ExitCode::SetupFailure,
             Cause::GitHook(GitHookError::IsDirectory(_)) => ExitCode::UsageFailure,
             Cause::GitHook(
                 GitHookError::AlreadyExists(_) | GitHookError::Git(GitError::NotFound(_)),
@@ -174,6 +178,7 @@ impl ExitCodePolicy {
             | Cause::QuotaLimitReached
             | Cause::UnreadableScanResult
             | Cause::Login(_)
+            | Cause::AgentSettings { .. }
             | Cause::Failed(_) => ExitCode::GenericFailure,
         }
     }

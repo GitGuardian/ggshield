@@ -58,7 +58,10 @@ pub fn reason(error: &Error) -> String {
         | Cause::NoTargetUsers
         | Cause::Failed(_)
         | Cause::DeploymentFailures(_)
-        | Cause::GitHook(_) => summary.to_string(),
+        | Cause::GitHook(_)
+        | Cause::AgentSettings { .. }
+        | Cause::AgentSettingsFile(_)
+        | Cause::SetupStepFailures(_) => summary.to_string(),
         Cause::InvalidUrlScheme { .. }
         | Cause::Tls(_)
         | Cause::ServerUnavailable(_)
@@ -99,7 +102,10 @@ fn remediation(cause: &Cause) -> Option<String> {
         | Cause::NoTargetUsers
         | Cause::Failed(_)
         | Cause::DeploymentFailures(_)
-        | Cause::GitHook(_) => None,
+        | Cause::GitHook(_)
+        | Cause::AgentSettings { .. }
+        | Cause::AgentSettingsFile(_)
+        | Cause::SetupStepFailures(_) => None,
         Cause::UnrecognizedAgent => {
             Some("Update ggshield, as this agent may need a newer version.".into())
         }
