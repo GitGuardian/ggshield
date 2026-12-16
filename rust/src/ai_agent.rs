@@ -3,6 +3,7 @@
 
 mod agent;
 mod hook_command;
+mod managed;
 mod settings;
 mod status;
 

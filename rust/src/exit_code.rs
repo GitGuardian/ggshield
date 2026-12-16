@@ -138,9 +138,10 @@ impl ExitCodePolicy {
                 }
             }
             Cause::HookInput(_) => ExitCode::HookInputFailure,
-            Cause::SetupStepFailures(_) | Cause::AgentSettings(AgentSettingsError::File(_)) => {
-                ExitCode::SetupFailure
-            }
+            Cause::SetupStepFailures(_)
+            | Cause::AgentSettings(
+                AgentSettingsError::File(_) | AgentSettingsError::Folder { .. },
+            ) => ExitCode::SetupFailure,
             Cause::AgentSettings(
                 AgentSettingsError::Parse { .. } | AgentSettingsError::Update { .. },
             ) => ExitCode::GenericFailure,

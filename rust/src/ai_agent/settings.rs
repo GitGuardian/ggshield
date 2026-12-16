@@ -4,12 +4,14 @@ use std::io::{self, Write};
 use std::mem::take;
 use std::path::{Path, PathBuf};
 
-use gg_fs::{WriteOptions, create_dir_all, read, write_with};
+use gg_fs::{
+    DirOptions, Mode, WriteOptions, create_dir_all, create_dir_all_with, read, write_with,
+};
 use serde::Serialize;
 use serde_json::ser::{CharEscape, Formatter, PrettyFormatter};
 use serde_json::{Map, Serializer, Value, from_str};
 use shlex::try_join;
-use toml_edit::{Array, DocumentMut, InlineTable, Item, Table, TomlError};
+use toml_edit::{Array, ArrayOfTables, DocumentMut, InlineTable, Item, Table, TomlError};
 
 use crate::ai_agent::agent::COMMAND_SLOT;
 use crate::ai_agent::hook_command::{HookForm, command_executable, is_ggshield_executable};
@@ -33,6 +35,10 @@ enum Content {
     /// A TOML file, which keeps its comments and layout. Its `hooks` are merged
     /// as JSON, then written back into the document.
     Toml(DocumentMut),
+    /// The managed settings of an agent: a TOML file of the administrator whose
+    /// `hooks` table has the layout of the JSON settings of the agent. The other
+    /// keys keep their comments and layout.
+    Managed(DocumentMut),
 }
 
 /// What an install did to the hook slots of a settings file.
@@ -95,6 +101,15 @@ pub enum AgentSettingsError {
     /// The file cannot be read or written.
     #[error("cannot use the AI hook settings")]
     File(#[source] gg_fs::Error),
+    /// The folder of a managed settings file cannot be opened to every user.
+    /// Windows has no modes to open.
+    #[cfg_attr(not(unix), allow(dead_code))]
+    #[error("cannot let every user read {}", path.display())]
+    Folder {
+        path: PathBuf,
+        #[source]
+        source: io::Error,
+    },
 }
 
 impl From<AgentSettingsError> for Error {
@@ -107,27 +122,33 @@ impl HookSettings {
     /// Reads the settings file of `agent` at `path`. A missing file is empty
     /// settings.
     pub fn read(agent: Agent, path: &Path) -> Result<Self, Error> {
-        let text = match read(path) {
-            Ok(bytes) => Some(decode(&bytes).map_err(|error| error.into_error(path))?),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => None,
-            Err(error) => return Err(AgentSettingsError::File(error).into()),
-        };
+        let text = read_text(path)?;
         let content = match (agent.settings_format(), text) {
             (SettingsFormat::Json, None) => Content::Json(Map::new()),
             (SettingsFormat::Json, Some(text)) => {
                 Content::Json(parse_json(&text).map_err(|error| error.into_error(path))?)
             }
             (SettingsFormat::Toml, None) => Content::Toml(DocumentMut::new()),
-            (SettingsFormat::Toml, Some(text)) => {
-                Content::Toml(text.parse::<DocumentMut>().map_err(|error| {
-                    SettingsError::Parse(toml_message(&error, &text)).into_error(path)
-                })?)
-            }
+            (SettingsFormat::Toml, Some(text)) => Content::Toml(parse_toml(&text, path)?),
         };
         Ok(Self {
             agent,
             path: path.to_path_buf(),
             content,
+        })
+    }
+
+    /// Reads the managed settings file of `agent` at `path`, a TOML file whose
+    /// hooks the agent runs for every user. A missing file is empty settings.
+    pub fn read_managed(agent: Agent, path: &Path) -> Result<Self, Error> {
+        let document = match read_text(path)? {
+            Some(text) => parse_toml(&text, path)?,
+            None => DocumentMut::new(),
+        };
+        Ok(Self {
+            agent,
+            path: path.to_path_buf(),
+            content: Content::Managed(document),
         })
     }
 
@@ -153,8 +174,41 @@ impl HookSettings {
             Content::Toml(document) => {
                 *document = merge.fill_toml(take(document), template)?;
             }
+            Content::Managed(document) => merge.fill_managed(document, template)?,
         }
         Ok(merge.stats)
+    }
+
+    /// Removes the hook entries that run a ggshield command written by ggshield
+    /// from a JSON settings file, and the groups and events they leave empty.
+    /// Other entries stay. Returns whether anything was removed.
+    pub fn remove_ggshield_hooks(&mut self) -> bool {
+        let Content::Json(config) = &mut self.content else {
+            return false;
+        };
+        let Some(Value::Object(events)) = config.get_mut("hooks") else {
+            return false;
+        };
+        let mut changed = false;
+        events.retain(|_, groups| {
+            let Value::Array(groups) = groups else {
+                return true;
+            };
+            groups.retain_mut(|group| {
+                let Some(Value::Array(handlers)) = group.get_mut("hooks") else {
+                    return true;
+                };
+                let count = handlers.len();
+                handlers.retain(|handler| !is_ggshield_handler(handler));
+                if handlers.len() == count {
+                    return true;
+                }
+                changed = true;
+                !handlers.is_empty()
+            });
+            !groups.is_empty()
+        });
+        changed
     }
 
     /// Writes the settings to the file, creating its folder. A new file gets
@@ -163,6 +217,7 @@ impl HookSettings {
         let text = match &self.content {
             Content::Json(config) => to_ascii_json(config) + "\n",
             Content::Toml(document) => document.to_string(),
+            Content::Managed(document) => return self.write_managed(document.clone()),
         };
         if let Some(parent) = self.path.parent() {
             create_dir_all(parent).map_err(AgentSettingsError::File)?;
@@ -170,6 +225,69 @@ impl HookSettings {
         write_with(&self.path, text, &WriteOptions::output()).map_err(AgentSettingsError::File)?;
         Ok(())
     }
+}
+
+impl HookSettings {
+    /// Writes managed settings, with `[features] hooks = true` so that no setting
+    /// of a user turns the hooks off. The file is replaced in one step, so that
+    /// the agent never reads half of it, and every user can read it and its
+    /// folder: the agent does not start for a user who cannot.
+    fn write_managed(&self, mut document: DocumentMut) -> Result<(), Error> {
+        pin_hooks_feature(&mut document).map_err(|error| error.into_error(&self.path))?;
+        if let Some(parent) = self.path.parent() {
+            let options = DirOptions {
+                mode: Mode::WorldReadable,
+            };
+            create_dir_all_with(parent, &options).map_err(AgentSettingsError::File)?;
+            #[cfg(unix)]
+            open_folder_to_all(parent)?;
+        }
+        let options = WriteOptions {
+            mode: Mode::WorldReadable,
+            skip_unchanged: true,
+            ..WriteOptions::default()
+        };
+        write_with(&self.path, document.to_string(), &options).map_err(AgentSettingsError::File)?;
+        Ok(())
+    }
+}
+
+/// Lets every user read and list `folder`, an existing folder that the umask
+/// or an administrator may have closed.
+#[cfg(unix)]
+fn open_folder_to_all(folder: &Path) -> Result<(), Error> {
+    use std::fs::{Permissions, metadata, set_permissions};
+    use std::os::unix::fs::PermissionsExt;
+
+    let file_error = |source| AgentSettingsError::Folder {
+        path: folder.to_path_buf(),
+        source,
+    };
+    let mode = metadata(folder).map_err(file_error)?.permissions().mode() & 0o777;
+    if mode & 0o755 != 0o755 {
+        set_permissions(folder, Permissions::from_mode(mode | 0o755)).map_err(file_error)?;
+    }
+    Ok(())
+}
+
+/// Sets `hooks = true` in the `features` table of `document`, which it adds if
+/// needed. The error is a `features` key that is not a table.
+fn pin_hooks_feature(document: &mut DocumentMut) -> Result<(), SettingsError> {
+    let Some(features) = document.get_mut("features") else {
+        let mut features = Table::new();
+        features.insert("hooks", toml_edit::value(true));
+        document.insert("features", Item::Table(features));
+        return Ok(());
+    };
+    let Some(features) = features.as_table_like_mut() else {
+        return Err(SettingsError::Update(
+            "expected a mapping at 'features'".to_owned(),
+        ));
+    };
+    if features.get("hooks").and_then(Item::as_bool) != Some(true) {
+        features.insert("hooks", toml_edit::value(true));
+    }
+    Ok(())
 }
 
 /// The merge of a template into a settings file.
@@ -437,6 +555,77 @@ impl Merge<'_> {
     }
 }
 
+impl Merge<'_> {
+    /// Merges the template into the `hooks` table of a managed `document`. The
+    /// table is written back only if the merge changed it, as tables of arrays
+    /// of tables, which an administrator reads more easily than inline arrays.
+    fn fill_managed(
+        &mut self,
+        document: &mut DocumentMut,
+        template: &Map<String, Value>,
+    ) -> Result<(), SettingsError> {
+        let mut config = Map::new();
+        if let Some(item) = document.get("hooks") {
+            let hooks = toml_to_json(item);
+            if !hooks.is_object() {
+                return Err(SettingsError::Update(
+                    "expected a mapping at 'hooks'".to_owned(),
+                ));
+            }
+            config.insert("hooks".to_owned(), hooks);
+        }
+        let before = config.clone();
+        self.fill(&mut config, template, "")?;
+        if config == before {
+            return Ok(());
+        }
+        let Some(Value::Object(hooks)) = config.get("hooks") else {
+            unreachable!("the merge keeps the hooks table")
+        };
+        let mut table = Table::new();
+        table.set_implicit(true);
+        for (event, groups) in hooks {
+            table.insert(event, json_to_toml_item(groups));
+        }
+        document.insert("hooks", Item::Table(table));
+        Ok(())
+    }
+}
+
+/// Converts a JSON value to a TOML item. A list of objects becomes an array of
+/// tables.
+fn json_to_toml_item(value: &Value) -> Item {
+    let Value::Array(items) = value else {
+        return Item::Value(json_to_toml(value));
+    };
+    if items.is_empty() || !items.iter().all(Value::is_object) {
+        return Item::Value(json_to_toml(value));
+    }
+    let mut tables = ArrayOfTables::new();
+    for item in items.iter().filter_map(Value::as_object) {
+        let mut table = Table::new();
+        for (key, value) in item {
+            table.insert(key, json_to_toml_item(value));
+        }
+        tables.push(table);
+    }
+    Item::ArrayOfTables(tables)
+}
+
+/// Whether `handler` is a hook entry that runs a ggshield command that ggshield
+/// writes.
+fn is_ggshield_handler(handler: &Value) -> bool {
+    let Some(handler) = handler.as_object() else {
+        return false;
+    };
+    if !handler.get("command").is_some_and(Value::is_string) {
+        return false;
+    }
+    entry_command(handler, "command")
+        .and_then(|command| command_executable(&command))
+        .is_some_and(|executable| is_ggshield_executable(&executable))
+}
+
 /// Whether the `command` of `candidate` runs ggshield, or is a slot of the hook
 /// command.
 fn holds_ggshield_command(candidate: &Map<String, Value>) -> bool {
@@ -517,6 +706,23 @@ fn windows_command_line(argv: &[String]) -> String {
         }
     }
     line
+}
+
+/// Reads the settings file at `path` as text, or `None` when it does not exist.
+fn read_text(path: &Path) -> Result<Option<String>, Error> {
+    match read(path) {
+        Ok(bytes) => Ok(Some(
+            decode(&bytes).map_err(|error| error.into_error(path))?,
+        )),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(AgentSettingsError::File(error).into()),
+    }
+}
+
+/// Parses `text`, the TOML settings file at `path`.
+fn parse_toml(text: &str, path: &Path) -> Result<DocumentMut, Error> {
+    text.parse::<DocumentMut>()
+        .map_err(|error| SettingsError::Parse(toml_message(&error, text)).into_error(path))
 }
 
 /// Returns `bytes` as text. A byte order mark is refused, as Python's `json`

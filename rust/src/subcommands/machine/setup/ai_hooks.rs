@@ -13,7 +13,7 @@ use gitguardian_api::api::v1::health::CheckHealth;
 use serde::{Deserialize, Serialize};
 use wait_timeout::ChildExt;
 
-use crate::ai_agent::{Agent, HookCommand, InstalledHook, hook_command};
+use crate::ai_agent::{Agent, HookCommand, InstalledHook, hook_command, mark_configured};
 use crate::config::Config;
 use crate::dispatch::WARM_NOTIFIER_ARGS;
 use crate::error::{Cause, Error};
@@ -97,8 +97,11 @@ impl Step<'_> {
 
     /// Configures the hook of the selected agents for each user of the machine,
     /// in a process running as that user, since agents keep their settings per
-    /// user. The check of the authentication is left out: it would check the
-    /// credentials of root. The step succeeds if every user does.
+    /// user. An agent with managed settings first gets the hook there, once for
+    /// every user: the install of each user then removes their own copy, and
+    /// keeps it if that write failed. The check of the authentication is left
+    /// out: it would check the credentials of root. The step succeeds if every
+    /// user and every managed install does.
     fn run_for_each_user(&self, command: &HookCommand) -> StepOutcome {
         let mut reports = AgentReports::new();
         let ui = &self.services.ui;
@@ -115,6 +118,23 @@ impl Step<'_> {
             }
         };
         let mut succeeded = true;
+        for agent in Agent::ALL {
+            let Some(path) = agent.managed_settings_path() else {
+                continue;
+            };
+            let wanted = if self.only.is_empty() {
+                // Root only checks for the folder: its contents are read as each user.
+                !self.exclude.contains(&agent)
+                    && targets
+                        .iter()
+                        .any(|target| agent.has_config_folder(&target.home))
+            } else {
+                self.only.contains(&agent)
+            };
+            if wanted && !install_managed_hooks(agent, &path, command, self.output, ui) {
+                succeeded = false;
+            }
+        }
         for target in targets {
             if self
                 .output
@@ -257,8 +277,41 @@ fn select_agents(home: &Path, only: &[Agent], exclude: &[Agent]) -> Vec<Agent> {
         .collect()
 }
 
+/// Installs the hook of `agent` in the managed settings file at `path`, for
+/// every user, and prints what the install did. Returns whether it succeeded:
+/// a failure is a warning.
+fn install_managed_hooks(
+    agent: Agent,
+    path: &Path,
+    command: &HookCommand,
+    output: &Output,
+    ui: &Ui,
+) -> bool {
+    let name = agent.display_name();
+    if let Err(error) = agent.install_managed_hooks(path, command) {
+        ui.warning(format_args!(
+            "  could not write the managed {name} hook: {}",
+            error
+        ));
+        return false;
+    }
+    let message = format!(
+        "  {name} hooks managed machine-wide in {}",
+        styled_path(path)
+    );
+    if output.text(&message).is_err() {
+        return false;
+    }
+    if let Some(warning) = agent.managed_hooks_warning() {
+        ui.warning(format_args!("  {warning}"));
+    }
+    true
+}
+
 /// Installs the hook of `agent` and prints what the install did. A hook slot that
-/// another command holds is a warning, not a failure.
+/// another command holds is a warning, not a failure. When the managed settings
+/// of the agent hold a working hook, and the agent reads them, the hook of the
+/// user is removed instead: the agent would run both.
 fn install_agent_hooks(
     home: &Path,
     agent: Agent,
@@ -266,6 +319,11 @@ fn install_agent_hooks(
     output: &Output,
     ui: &Ui,
 ) -> Result<(), Error> {
+    if let Some(path) = agent.managed_hook_path(command)
+        && agent.managed_hooks_warning().is_none()
+    {
+        return use_managed_hooks(home, agent, &path, output, ui);
+    }
     let outcome = agent.install_global_hooks(home, command)?;
     let stats = &outcome.stats;
     let path = outcome.settings_path.display().to_string();
@@ -287,6 +345,38 @@ fn install_agent_hooks(
     if let Some(warning) = agent.post_install_warning() {
         ui.warning(warning);
     }
+    Ok(())
+}
+
+/// Leaves the hook of `agent` to its managed settings file at `managed`: removes
+/// the copy of the user of `home`, which the agent would run a second time.
+/// Failing to remove it is a warning.
+fn use_managed_hooks(
+    home: &Path,
+    agent: Agent,
+    managed: &Path,
+    output: &Output,
+    ui: &Ui,
+) -> Result<(), Error> {
+    let name = agent.display_name();
+    let path = agent.global_settings_path(home);
+    match agent.remove_global_hooks(home) {
+        Ok(false) => {}
+        Ok(true) => output.text(&format!(
+            "Removed the ggshield hook from {}",
+            path.display()
+        ))?,
+        Err(error) => ui.warning(format_args!(
+            "Could not remove the ggshield hook from {}, so {name} may run it twice: {}",
+            path.display(),
+            error
+        )),
+    }
+    output.text(&format!(
+        "{name} hooks managed machine-wide in {}",
+        styled_path(managed)
+    ))?;
+    mark_configured(agent);
     Ok(())
 }
 
