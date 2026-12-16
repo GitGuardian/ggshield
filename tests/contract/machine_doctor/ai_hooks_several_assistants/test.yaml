@@ -1,5 +1,5 @@
 # Claude Code and Cursor are detected, neither has the hook: one line per
-# assistant, in alphabetical order.
+# assistant: alphabetical in AI hooks, registry order (Cursor first) in activity.
 command: ['machine', 'doctor']
 env:
   GG_SYSTEM_DATA_DIR: '{{data}}/system'

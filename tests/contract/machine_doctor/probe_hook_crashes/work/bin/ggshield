@@ -1,5 +1,5 @@
 #!/bin/sh
-# Stands in for the ggshield hook: reports probe steps as ggshield does.
+# Stands in for the ggshield hook: crashes, exits 3 without reporting a step.
 cat > /dev/null
 echo 'first line' >&2
 echo 'boom' >&2
