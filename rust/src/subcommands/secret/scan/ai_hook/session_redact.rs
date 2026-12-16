@@ -247,6 +247,12 @@ fn redact_job(job: &Job, watch: &Watch) {
     let Some(root) = root else {
         return;
     };
+    #[cfg(unix)]
+    let codex_home = (agent == Agent::Codex)
+        .then(super::codex_sqlite::home)
+        .flatten();
+    #[cfg(not(unix))]
+    let codex_home = None::<PathBuf>;
     match agent {
         Agent::Vibe if job.blocked_call => vibe_store::redact(
             &job.transcript_path,
@@ -260,11 +266,13 @@ fn redact_job(job: &Job, watch: &Watch) {
             &needles(&job.values),
             &vibe_session::WAIT,
         ),
-        _ => redact_under(agent, job, &root, watch),
+        _ => redact_under(agent, job, &root, codex_home.as_deref(), watch),
     }
 }
 
-fn redact_under(agent: Agent, job: &Job, root: &Path, watch: &Watch) {
+/// `codex_home` holds Codex's databases, whose copies of the thread are
+/// redacted along with its rollout.
+fn redact_under(agent: Agent, job: &Job, root: &Path, codex_home: Option<&Path>, watch: &Watch) {
     let needles = needles(&job.values);
     if needles.is_empty() {
         return;
@@ -277,15 +285,35 @@ fn redact_under(agent: Agent, job: &Job, root: &Path, watch: &Watch) {
     if !is_session_file_name(agent, job) {
         return;
     }
-    let files: Vec<File> = std::iter::once(&job.transcript_path)
-        .chain(&job.subagent_transcript_path)
-        .filter_map(|path| open_inside(path, root))
-        .collect();
+    let transcript = open_inside(&job.transcript_path, root);
+    let subagent = job
+        .subagent_transcript_path
+        .as_ref()
+        .and_then(|path| open_inside(path, root));
+    #[cfg(unix)]
+    let mut codex = codex_home.map(|home| super::codex_sqlite::Thread::new(home, &job.session_id));
+    #[cfg(unix)]
+    let mut after_pass = || {
+        if let Some(thread) = codex.as_mut() {
+            thread.redact(&needles);
+        }
+    };
+    #[cfg(not(unix))]
+    let (_, mut after_pass) = (codex_home, || {});
     std::thread::scope(|scope| {
-        for file in &files {
-            scope.spawn(|| watch_file(file, &needles, watch));
+        if let Some(file) = &subagent {
+            scope.spawn(|| watch_file(file, &needles, watch, &mut || {}));
+        }
+        if let Some(file) = &transcript {
+            watch_file(file, &needles, watch, &mut after_pass);
         }
     });
+    // Codex copies a flushed line a moment after writing it.
+    #[cfg(unix)]
+    if let Some(mut thread) = codex {
+        thread.redact(&needles);
+        thread.finish();
+    }
 }
 
 /// The folder an agent keeps its sessions in; the helper writes nowhere else.
@@ -382,9 +410,9 @@ pub(super) enum Format {
     Text,
 }
 
-/// Redacts every complete line written since the last pass, until the file
-/// stops growing or the watch ends.
-fn watch_file(file: &File, needles: &[String], watch: &Watch) {
+/// Redacts every complete line written since the last pass, and runs
+/// `after_pass` after each, until the file stops growing or the watch ends.
+fn watch_file(file: &File, needles: &[String], watch: &Watch, after_pass: &mut dyn FnMut()) {
     let start = Instant::now();
     let mut grown_at = start;
     let mut seen = 0;
@@ -399,11 +427,13 @@ fn watch_file(file: &File, needles: &[String], watch: &Watch) {
         }
         if len > seen {
             seen = len;
-            grown_at = Instant::now();
             match redact_range(file, done, needles, Format::JsonLines) {
                 Ok(read) => done += read,
                 Err(_) => return,
             }
+            after_pass();
+            // After the pass: a slow one must not use up the idle time.
+            grown_at = Instant::now();
         }
         if grown_at.elapsed() >= watch.idle || start.elapsed() >= watch.total {
             return;
@@ -666,7 +696,7 @@ mod tests {
 
         let mut job = job_for(&session, "abc", &[VALUE]);
         job.extra_files.push(output.clone());
-        redact_under(Agent::Claude, &job, root.path(), &QUICK);
+        redact_under(Agent::Claude, &job, root.path(), None, &QUICK);
 
         let redacted = fs::read_to_string(&session).expect("read");
         assert_eq!(redacted.len(), original.len());
@@ -696,7 +726,7 @@ mod tests {
 
         let mut job = job_for(&session, "abc", &[VALUE]);
         job.subagent_transcript_path = Some(subagent.clone());
-        redact_under(Agent::Claude, &job, root.path(), &QUICK);
+        redact_under(Agent::Claude, &job, root.path(), None, &QUICK);
 
         for path in [&session, &subagent] {
             let text = fs::read_to_string(path).expect("read");
@@ -717,7 +747,7 @@ mod tests {
         fs::write(&output, format!("before\n{key}\nafter\n")).expect("write");
         let mut job = job_for(&root.path().join("p/missing.jsonl"), "abc", &[key]);
         job.extra_files.push(output.clone());
-        redact_under(Agent::Claude, &job, root.path(), &QUICK);
+        redact_under(Agent::Claude, &job, root.path(), None, &QUICK);
         assert_eq!(
             fs::read_to_string(&output).expect("read"),
             format!("before\n{}\nafter\n", "*".repeat(key.len()))
@@ -756,7 +786,7 @@ mod tests {
         };
         let mut job = job_for(&path, session_id, &[VALUE]);
         job.agent = agent.name().into();
-        redact_under(agent, &job, &root, &QUICK);
+        redact_under(agent, &job, &root, None, &QUICK);
         assert_eq!(fs::read_to_string(&path).expect("read"), content);
         assert_eq!(fs::read_to_string(&outside).expect("read"), content);
     }
@@ -865,7 +895,7 @@ mod tests {
                 }
             })
         };
-        redact_under(Agent::Codex, &job, root.path(), &QUICK);
+        redact_under(Agent::Codex, &job, root.path(), None, &QUICK);
         writer.join().expect("writer");
 
         let content = fs::read_to_string(&rollout).expect("read");
@@ -878,6 +908,54 @@ mod tests {
             })
             .collect();
         assert_eq!(numbers, (0..LINES as u64).collect::<Vec<_>>());
+    }
+
+    /// GIVEN a Codex rollout line holding the value, which Codex copies into
+    /// its thread history after the line, while the rollout no longer grows
+    /// WHEN the helper runs
+    /// THEN the rollout and the copied row are both redacted.
+    #[test]
+    fn redacts_codex_rows_copied_after_the_rollout_line() {
+        let root = tempfile::tempdir().expect("tempdir");
+        let home = tempfile::tempdir().expect("tempdir");
+        let rollout = root.path().join("rollout-2026-12-09T10-00-00-sess.jsonl");
+        let line = json!({"output": format!("ran {VALUE}")});
+        fs::write(&rollout, format!("{line}\n")).expect("write");
+        let database = home.path().join("thread_history_1.sqlite");
+        rusqlite::Connection::open(&database)
+            .expect("open")
+            .execute_batch("CREATE TABLE thread_items (thread_id TEXT, item_json TEXT);")
+            .expect("schema");
+        let mut job = job_for(&rollout, "sess", &[VALUE]);
+        job.agent = Agent::Codex.name().into();
+
+        let codex = {
+            let database = database.clone();
+            let item = line.to_string();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(50));
+                rusqlite::Connection::open(&database)
+                    .expect("open")
+                    .execute(
+                        "INSERT INTO thread_items VALUES ('sess', ?1)",
+                        rusqlite::params![item],
+                    )
+                    .expect("insert");
+            })
+        };
+        redact_under(Agent::Codex, &job, root.path(), Some(home.path()), &QUICK);
+        codex.join().expect("codex");
+
+        assert!(
+            !fs::read_to_string(&rollout)
+                .expect("read")
+                .contains("FakeValue")
+        );
+        let item: String = rusqlite::Connection::open(&database)
+            .expect("open")
+            .query_row("SELECT item_json FROM thread_items", [], |row| row.get(0))
+            .expect("item");
+        assert!(!item.contains("FakeValue"), "{item}");
     }
 
     /// GIVEN a command standing in for the helper

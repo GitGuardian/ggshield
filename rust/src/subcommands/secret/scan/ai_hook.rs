@@ -15,6 +15,8 @@ mod api;
 mod binary_extensions;
 mod censor;
 mod claude_tool_output;
+#[cfg(unix)]
+mod codex_sqlite;
 pub mod config;
 mod context;
 mod debounce;
