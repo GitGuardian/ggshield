@@ -1,0 +1,7 @@
+# Only the system core.hooksPath is set, and points at current hooks: the
+# check passes for every user.
+command: ['machine', 'doctor']
+env:
+  GG_SYSTEM_DATA_DIR: '{{data}}/system'
+  GIT_CONFIG_SYSTEM: '{{config}}/system-gitconfig'
+  GIT_CONFIG_NOSYSTEM: null

@@ -1,0 +1,7 @@
+exit_code: 0
+stdout:
+  contains:
+  - --verify
+  - --probe
+  - --timeout
+stderr: full

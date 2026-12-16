@@ -1,0 +1,13 @@
+  ✓ Authentication — token reaches GitGuardian
+  ✓ AI hooks — configured = in the agent's settings; run `ggshield machine doctor --verify <agent>` to prove an agent runs it
+      ✓ Claude Code  configured
+      !   this project (.claude/settings.json): partial: PostToolUse, UserPromptSubmit missing
+  ✓ AI hook activity — what each hook last did on this machine
+      Claude Code: no data
+  ✓ Git hooks — pre-commit and pre-push configured in {{data}}/git-hooks
+  ✓ Git hook precedence — no core.hooksPath override shadows ggshield
+  ✓ Scope `scan` — required by the AI and git hooks
+  ✓ Scope `honeytokens:write` — honeytoken protection: needs the honeytoken product, and the Manager role for a personal access token
+  ✓ Scope `ai-discover:send` — AI agent discovery upload: available on every plan
+
+This machine is correctly set up.

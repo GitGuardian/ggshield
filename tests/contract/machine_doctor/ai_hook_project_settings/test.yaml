@@ -1,0 +1,5 @@
+# The user settings hold the hook; the project in the current directory has
+# its own settings with the hook for one event: a line for this project.
+command: ['machine', 'doctor']
+env:
+  GG_SYSTEM_DATA_DIR: '{{data}}/system'

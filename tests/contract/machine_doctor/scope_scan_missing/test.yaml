@@ -1,0 +1,4 @@
+# The token lacks `scan`: that check fails with its fix, the others pass.
+command: ['machine', 'doctor']
+env:
+  GG_SYSTEM_DATA_DIR: '{{data}}/system'

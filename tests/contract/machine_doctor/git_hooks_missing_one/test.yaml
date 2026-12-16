@@ -1,0 +1,5 @@
+# The global hooks path holds a current pre-commit only: pre-push is listed as
+# missing.
+command: ['machine', 'doctor']
+env:
+  GG_SYSTEM_DATA_DIR: '{{data}}/system'

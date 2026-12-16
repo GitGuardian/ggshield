@@ -1,0 +1,6 @@
+# git is not on PATH: both git checks are skipped, with the install hint, and
+# do not fail the run.
+command: ['machine', 'doctor']
+env:
+  GG_SYSTEM_DATA_DIR: '{{data}}/system'
+  PATH: '{{tmp}}/no-bin'

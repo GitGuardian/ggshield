@@ -1,0 +1,5 @@
+# A status file of another version is read as no data.
+command: ['machine', 'doctor']
+env:
+  GG_SYSTEM_DATA_DIR: '{{data}}/system'
+  GG_CACHE_DIR: '{{data}}/cache'

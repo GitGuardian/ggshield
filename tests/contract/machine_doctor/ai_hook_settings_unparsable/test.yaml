@@ -1,0 +1,5 @@
+# Claude Code's settings file is not valid JSON: reported as unreadable, the
+# other checks still run.
+command: ['machine', 'doctor']
+env:
+  GG_SYSTEM_DATA_DIR: '{{data}}/system'

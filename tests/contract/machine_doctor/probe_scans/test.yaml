@@ -1,0 +1,5 @@
+# --probe runs the hook from Claude Code's settings on a test prompt. A script
+# stands in for ggshield and reports each step as ggshield does: started,
+# token read, scanned. Exit code 0.
+command: ['machine', 'doctor', '--probe', 'claude-code']
+skip_on_windows: the hook is a sh script, which cmd.exe cannot run
