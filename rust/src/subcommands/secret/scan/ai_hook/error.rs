@@ -33,6 +33,7 @@ pub fn reason(error: &Error) -> String {
         | Cause::Unauthorized
         | Cause::MissingApiKey
         | Cause::AuthenticationExpired(_)
+        | Cause::UnknownInstance(_)
         | Cause::CredentialStore(_)
         | Cause::TokenStore(_)
         | Cause::MissingScopes(_)
@@ -77,6 +78,7 @@ fn remediation(cause: &Cause) -> Option<String> {
         Cause::HookInput(_)
         | Cause::MissingApiKey
         | Cause::AuthenticationExpired(_)
+        | Cause::UnknownInstance(_)
         | Cause::TokenStore(_)
         | Cause::MissingScopes(_)
         | Cause::MachineMismatch
