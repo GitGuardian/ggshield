@@ -32,13 +32,7 @@ pub fn build_config_and_services(sources: &Sources) -> Result<(Config, Services)
     let enrolled_instance = CredentialStore::new().and_then(|store| store.managed_instance());
     let (config, warnings) =
         Config::load(sources, enrolled_instance.as_ref().ok().cloned().flatten())?;
-    let ui = start(
-        &Logging {
-            verbosity: config.verbosity.clone(),
-            log_output: config.log_output.clone(),
-        },
-        warnings,
-    )?;
+    let ui = start(&config.logging, warnings)?;
     debug!(?config);
     if let Err(error) = &enrolled_instance {
         warn!("the instance of the machine enrollment was not read: {error}");

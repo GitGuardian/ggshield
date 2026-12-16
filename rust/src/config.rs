@@ -71,8 +71,7 @@ pub enum ConfigError {
 pub struct Config {
     pub config_path: ConfigParameter<PathBuf>,
     pub instance: ConfigParameter<DashboardUrl, HasDefault>,
-    pub verbosity: ConfigParameter<LevelFilter, HasDefault>,
-    pub log_output: ConfigParameter<LogOutput>,
+    pub logging: Logging,
     pub insecure: ConfigParameter<bool, HasDefault>,
     pub ca_bundle: ConfigParameter<PathBuf>,
     pub check_for_updates: ConfigParameter<bool, HasDefault>,
@@ -288,10 +287,7 @@ impl Config {
             instance.push(Enrollment(enrolled_instance));
         }
 
-        let Logging {
-            verbosity,
-            log_output,
-        } = Logging::load(sources)?;
+        let logging = Logging::load(sources)?;
 
         let mut insecure = sources.flag(
             Setting::new()
@@ -341,8 +337,7 @@ impl Config {
         let config = Self {
             config_path,
             instance,
-            verbosity,
-            log_output,
+            logging,
             insecure,
             ca_bundle,
             check_for_updates,
@@ -594,7 +589,7 @@ mod tests {
     fn the_options_set_the_verbosity(arguments: &[&str], expected: LevelFilter) {
         let (config, _) = config(&[], arguments);
 
-        assert_eq!(*config.verbosity.value(), expected);
+        assert_eq!(*config.logging.verbosity.value(), expected);
     }
 
     /// GIVEN the debug and log file options and `GITGUARDIAN_LOG_FILE`
@@ -635,7 +630,7 @@ mod tests {
     ) {
         let (config, _) = config(variables, arguments);
 
-        assert_eq!(config.log_output.value(), expected.as_ref());
+        assert_eq!(config.logging.log_output.value(), expected.as_ref());
     }
 
     /// GIVEN `GITGUARDIAN_API_URL` without an instance in the environment
