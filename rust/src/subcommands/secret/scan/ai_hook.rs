@@ -14,6 +14,7 @@
 mod api;
 mod binary_extensions;
 mod censor;
+mod claude_tool_output;
 pub mod config;
 mod context;
 mod debounce;
@@ -27,11 +28,14 @@ mod output;
 mod payload;
 mod probe;
 mod secure_file;
+mod session_redact;
 mod status;
 pub mod user_config;
 mod verdict_cache;
 mod verify;
 mod vibe;
+mod vibe_session;
+mod vibe_store;
 
 use crate::config::ConfigError;
 use crate::dispatch::delegate_hook;
@@ -144,6 +148,12 @@ pub fn warm_notifier() -> i32 {
         "ggshield will alert you here when a secret reaches your AI agent.",
     );
     0
+}
+
+/// The detached helper the hook starts to remove the secrets it found from the
+/// agent's session files. Always exits 0.
+pub fn redact_session() -> i32 {
+    session_redact::run()
 }
 
 /// The failure modes of `ai_hook_cmd`.
@@ -326,11 +336,13 @@ fn scan(
     let result = if secrets.is_empty() {
         HookResult::allow(payload)
     } else {
+        // First: the agent may write the values to its session file any moment.
+        let session_cleaned = session_redact::start(&payloads, &secrets);
         let mut result = HookResult {
             user_message: message::user_message(&secrets, payload, valid_elsewhere),
             ..HookResult::block(
                 payload,
-                message::from_secrets(&secrets, payload),
+                message::from_secrets(&secrets, payload, session_cleaned),
                 secrets.len(),
             )
         };

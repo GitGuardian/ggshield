@@ -8,6 +8,7 @@
 
 use serde_json::{Map, Value};
 
+use crate::subcommands::secret::scan::ai_hook::claude_tool_output;
 use crate::subcommands::secret::scan::ai_hook::payload::{Agent, EventType, Payload, Tool};
 
 pub struct HookResult<'a> {
@@ -120,7 +121,9 @@ pub fn can_redact_tool_output(payload: &Payload) -> bool {
             // `claude_capability_matches_the_shapes_it_can_build` locks the two
             // together.
             Agent::Claude => {
-                matches!(payload.tool, Some(Tool::Bash | Tool::Read)) || payload.is_file_change()
+                matches!(payload.tool, Some(Tool::Bash | Tool::Read))
+                    || payload.is_file_change()
+                    || claude_tool_output::replace(payload, "").is_some()
             }
             // Junie raises no PostToolUse event at all, so it never has an
             // output to replace.
@@ -134,7 +137,8 @@ pub fn can_redact_tool_output(payload: &Payload) -> bool {
             // `decision: "deny"` replaces `tool_output_text`, the field the
             // model reads, so like Codex the reason we send is all it gets and
             // the tool matters no more than it does there. Vibe also keeps the
-            // raw output in its own session log, out of a hook's reach.
+            // raw output in its session journal, which the session redaction
+            // helper cleans once the turn ends.
             // Copilot CLI sends "Tool result blocked: <reason>" to the model in
             // place of the output, whatever the tool (checked on the request
             // bodies of 1.0.83 and 1.0.104). Its session log on disk still
@@ -275,7 +279,7 @@ fn claude_updated_tool_output(result: &HookResult) -> Option<Value> {
                 ),
             ]))
         }
-        Tool::Mcp | Tool::Other => None,
+        Tool::Mcp | Tool::Other => claude_tool_output::replace(payload, message),
     }
 }
 
@@ -963,6 +967,29 @@ mod tests {
         }
     }
 
+    /// GIVEN a secret in the output of a Claude Code MCP tool
+    /// WHEN the block is emitted
+    /// THEN the model reads the message in place of the output, in the MCP
+    /// content block form.
+    #[test]
+    fn a_withheld_mcp_output_is_the_message() {
+        let p = Payload {
+            raw: serde_json::json!({
+                "tool_name": "mcp__s__t",
+                "tool_response": [{"type": "text", "text": "FAKE_CANARY_0123456789"}],
+            }),
+            ..payload_with_tool(Agent::Claude, EventType::PostToolUse, Some(Tool::Mcp))
+        };
+        let emitted =
+            emitted(&HookResult::block(&p, "withheld".into(), 1)).expect("claude emits json");
+        let value: Value = serde_json::from_str(&emitted).expect("valid json");
+        assert_eq!(value["decision"], "block");
+        assert_eq!(
+            value["hookSpecificOutput"]["updatedToolOutput"],
+            serde_json::json!([{"type": "text", "text": "withheld"}])
+        );
+    }
+
     /// GIVEN every tool
     /// WHEN Claude's capability flag and the shape builder are compared
     /// THEN they agree. They are two matches that must not drift: claiming a
@@ -986,6 +1013,45 @@ mod tests {
         let mut no_response = claude_write_payload();
         no_response.raw["tool_response"] = Value::Null;
         payloads.extend([multi_edit, no_response]);
+        for (tool, raw) in [
+            (
+                Tool::Other,
+                serde_json::json!({"tool_name": "WebFetch", "tool_response": {"result": "x"}}),
+            ),
+            (
+                Tool::Other,
+                serde_json::json!({"tool_name": "WebSearch", "tool_response": {"results": []}}),
+            ),
+            (
+                Tool::Other,
+                serde_json::json!({"tool_name": "Agent", "tool_response": {"content": []}}),
+            ),
+            (
+                Tool::Other,
+                serde_json::json!({"tool_name": "Agent", "tool_response": {"agentId": "a"}}),
+            ),
+            (
+                Tool::Other,
+                serde_json::json!({"tool_name": "Grep", "tool_response": {"content": "x"}}),
+            ),
+            (
+                Tool::Other,
+                serde_json::json!({"tool_name": "Grep", "tool_response": {"filenames": []}}),
+            ),
+            (
+                Tool::Other,
+                serde_json::json!({"tool_name": "Glob", "tool_response": {"filenames": []}}),
+            ),
+            (
+                Tool::Mcp,
+                serde_json::json!({"tool_name": "mcp__s__t", "tool_response": "x"}),
+            ),
+        ] {
+            payloads.push(Payload {
+                raw,
+                ..payload_with_tool(Agent::Claude, EventType::PostToolUse, Some(tool))
+            });
+        }
 
         for p in &payloads {
             assert_eq!(
