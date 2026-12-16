@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "database": {
+      "command": "db-mcp",
+      "args": [
+        "serve"
+      ]
+    }
+  }
+}

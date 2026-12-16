@@ -1,0 +1,51 @@
+{
+  "agent_activity": {
+    "dropped": 0,
+    "failed_batches": 0,
+    "ingested": 2,
+    "parsed": 6
+  },
+  "agents": [
+    {
+      "hook_status": "not configured",
+      "hooks_installed": false,
+      "name": "Codex"
+    },
+    {
+      "hook_status": "not configured",
+      "hooks_installed": false,
+      "name": "Copilot CLI"
+    },
+    {
+      "hook_status": "not configured",
+      "hooks_installed": false,
+      "name": "Junie CLI"
+    },
+    {
+      "hook_status": "not configured",
+      "hooks_installed": false,
+      "name": "Kiro"
+    },
+    {
+      "hook_status": "not configured",
+      "hooks_installed": false,
+      "name": "VSCode"
+    }
+  ],
+  "history": {
+    "ingested": 0,
+    "parsed": 0,
+    "skipped": 0
+  },
+  "servers": [
+    {
+      "agents": [
+        "Copilot CLI"
+      ],
+      "installed_globally": true,
+      "name": "GitHub",
+      "projects": []
+    }
+  ],
+  "upload": "sent"
+}

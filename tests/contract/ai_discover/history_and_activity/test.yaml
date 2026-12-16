@@ -1,0 +1,3 @@
+# --history and --activity together: the MCP calls and the raw lines are both
+# sent, and the summary shows both blocks.
+command: [ai, discover, --history, --activity]

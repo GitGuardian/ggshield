@@ -1,0 +1,7 @@
+{
+  "mcpServers": {
+    "cursor-srv": {
+      "command": "cu-mcp"
+    }
+  }
+}

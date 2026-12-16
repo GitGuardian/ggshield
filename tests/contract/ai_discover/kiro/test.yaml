@@ -1,0 +1,3 @@
+# Kiro servers from ~/.kiro/settings/mcp.json: the user's own servers, and the
+# servers of installed powers, in one `mcpServers` block under `powers`.
+command: [ai, discover, --json]

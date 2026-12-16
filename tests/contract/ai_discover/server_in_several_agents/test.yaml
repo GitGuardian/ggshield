@@ -1,0 +1,4 @@
+# A server configured under the same name in Claude Code (user and current
+# folder) and in Cursor is reported once, with both agents, user scope and
+# the project.
+command: [ai, discover]

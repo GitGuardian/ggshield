@@ -1,0 +1,29 @@
+{
+  "version": 2,
+  "plugins": {
+    "docs@market": [
+      {
+        "scope": "user",
+        "installPath": "{{home}}/.claude/plugins/cache/market/docs/1.0.0"
+      }
+    ],
+    "db@market": [
+      {
+        "scope": "project",
+        "projectPath": "/srv/api",
+        "installPath": "{{home}}/.claude/plugins/cache/market/db/2.0.0"
+      },
+      {
+        "scope": "project",
+        "projectPath": "/srv/web",
+        "installPath": "{{home}}/.claude/plugins/cache/market/db/2.0.0"
+      }
+    ],
+    "gone@market": [
+      {
+        "scope": "user",
+        "installPath": "{{home}}/.claude/plugins/cache/market/gone/1.0.0"
+      }
+    ]
+  }
+}

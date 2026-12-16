@@ -1,0 +1,4 @@
+# Mistral Vibe servers from ~/.vibe/config.toml: http with headers from `auth`,
+# a command given as a list (its first item is the command, the rest come
+# before `args`), and an entry without a name, left out.
+command: [ai, discover, --json]

@@ -1,0 +1,4 @@
+# Claude Code's hooks run a ggshield that no longer exists (a removed
+# versioned install): not installed, and the command found is sent.
+command: [ai, discover, --json]
+skip_on_windows: the Claude Code hook is written as an executable and its arguments on Windows, which the unit tests cover

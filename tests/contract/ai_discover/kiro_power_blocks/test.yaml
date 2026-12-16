@@ -1,0 +1,2 @@
+# Kiro powers with one `mcpServers` block per power.
+command: [ai, discover, --json]

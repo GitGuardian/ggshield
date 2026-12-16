@@ -1,0 +1,17 @@
+{
+  "mcpServers": {
+    "my-server": {
+      "command": "my-mcp"
+    }
+  },
+  "powers": {
+    "mcpServers": {
+      "aws-docs": {
+        "command": "uvx",
+        "args": [
+          "aws-docs-mcp"
+        ]
+      }
+    }
+  }
+}

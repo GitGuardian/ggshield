@@ -1,0 +1,5 @@
+# The API refuses the discovery for a token without the ai-discover:send scope
+# (403, hand-written): the summary tells how to grant the scope, and the
+# command succeeds.
+command: [ai, discover]
+record_api: false

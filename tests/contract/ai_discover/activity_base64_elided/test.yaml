@@ -1,0 +1,3 @@
+# --activity replaces a base64 string of 4096 characters or more (an image,
+# a signature) with its length; the rest of the line is sent as it is.
+command: [ai, discover, --activity, --json]

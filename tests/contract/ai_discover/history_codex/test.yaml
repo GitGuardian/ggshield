@@ -1,0 +1,3 @@
+# --history sends the MCP function calls of Codex session rollouts, with the
+# cwd and model of the session.
+command: [ai, discover, --history, --json]

@@ -1,0 +1,33 @@
+{
+  "servers": [
+    {
+      "stdio-a": {
+        "command": "a-mcp"
+      }
+    },
+    {
+      "mcpServers": {
+        "sse-b": {
+          "url": "https://b.example.com/sse",
+          "transport": "sse"
+        }
+      }
+    },
+    {
+      "http-c": {
+        "url": "https://c.example.com/mcp",
+        "type": "streamable-http"
+      }
+    },
+    [
+      {
+        "nested": {
+          "command": "nested-mcp"
+        }
+      }
+    ],
+    {
+      "bad": "not an object"
+    }
+  ]
+}

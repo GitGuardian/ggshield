@@ -1,0 +1,41 @@
+calls:
+- request:
+    method: POST
+    uri: /v1/agent-activity/discovery
+    headers:
+      Authorization: Token {{api_key}}
+      Content-Type: application/json
+      GGShield-Machine-Hostname: null
+      GGShield-Repository-URL: null
+      User-Agent: '*'
+    body: '{"user": {"hostname": "{{hostname}}", "username": "contract-user", "machine_id": "{{machine_id}}",
+      "user_email": null}, "discovery_duration": 0.0, "servers": [{"name": "fs", "display_name": null,
+      "tools": [], "resources": [], "prompts": [], "configurations": [{"name": "fs", "agent": "codex",
+      "scope": "user", "transport": "stdio", "project": null, "command": "fs-mcp", "args": ["--root",
+      "/srv"], "env": {"LOG_LEVEL": "debug"}, "url": null, "headers": {}}]}, {"name": "linear", "display_name":
+      null, "tools": [], "resources": [], "prompts": [], "configurations": [{"name": "linear", "agent":
+      "codex", "scope": "user", "transport": "http", "project": null, "command": null, "args": [], "env":
+      {}, "url": "https://mcp.linear.app/mcp", "headers": {}}]}, {"name": "acme-docs", "display_name":
+      "Acme Docs", "tools": [], "resources": [], "prompts": [], "configurations": [{"name": "acme-docs",
+      "agent": "codex", "scope": "user", "transport": "sse", "project": null, "command": null, "args":
+      [], "env": {}, "url": "https://docs.acme.example/sse", "headers": {}}]}], "agents": [{"name": "codex",
+      "hooks_installed": false, "hooks_command": null, "subscription_email": "dev@example.com"}]}'
+  response:
+    status: 200
+    headers:
+      Content-Type: application/json
+      x-app-version: v0.0.0-test
+      x-secrets-engine-version: 0.0.0-test
+    body: '{"user": {"hostname": "{{hostname}}", "username": "contract-user", "machine_id": "{{machine_id}}",
+      "user_email": null}, "agents": [{"name": "codex", "hooks_installed": false, "hooks_command": null,
+      "subscription_email": "dev@example.com"}], "servers": [{"name": "fs", "display_name": "fs", "tools":
+      [], "resources": [], "prompts": [], "configurations": [{"name": "fs", "agent": "codex", "scope":
+      "user", "transport": "stdio", "project": null, "command": "fs-mcp", "args": ["--root", "/srv"],
+      "env": {"LOG_LEVEL": "debug"}, "url": null, "headers": {}}]}, {"name": "linear", "display_name":
+      "Linear", "tools": [], "resources": [], "prompts": [], "configurations": [{"name": "linear", "agent":
+      "codex", "scope": "user", "transport": "http", "project": null, "command": null, "args": [], "env":
+      {}, "url": "https://mcp.linear.app/mcp", "headers": {}}]}, {"name": "https://docs.acme.example",
+      "display_name": "Acme Docs", "tools": [], "resources": [], "prompts": [], "configurations": [{"name":
+      "acme-docs", "agent": "codex", "scope": "user", "transport": "sse", "project": null, "command":
+      null, "args": [], "env": {}, "url": "https://docs.acme.example/sse", "headers": {}}]}], "discovery_duration":
+      0.0}'

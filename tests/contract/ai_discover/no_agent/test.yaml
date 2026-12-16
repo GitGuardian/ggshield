@@ -1,0 +1,3 @@
+# Empty home: no AI assistant is present. The empty discovery is sent and the
+# text summary says so.
+command: [ai, discover]

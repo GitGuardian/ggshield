@@ -1,0 +1,6 @@
+# Claude Code plugins from installed_plugins.json: a user plugin whose
+# .mcp.json has no mcpServers wrapper, a plugin installed in two projects
+# whose manifest names a servers file relative to the plugin, and an
+# installation whose folder is missing. The text output lists both projects.
+command: [ai, discover]
+skip_on_windows: a sandbox path written into a JSON or TOML fixture reads with backslashes on Windows, so the recorded paths differ

@@ -1,0 +1,50 @@
+calls:
+- request:
+    method: POST
+    uri: /v1/agent-activity/discovery
+    headers:
+      Authorization: Token {{api_key}}
+      Content-Type: application/json
+      GGShield-Machine-Hostname: null
+      GGShield-Repository-URL: null
+      User-Agent: '*'
+    body: '{"user": {"hostname": "{{hostname}}", "username": "contract-user", "machine_id": "{{machine_id}}",
+      "user_email": null}, "discovery_duration": 0.0, "servers": [{"name": "my.server", "display_name":
+      null, "tools": [], "resources": [], "prompts": [], "configurations": [{"name": "my.server", "agent":
+      "claude-code", "scope": "user", "transport": "stdio", "project": null, "command": "my-mcp", "args":
+      [], "env": {}, "url": null, "headers": {}}]}], "agents": [{"name": "claude-code", "hooks_installed":
+      false, "hooks_command": null, "subscription_email": null}]}'
+  response:
+    status: 200
+    headers:
+      Content-Type: application/json
+      x-app-version: v0.0.0-test
+      x-secrets-engine-version: 0.0.0-test
+    body: '{"user": {"hostname": "{{hostname}}", "username": "contract-user", "machine_id": "{{machine_id}}",
+      "user_email": null}, "agents": [{"name": "claude-code", "hooks_installed": false, "hooks_command":
+      null, "subscription_email": null}], "servers": [{"name": "my.server", "display_name": "my.server",
+      "tools": [], "resources": [], "prompts": [], "configurations": [{"name": "my.server", "agent": "claude-code",
+      "scope": "user", "transport": "stdio", "project": null, "command": "my-mcp", "args": [], "env":
+      {}, "url": null, "headers": {}}]}], "discovery_duration": 0.0}'
+- request:
+    method: POST
+    uri: /v1/agent-activity/mcp-activity/bulk
+    headers:
+      Authorization: Token {{api_key}}
+      Content-Type: application/json
+      GGShield-Machine-Hostname: null
+      GGShield-Repository-URL: null
+      User-Agent: '*'
+    body: '{"activities": [{"user": {"hostname": "{{hostname}}", "username": "contract-user", "machine_id":
+      "{{machine_id}}", "user_email": null}, "tool": "list_issues", "server": "my.server", "agent": "claude-code",
+      "model": "claude-sonnet-4-5", "cwd": "/srv/app", "input": {"state": "open"}, "timestamp": "2026-01-02T10:00:01+00:00"},
+      {"user": {"hostname": "{{hostname}}", "username": "contract-user", "machine_id": "{{machine_id}}",
+      "user_email": null}, "tool": "search", "server": "Gmail", "agent": "claude-code", "model": "claude-sonnet-4-5",
+      "cwd": "/srv/app", "input": {"q": "invoice"}, "timestamp": "2026-01-02T10:00:02+00:00"}]}'
+  response:
+    status: 200
+    headers:
+      Content-Type: application/json
+      x-app-version: v0.0.0-test
+      x-secrets-engine-version: 0.0.0-test
+    body: '{"ingested": 2, "duplicates": 0, "skipped": 1}'

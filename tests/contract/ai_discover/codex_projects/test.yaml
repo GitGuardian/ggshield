@@ -1,0 +1,4 @@
+# The projects of Codex's config.toml are read: their .codex/config.toml, and
+# their .mcp.json, which Codex reads as a local plugin.
+command: [ai, discover, --json]
+skip_on_windows: a sandbox path written into a JSON or TOML fixture reads with backslashes on Windows, so the recorded paths differ

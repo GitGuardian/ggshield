@@ -1,0 +1,25 @@
+{
+  "agents": [
+    {
+      "hook_status": "not configured",
+      "hooks_installed": false,
+      "name": "Junie CLI"
+    }
+  ],
+  "history": {
+    "ingested": 0,
+    "parsed": 0,
+    "skipped": 0
+  },
+  "servers": [
+    {
+      "agents": [
+        "Junie CLI"
+      ],
+      "installed_globally": true,
+      "name": "jira",
+      "projects": []
+    }
+  ],
+  "upload": "sent"
+}

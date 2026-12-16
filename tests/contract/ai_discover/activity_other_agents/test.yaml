@@ -1,0 +1,4 @@
+# --activity sends the lines of Codex rollouts, Copilot CLI sessions, Junie
+# sessions, Kiro transcripts and VS Code chat sessions and transcripts. VS Code
+# paths are relative to its User folder, the same on every OS.
+command: [ai, discover, --activity, --json]

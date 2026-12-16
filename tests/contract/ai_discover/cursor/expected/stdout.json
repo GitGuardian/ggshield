@@ -1,0 +1,41 @@
+{
+  "agents": [
+    {
+      "hook_status": "not configured",
+      "hooks_installed": false,
+      "name": "Cursor"
+    }
+  ],
+  "history": {
+    "ingested": 0,
+    "parsed": 0,
+    "skipped": 0
+  },
+  "servers": [
+    {
+      "agents": [
+        "Cursor"
+      ],
+      "installed_globally": true,
+      "name": "Acme Tools",
+      "projects": []
+    },
+    {
+      "agents": [
+        "Cursor"
+      ],
+      "installed_globally": true,
+      "name": "Sentry",
+      "projects": []
+    },
+    {
+      "agents": [
+        "Cursor"
+      ],
+      "installed_globally": true,
+      "name": "notes",
+      "projects": []
+    }
+  ],
+  "upload": "sent"
+}

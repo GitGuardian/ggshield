@@ -1,0 +1,68 @@
+calls:
+- request:
+    method: POST
+    uri: /v1/agent-activity/discovery
+    headers:
+      Authorization: Token {{api_key}}
+      Content-Type: application/json
+      GGShield-Machine-Hostname: null
+      GGShield-Repository-URL: null
+      User-Agent: '*'
+    body: '{"user": {"hostname": "{{hostname}}", "username": "contract-user", "machine_id": "{{machine_id}}",
+      "user_email": null}, "discovery_duration": 0.0, "servers": [{"name": "vibe-srv", "display_name":
+      null, "tools": [], "resources": [], "prompts": [], "configurations": [{"name": "vibe-srv", "agent":
+      "vibe", "scope": "project", "transport": "stdio", "project": "{{work}}/proj-vibe", "command": "vi-mcp",
+      "args": [], "env": {}, "url": null, "headers": {}}]}, {"name": "cursor-srv", "display_name": null,
+      "tools": [], "resources": [], "prompts": [], "configurations": [{"name": "cursor-srv", "agent":
+      "cursor", "scope": "project", "transport": "stdio", "project": "{{work}}/proj-cursor", "command":
+      "cu-mcp", "args": [], "env": {}, "url": null, "headers": {}}]}, {"name": "vscode-srv", "display_name":
+      null, "tools": [], "resources": [], "prompts": [], "configurations": [{"name": "vscode-srv", "agent":
+      "vscode", "scope": "project", "transport": "stdio", "project": "{{work}}/proj-vscode", "command":
+      "v-mcp", "args": [], "env": {}, "url": null, "headers": {}}]}, {"name": "junie-srv", "display_name":
+      null, "tools": [], "resources": [], "prompts": [], "configurations": [{"name": "junie-srv", "agent":
+      "junie", "scope": "project", "transport": "stdio", "project": "{{work}}/proj-junie", "command":
+      "j-mcp", "args": [], "env": {}, "url": null, "headers": {}}]}, {"name": "kiro-srv", "display_name":
+      null, "tools": [], "resources": [], "prompts": [], "configurations": [{"name": "kiro-srv", "agent":
+      "kiro", "scope": "project", "transport": "stdio", "project": "{{work}}/proj-kiro", "command": "k-mcp",
+      "args": [], "env": {}, "url": null, "headers": {}}]}, {"name": "claude-srv", "display_name": null,
+      "tools": [], "resources": [], "prompts": [], "configurations": [{"name": "claude-srv", "agent":
+      "claude-code", "scope": "project", "transport": "stdio", "project": "{{work}}/proj-claude", "command":
+      "c-mcp", "args": [], "env": {}, "url": null, "headers": {}}]}], "agents": [{"name": "vibe", "hooks_installed":
+      false, "hooks_command": null, "subscription_email": null}, {"name": "cursor", "hooks_installed":
+      false, "hooks_command": null, "subscription_email": null}, {"name": "vscode", "hooks_installed":
+      false, "hooks_command": null, "subscription_email": null}, {"name": "junie", "hooks_installed":
+      false, "hooks_command": null, "subscription_email": null}, {"name": "kiro", "hooks_installed": false,
+      "hooks_command": null, "subscription_email": null}, {"name": "claude-code", "hooks_installed": false,
+      "hooks_command": null, "subscription_email": null}]}'
+  response:
+    status: 200
+    headers:
+      Content-Type: application/json
+      x-app-version: v0.0.0-test
+      x-secrets-engine-version: 0.0.0-test
+    body: '{"user": {"hostname": "{{hostname}}", "username": "contract-user", "machine_id": "{{machine_id}}",
+      "user_email": null}, "agents": [{"name": "vibe", "hooks_installed": false, "hooks_command": null,
+      "subscription_email": null}, {"name": "cursor", "hooks_installed": false, "hooks_command": null,
+      "subscription_email": null}, {"name": "vscode", "hooks_installed": false, "hooks_command": null,
+      "subscription_email": null}, {"name": "junie", "hooks_installed": false, "hooks_command": null,
+      "subscription_email": null}, {"name": "kiro", "hooks_installed": false, "hooks_command": null, "subscription_email":
+      null}, {"name": "claude-code", "hooks_installed": false, "hooks_command": null, "subscription_email":
+      null}], "servers": [{"name": "vibe-srv", "display_name": "vibe-srv", "tools": [], "resources": [],
+      "prompts": [], "configurations": [{"name": "vibe-srv", "agent": "vibe", "scope": "project", "transport":
+      "stdio", "project": "{{work}}/proj-vibe", "command": "vi-mcp", "args": [], "env": {}, "url": null,
+      "headers": {}}]}, {"name": "cursor-srv", "display_name": "cursor-srv", "tools": [], "resources":
+      [], "prompts": [], "configurations": [{"name": "cursor-srv", "agent": "cursor", "scope": "project",
+      "transport": "stdio", "project": "{{work}}/proj-cursor", "command": "cu-mcp", "args": [], "env":
+      {}, "url": null, "headers": {}}]}, {"name": "vscode-srv", "display_name": "vscode-srv", "tools":
+      [], "resources": [], "prompts": [], "configurations": [{"name": "vscode-srv", "agent": "vscode",
+      "scope": "project", "transport": "stdio", "project": "{{work}}/proj-vscode", "command": "v-mcp",
+      "args": [], "env": {}, "url": null, "headers": {}}]}, {"name": "junie-srv", "display_name": "junie-srv",
+      "tools": [], "resources": [], "prompts": [], "configurations": [{"name": "junie-srv", "agent": "junie",
+      "scope": "project", "transport": "stdio", "project": "{{work}}/proj-junie", "command": "j-mcp",
+      "args": [], "env": {}, "url": null, "headers": {}}]}, {"name": "kiro-srv", "display_name": "kiro-srv",
+      "tools": [], "resources": [], "prompts": [], "configurations": [{"name": "kiro-srv", "agent": "kiro",
+      "scope": "project", "transport": "stdio", "project": "{{work}}/proj-kiro", "command": "k-mcp", "args":
+      [], "env": {}, "url": null, "headers": {}}]}, {"name": "claude-srv", "display_name": "claude-srv",
+      "tools": [], "resources": [], "prompts": [], "configurations": [{"name": "claude-srv", "agent":
+      "claude-code", "scope": "project", "transport": "stdio", "project": "{{work}}/proj-claude", "command":
+      "c-mcp", "args": [], "env": {}, "url": null, "headers": {}}]}], "discovery_duration": 0.0}'

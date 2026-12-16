@@ -120,7 +120,9 @@ on all three.
   never calls the real API.
 - `--record-api` runs the command twice. First against the real API
   (`GITGUARDIAN_API_URL`, default `https://api.gitguardian.com`) with your key
-  from `GITGUARDIAN_API_KEY`, with real values, so chained calls work; the
+  from `GITGUARDIAN_API_KEY`, with real values, so chained calls work. Each
+  call is recorded with placeholders, in the request and in the answer, which
+  can send back a sandbox path (replay expands them again); the
   recorded calls are then scrubbed with `scrub.yaml` (a replaced value is also replaced
   in later requests that sent it back) and saved. Then a replay against the
   scrubbed calls, whose output is saved as the expected output: it matches
@@ -133,6 +135,11 @@ on all three.
   for a field inside lists, where `[]` stands for every item. A missing field
   is skipped. An empty value (`null`, `""`) is kept, as it can carry meaning,
   such as an unknown secret that has no incident.
+- A `request_json` rule, with the same field paths, sets a request field
+  whose value changes on every run to a fixed value, such as the duration
+  `ai discover` sends. The mock applies it to every request body it receives:
+  on replay before matching, and with `--record-api` before saving. A missing
+  field is not added, so the request still fails to match.
 - Tests with `record_api: false` keep their hand-written `api_calls.yaml`
   (error answers the real API never gives a valid key: 401, 403, an HTML
   page): `--record-api` records their expected output like `--record`.

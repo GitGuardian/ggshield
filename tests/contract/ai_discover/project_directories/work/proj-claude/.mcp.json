@@ -1,0 +1,7 @@
+{
+  "mcpServers": {
+    "claude-srv": {
+      "command": "c-mcp"
+    }
+  }
+}
