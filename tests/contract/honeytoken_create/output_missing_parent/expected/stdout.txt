@@ -1,3 +1,0 @@
-Your honeytoken has been created successfully in {{work}}/missing/honeytoken.env
-Your honeytoken #d45a123f-b15d-4fea-abf6-ff2a8479de5b "contract-honeytoken" is accessible in your workspace: https://dashboard.gitguardian.com/workspace/1/honeytokens/d45a123f-b15d-4fea-abf6-ff2a8479de5b
-

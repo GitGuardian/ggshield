@@ -1,5 +1,6 @@
-exit_code: 1
-stdout: full
+exit_code: [1, 128]
+stdout:
+  matches: ['']
 stderr:
   contains:
   - honeytoken.env

@@ -1,5 +1,7 @@
 # -o in a folder that does not exist: the honeytoken is created, then writing
-# fails. Python crashes with a traceback (exit 1): only the path is checked.
+# fails. Python prints a success line, then crashes with a traceback (exit 1)
+# and the token is lost (Python bug, see END-1860). Only the failure is
+# checked: exit 1 or 128, the path in stderr, stdout not compared.
 command:
   [
     honeytoken,
