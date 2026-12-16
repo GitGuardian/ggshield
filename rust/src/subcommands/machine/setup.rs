@@ -8,12 +8,11 @@ mod honeytokens;
 mod registration;
 
 use anstyle::Style;
-use clap::error::ErrorKind;
-use clap::{Args, CommandFactory};
+use clap::Args;
 
 use crate::ai_agent::Agent;
-use crate::cli::{CommandInfo, GGShield};
-use crate::config::{Config, Setting, Sources};
+use crate::cli::CommandInfo;
+use crate::config::{Config, Sources};
 use crate::error::{Cause, Error};
 use crate::exit_code::ExitCode;
 use crate::git_hooks::HooksScope;
@@ -65,7 +64,6 @@ pub fn run(
     config: &Config,
     command: &CommandInfo,
 ) -> Result<ExitCode, Error> {
-    reject_instance_option(sources)?;
     let output = Output::new(None);
     let telemetry = Telemetry::new(command, config);
     let mut failed_steps = Vec::new();
@@ -113,21 +111,6 @@ pub fn run(
     } else {
         Err(Cause::SetupStepFailures(failed_steps).into())
     }
-}
-
-/// Fails with a usage error when `--instance` is on the command line. The
-/// option is global in the Rust command line, but `machine setup` has none: the
-/// machine is set up for the instance of the configuration.
-fn reject_instance_option(sources: &Sources) -> Result<(), Error> {
-    let instance = sources.setting::<String, _>(Setting::new().option("instance"))?;
-    if instance.value().is_none() {
-        return Ok(());
-    }
-    let error = GGShield::command().error(
-        ErrorKind::UnknownArgument,
-        "unexpected argument '--instance' found",
-    );
-    Err(Cause::Usage(error).into())
 }
 
 /// Returns the title of a step, in bold.

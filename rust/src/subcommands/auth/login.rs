@@ -78,6 +78,9 @@ pub struct LoginArgs {
     /// Number of days before the token expires. 0 means the token never expires.
     #[arg(long, value_name = "DAYS")]
     pub lifetime: Option<u32>,
+    /// URL of the instance to authenticate against.
+    #[arg(long, value_name = "URL")]
+    instance: Option<DashboardUrl>,
     /// Print help
     #[arg(short, long, action = ArgAction::Help)]
     help: Option<bool>,

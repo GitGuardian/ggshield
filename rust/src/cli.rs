@@ -114,7 +114,7 @@ pub struct GlobalOptions {
     #[arg(long, short, value_name = "FILE")]
     pub config_path: Option<PathBuf>,
     /// URL of the instance to use.
-    #[arg(long, global = true, value_name = "URL")]
+    #[arg(long, value_name = "URL")]
     pub instance: Option<DashboardUrl>,
     /// Verbose display mode.
     #[arg(long, short, global = true, action = ArgAction::Count)]
@@ -137,6 +137,15 @@ pub struct GlobalOptions {
     /// After executing commands, do not check if a new version of ggshield is available.
     #[arg(long, global = true, conflicts_with = "check_for_updates")]
     pub no_check_for_updates: bool,
+}
+
+/// The `--instance` option after the name of a command. As in Python, only the
+/// commands that declare it take it there: elsewhere, it goes before the command.
+#[derive(Debug, Default, Args)]
+pub struct InstanceArgs {
+    /// URL of the instance to use.
+    #[arg(long, value_name = "URL")]
+    pub instance: Option<DashboardUrl>,
 }
 
 #[cfg(test)]
@@ -239,5 +248,42 @@ mod tests {
     )]
     fn auth_command_lines_for_python_do_not_parse(arguments: &[&str]) {
         assert!(GGShield::try_parse_from(arguments).is_err());
+    }
+
+    /// GIVEN `--instance` before a command, or after a command that declares it in
+    /// Python
+    /// WHEN the command line is parsed
+    /// THEN it parses.
+    #[parameterized(
+        before_machine_setup = { &["ggshield", "--instance", "https://gg.test", "machine", "setup"] },
+        before_honeytoken_plant = { &["ggshield", "--instance", "https://gg.test", "honeytoken", "plant"] },
+        before_install = { &["ggshield", "--instance", "https://gg.test", "install", "-m", "local"] },
+        after_api_status = { &["ggshield", "api-status", "--instance", "https://gg.test"] },
+        after_quota = { &["ggshield", "quota", "--instance", "https://gg.test"] },
+        after_auth_login = { &["ggshield", "auth", "login", "--instance", "https://gg.test"] },
+        after_auth_logout = { &["ggshield", "auth", "logout", "--instance", "https://gg.test"] },
+        after_machine_enroll = { &["ggshield", "machine", "enroll", "--instance", "https://gg.test"] },
+        after_machine_renew = { &["ggshield", "machine", "renew", "--instance", "https://gg.test"] },
+        after_secret_scan = { &["ggshield", "secret", "scan", "--instance", "https://gg.test", "docset", "f.jsonl"] },
+        after_secret_scan_docset = { &["ggshield", "secret", "scan", "docset", "--instance", "https://gg.test", "f.jsonl"] },
+    )]
+    fn the_instance_option_is_accepted(arguments: &[&str]) {
+        GGShield::try_parse_from(arguments).expect("arguments");
+    }
+
+    /// GIVEN `--instance` after a command that does not declare it in Python
+    /// WHEN the command line is parsed
+    /// THEN it fails with an unknown argument, as in Python.
+    #[parameterized(
+        after_machine_setup = { &["ggshield", "machine", "setup", "--instance", "https://gg.test"] },
+        after_machine = { &["ggshield", "machine", "--instance", "https://gg.test", "setup"] },
+        after_honeytoken_plant = { &["ggshield", "honeytoken", "plant", "--instance", "https://gg.test"] },
+        after_install = { &["ggshield", "install", "-m", "local", "--instance", "https://gg.test"] },
+        after_secret = { &["ggshield", "secret", "--instance", "https://gg.test", "scan", "docset", "f.jsonl"] },
+    )]
+    fn the_instance_option_is_rejected(arguments: &[&str]) {
+        let error = GGShield::try_parse_from(arguments).expect_err("unknown argument");
+
+        assert_eq!(error.kind(), ErrorKind::UnknownArgument);
     }
 }
