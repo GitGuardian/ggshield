@@ -1,0 +1,7 @@
+# Each agent's record of the projects it opened adds a project whose files are
+# read: Claude Code history.jsonl, Cursor, VS Code and Kiro workspace.json,
+# the Junie session index (a malformed line is skipped) and Vibe
+# trusted_folders.toml. A recorded project that no longer exists is left out.
+# Codex is in codex_projects: it reads the .mcp.json of every project.
+command: [ai, discover, --json]
+skip_on_windows: a sandbox path written into a JSON or TOML fixture reads with backslashes on Windows, so the recorded paths differ

@@ -1,0 +1,3 @@
+# Configuration files that do not parse, or hold no object, are left out: the
+# agents are still reported, with no server.
+command: [ai, discover, --json]

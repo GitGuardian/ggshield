@@ -169,3 +169,102 @@ def test_request_without_exposed_prefix_is_reported() -> None:
         " localhost as self-hosted, so every API request must start with /exposed"
     ]
     assert len(mock.unused()) == 1
+
+
+def _discovery_call() -> Call:
+    return Call(
+        request=Request(
+            method="POST",
+            uri="/v1/agent-activity/discovery",
+            body=json.dumps({"discovery_duration": 0.0, "agents": []}),
+        ),
+        response=Response(status=200, body="{}"),
+    )
+
+
+def test_request_field_of_request_json_matches_any_value() -> None:
+    """
+    GIVEN a recorded discovery call with the fixed duration of scrub.yaml
+    WHEN the command sends the discovery with the duration of its own run
+    THEN the request matches
+    """
+    with ReplayMockServer([_discovery_call()]) as mock:
+        body = json.dumps({"discovery_duration": 0.0386, "agents": []})
+        requests.post(
+            f"{mock.url}/exposed/v1/agent-activity/discovery", data=body, timeout=10
+        )
+
+    assert mock.errors == []
+    assert mock.unused() == []
+
+
+def test_request_field_of_request_json_is_not_added() -> None:
+    """
+    GIVEN the same recorded discovery call
+    WHEN the command sends the discovery without a duration
+    THEN the request does not match
+    """
+    with ReplayMockServer([_discovery_call()]) as mock:
+        body = json.dumps({"agents": []})
+        requests.post(
+            f"{mock.url}/exposed/v1/agent-activity/discovery", data=body, timeout=10
+        )
+
+    assert len(mock.errors) == 1
+    assert len(mock.unused()) == 1
+
+
+def test_request_field_of_request_json_of_another_type_is_kept() -> None:
+    """
+    GIVEN the same recorded discovery call
+    WHEN the command sends the duration as a string
+    THEN the request does not match
+    """
+    with ReplayMockServer([_discovery_call()]) as mock:
+        body = json.dumps({"discovery_duration": "38ms", "agents": []})
+        requests.post(
+            f"{mock.url}/exposed/v1/agent-activity/discovery", data=body, timeout=10
+        )
+
+    assert len(mock.errors) == 1
+    assert len(mock.unused()) == 1
+
+
+def test_recorded_answer_gets_placeholders(tmp_path: Path) -> None:
+    """
+    GIVEN a real API whose answer holds a sandbox path
+    WHEN the request is recorded with --record-api
+    THEN the command gets the real path, and the recorded answer {{work}}
+    """
+    answer = json.dumps({"project": f"{tmp_path}/proj"})
+    real_call = Call(
+        request=Request(method="GET", uri="/v1/health"),
+        response=Response(status=200, body=answer),
+    )
+    with ReplayMockServer([real_call]) as real_api:
+        with RecordMockServer(f"{real_api.url}/exposed", "real-key") as mock:
+            mock.normalize = Placeholders({"work": str(tmp_path)}).collapse
+            response = requests.get(f"{mock.url}/exposed/v1/health", timeout=10)
+
+    assert response.json() == {"project": f"{tmp_path}/proj"}
+    assert [call.response.body for call in mock.recorded] == [
+        json.dumps({"project": "{{work}}/proj"})
+    ]
+
+
+def test_replayed_answer_gets_real_values() -> None:
+    """
+    GIVEN a recorded answer holding {{work}}
+    WHEN the request is replayed, with a Windows path for {{work}}
+    THEN the command gets the path, escaped in the JSON answer
+    """
+    work = "C:\\Users\\me\\work"
+    call = Call(
+        request=Request(method="GET", uri="/v1/health"),
+        response=Response(status=200, body='{"project": "{{work}}\\\\proj"}'),
+    )
+    with ReplayMockServer([call]) as mock:
+        mock.expand = Placeholders({"work": work}).expand
+        response = requests.get(f"{mock.url}/exposed/v1/health", timeout=10)
+
+    assert response.json() == {"project": f"{work}\\proj"}

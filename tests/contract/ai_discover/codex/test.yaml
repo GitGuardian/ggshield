@@ -1,0 +1,4 @@
+# Codex servers: config.toml (stdio with env, http), and a cached plugin whose
+# package.json gives a display name and names its servers file. The email of
+# the auth.json id_token is the subscription email; the token is not sent.
+command: [ai, discover, --json]

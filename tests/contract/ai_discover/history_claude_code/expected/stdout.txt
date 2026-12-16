@@ -1,0 +1,13 @@
+
+Agents discovered: 1 agent
+  ✗ Claude Code  hook not configured
+  Run `ggshield machine doctor` for details.
+MCP servers found: 1 server
+
+> my.server (Claude Code)
+   Scope: user
+
+Backfilling MCP usage history…
+  • Parsed 2 events
+  • Recorded 2 events (1 skipped)
+Upload to GitGuardian: sent

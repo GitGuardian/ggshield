@@ -1,0 +1,7 @@
+{
+  "mcpServers": {
+    "gh": {
+      "command": "gh-mcp"
+    }
+  }
+}

@@ -1,0 +1,4 @@
+# VS Code servers from the user mcp.json (`servers` key), with the display name
+# of a server installed from the MCP gallery. The files are in the User folder
+# of each OS (~/Library/Application Support, ~/.config, ~/AppData/Roaming).
+command: [ai, discover, --json]

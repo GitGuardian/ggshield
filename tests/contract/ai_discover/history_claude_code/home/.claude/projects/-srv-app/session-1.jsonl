@@ -1,0 +1,5 @@
+{"type":"assistant","isSidechain":false,"cwd":"/srv/app","timestamp":"2026-01-02T10:00:01Z","message":{"model":"claude-sonnet-4-5","content":[{"type":"text","text":"Looking"},{"type":"tool_use","id":"toolu_mcp__my_server__list_issues","name":"mcp__my_server__list_issues","input":{"state":"open"}},{"type":"tool_use","id":"toolu_Bash","name":"Bash","input":{"command":"ls"}}]}}
+{"type":"assistant","isSidechain":false,"cwd":"/srv/app","timestamp":"2026-01-02T10:00:02Z","message":{"model":"claude-sonnet-4-5","content":[{"type":"tool_use","id":"toolu_mcp__claude_ai_Gmail__search","name":"mcp__claude_ai_Gmail__search","input":{"q":"invoice"}}]}}
+{"type":"assistant","isSidechain":true,"cwd":"/srv/app","timestamp":"2026-01-02T10:00:03Z","message":{"model":"claude-sonnet-4-5","content":[{"type":"tool_use","id":"toolu_mcp__github__get_repo","name":"mcp__github__get_repo","input":{}}]}}
+{"type":"assistant","message":{"content":[{"type":"tool_use","id":"toolu_mcp__github__x","name":"mcp__github__x","input":{}}]}}
+not json

@@ -28,6 +28,28 @@ response_json:
     created_at: '2026-01-01T00:00:00Z'
     last_used_at: '2026-01-01T00:00:00Z'
     expire_at: null
+  /v1/agent-activity/discovery: # the discovery as the API stored it
+    user.hostname: '{{hostname}}'
+    user.machine_id: '{{machine_id}}'
+    discovery_duration: 0.0
+  /v1/agent-activity/mcp-activity/bulk:
+    # The counts depend on what the API already stored from earlier
+    # recordings. Two different values catch a port that swaps them.
+    ingested: 2
+    duplicates: 0
+    skipped: 1
+  /v1/agent-activity/activity:
+    # The same: events sent before can come back as duplicates.
+    ingested: 2
+    duplicates: 0
+    dropped: 0
+
+# Request fields whose value changes on every run, set to a fixed value in each
+# request the mock receives: on replay before matching, and with --record-api
+# before saving. A missing field is not added, so it still fails the match.
+request_json:
+  /v1/agent-activity/discovery:
+    discovery_duration: 0.0 # seconds the discovery took
 
 # Request headers saved in api_calls.yaml, and how they are checked on replay.
 # Headers not listed are not saved, and not checked (Accept, Connection, ...).

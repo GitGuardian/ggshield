@@ -1,0 +1,37 @@
+{
+  "agents": [
+    {
+      "hook_status": "not configured",
+      "hooks_installed": false,
+      "name": "Codex"
+    }
+  ],
+  "history": {
+    "ingested": 0,
+    "parsed": 0,
+    "skipped": 0
+  },
+  "servers": [
+    {
+      "agents": [
+        "Codex"
+      ],
+      "installed_globally": false,
+      "name": "codex-srv",
+      "projects": [
+        "{{work}}/proj-codex"
+      ]
+    },
+    {
+      "agents": [
+        "Codex"
+      ],
+      "installed_globally": false,
+      "name": "shared-srv",
+      "projects": [
+        "{{work}}/proj-codex"
+      ]
+    }
+  ],
+  "upload": "sent"
+}

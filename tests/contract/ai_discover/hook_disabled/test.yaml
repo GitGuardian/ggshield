@@ -1,0 +1,2 @@
+# Claude Code's global settings set disableAllHooks: the hook status is disabled.
+command: [ai, discover]

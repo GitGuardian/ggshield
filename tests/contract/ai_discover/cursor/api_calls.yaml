@@ -1,0 +1,46 @@
+calls:
+- request:
+    method: POST
+    uri: /v1/agent-activity/discovery
+    headers:
+      Authorization: Token {{api_key}}
+      Content-Type: application/json
+      GGShield-Machine-Hostname: null
+      GGShield-Repository-URL: null
+      User-Agent: '*'
+    body: '{"user": {"hostname": "{{hostname}}", "username": "contract-user", "machine_id": "{{machine_id}}",
+      "user_email": null}, "discovery_duration": 0.0, "servers": [{"name": "sentry", "display_name": null,
+      "tools": [{"name": "search_issues", "description": "Search issues", "arguments": [{"name": "query",
+      "type": "string", "description": "Search query", "required": true}, {"name": "limit", "type": "integer",
+      "description": null, "required": false}]}], "resources": [{"uri": "sentry://projects", "name": "projects",
+      "description": "Projects", "mime_type": "application/json"}], "prompts": [{"name": "triage", "description":
+      "Triage an issue"}], "configurations": [{"name": "sentry", "agent": "cursor", "scope": "user", "transport":
+      "http", "project": null, "command": null, "args": [], "env": {}, "url": "https://mcp.sentry.dev/mcp",
+      "headers": {}}]}, {"name": "notes", "display_name": null, "tools": [], "resources": [], "prompts":
+      [], "configurations": [{"name": "notes", "agent": "cursor", "scope": "user", "transport": "stdio",
+      "project": null, "command": "notes-mcp", "args": [], "env": {}, "url": null, "headers": {}}]}, {"name":
+      "Acme Tools", "display_name": null, "tools": [], "resources": [], "prompts": [], "configurations":
+      [{"name": "Acme Tools", "agent": "cursor", "scope": "user", "transport": "stdio", "project": null,
+      "command": null, "args": [], "env": {}, "url": null, "headers": {}}]}], "agents": [{"name": "cursor",
+      "hooks_installed": false, "hooks_command": null, "subscription_email": null}]}'
+  response:
+    status: 200
+    headers:
+      Content-Type: application/json
+      x-app-version: v0.0.0-test
+      x-secrets-engine-version: 0.0.0-test
+    body: '{"user": {"hostname": "{{hostname}}", "username": "contract-user", "machine_id": "{{machine_id}}",
+      "user_email": null}, "agents": [{"name": "cursor", "hooks_installed": false, "hooks_command": null,
+      "subscription_email": null}], "servers": [{"name": "sentry", "display_name": "Sentry", "tools":
+      [{"name": "search_issues", "description": "Search issues", "arguments": [{"name": "query", "type":
+      "string", "description": "Search query", "required": true}, {"name": "limit", "type": "integer",
+      "description": null, "required": false}]}], "resources": [{"uri": "sentry://projects", "name": "projects",
+      "description": "Projects", "mime_type": "application/json"}], "prompts": [{"name": "triage", "description":
+      "Triage an issue"}], "configurations": [{"name": "sentry", "agent": "cursor", "scope": "user", "transport":
+      "http", "project": null, "command": null, "args": [], "env": {}, "url": "https://mcp.sentry.dev/mcp",
+      "headers": {}}]}, {"name": "notes", "display_name": "notes", "tools": [], "resources": [], "prompts":
+      [], "configurations": [{"name": "notes", "agent": "cursor", "scope": "user", "transport": "stdio",
+      "project": null, "command": "notes-mcp", "args": [], "env": {}, "url": null, "headers": {}}]}, {"name":
+      "acme tools", "display_name": "Acme Tools", "tools": [], "resources": [], "prompts": [], "configurations":
+      [{"name": "Acme Tools", "agent": "cursor", "scope": "user", "transport": "stdio", "project": null,
+      "command": null, "args": [], "env": {}, "url": null, "headers": {}}]}], "discovery_duration": 0.0}'

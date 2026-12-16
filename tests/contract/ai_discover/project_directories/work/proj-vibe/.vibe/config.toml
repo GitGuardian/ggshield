@@ -1,0 +1,3 @@
+[[mcp_servers]]
+name = "vibe-srv"
+command = "vi-mcp"

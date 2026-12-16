@@ -1,0 +1,42 @@
+calls:
+- request:
+    method: POST
+    uri: /v1/agent-activity/activity
+    headers:
+      Authorization: Token {{api_key}}
+      Content-Type: application/json
+      GGShield-Machine-Hostname: null
+      GGShield-Repository-URL: null
+      User-Agent: '*'
+    body: '{"events": [{"agent_name": "claude-code", "source_kind": "5_session_transcript", "source_path":
+      "projects/-srv-app/session-1.jsonl", "record_offset": "0000000", "content": "{\"type\":\"user\",\"timestamp\":\"2026-01-02T10:00:00Z\",\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"image\",\"source\":{\"type\":\"base64\",\"media_type\":\"image/png\",\"data\":\"<ggshield:
+      4440 bytes base64 elided>\"}}]}}"}], "user": {"hostname": "{{hostname}}", "username": "contract-user",
+      "machine_id": "{{machine_id}}", "user_email": null}}'
+  response:
+    status: 200
+    headers:
+      Content-Type: application/json
+      x-app-version: v0.0.0-test
+      x-secrets-engine-version: 0.0.0-test
+    body: '{"ingested": 2, "duplicates": 0, "dropped": 0}'
+- request:
+    method: POST
+    uri: /v1/agent-activity/discovery
+    headers:
+      Authorization: Token {{api_key}}
+      Content-Type: application/json
+      GGShield-Machine-Hostname: null
+      GGShield-Repository-URL: null
+      User-Agent: '*'
+    body: '{"user": {"hostname": "{{hostname}}", "username": "contract-user", "machine_id": "{{machine_id}}",
+      "user_email": null}, "discovery_duration": 0.0, "servers": [], "agents": [{"name": "claude-code",
+      "hooks_installed": false, "hooks_command": null, "subscription_email": null}]}'
+  response:
+    status: 200
+    headers:
+      Content-Type: application/json
+      x-app-version: v0.0.0-test
+      x-secrets-engine-version: 0.0.0-test
+    body: '{"user": {"hostname": "{{hostname}}", "username": "contract-user", "machine_id": "{{machine_id}}",
+      "user_email": null}, "agents": [{"name": "claude-code", "hooks_installed": false, "hooks_command":
+      null, "subscription_email": null}], "servers": [], "discovery_duration": 0.0}'

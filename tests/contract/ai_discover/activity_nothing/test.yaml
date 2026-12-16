@@ -1,0 +1,2 @@
+# --activity with nothing to send: zero counts in the JSON output, no request.
+command: [ai, discover, --activity, --json]

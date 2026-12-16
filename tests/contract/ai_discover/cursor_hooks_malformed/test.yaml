@@ -1,0 +1,2 @@
+# Cursor's hooks.json does not parse; Claude Code is present too.
+command: [ai, discover]

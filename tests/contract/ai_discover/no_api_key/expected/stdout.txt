@@ -1,0 +1,10 @@
+
+Agents discovered: 1 agent
+  ✗ Claude Code  hook not configured
+  Run `ggshield machine doctor` for details.
+MCP servers found: 1 server
+
+> github (Claude Code)
+   Scope: user
+
+Upload to GitGuardian: skipped: A GitGuardian API key is needed to use ggshield. Authenticate with `ggshield auth login` to enable it.

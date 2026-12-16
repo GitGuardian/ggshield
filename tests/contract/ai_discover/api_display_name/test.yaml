@@ -1,0 +1,5 @@
+# The summary is built from the discovery the API sends back: the API adds a
+# display name (hand-written), which the summary shows instead of the
+# configured name.
+command: [ai, discover]
+record_api: false

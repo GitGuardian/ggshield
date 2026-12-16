@@ -1,0 +1,3 @@
+[[mcp_servers]]
+name = "fs"
+command = "fs-mcp"

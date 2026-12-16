@@ -1,0 +1,40 @@
+calls:
+- request:
+    method: POST
+    uri: /v1/agent-activity/activity
+    headers:
+      Authorization: Token {{api_key}}
+      Content-Type: application/json
+      GGShield-Machine-Hostname: null
+      GGShield-Repository-URL: null
+      User-Agent: '*'
+    body: '{"events": [{"agent_name": "claude-code", "source_kind": "5_session_transcript", "source_path":
+      "projects/-srv-app/session-1.jsonl", "record_offset": "0000000", "content": "{\"type\":\"user\",\"timestamp\":\"2026-01-02T10:00:00Z\",\"message\":{\"role\":\"user\",\"content\":\"hello\"}}"},
+      {"agent_name": "claude-code", "source_kind": "5_session_transcript", "source_path": "projects/-srv-app/session-1.jsonl",
+      "record_offset": "0000001", "content": "{\"type\":\"assistant\",\"timestamp\":\"2026-01-02T10:00:01Z\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"hi\"}]}}"}],
+      "user": {"hostname": "{{hostname}}", "username": "contract-user", "machine_id": "{{machine_id}}",
+      "user_email": null}}'
+  response:
+    status: 200
+    headers:
+      Content-Type: application/json
+    body: '{"ingested": 1, "dropped": 1}'
+- request:
+    method: POST
+    uri: /v1/agent-activity/discovery
+    headers:
+      Authorization: Token {{api_key}}
+      Content-Type: application/json
+      GGShield-Machine-Hostname: null
+      GGShield-Repository-URL: null
+      User-Agent: '*'
+    body: '{"user": {"hostname": "{{hostname}}", "username": "contract-user", "machine_id": "{{machine_id}}",
+      "user_email": null}, "discovery_duration": 0.0, "servers": [], "agents": [{"name": "claude-code",
+      "hooks_installed": false, "hooks_command": null, "subscription_email": null}]}'
+  response:
+    status: 200
+    headers:
+      Content-Type: application/json
+    body: '{"user": {"hostname": "{{hostname}}", "username": "contract-user", "machine_id": "{{machine_id}}",
+      "user_email": null}, "discovery_duration": 0.0, "servers": [], "agents": [{"name": "claude-code",
+      "hooks_installed": false, "hooks_command": null, "subscription_email": null}]}'

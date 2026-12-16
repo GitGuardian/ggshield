@@ -1,0 +1,3 @@
+# --help lists the options of the command. Help text differs between Python and
+# Rust: only the option names are checked.
+command: [ai, discover, --help]

@@ -1,0 +1,24 @@
+calls:
+- request:
+    method: POST
+    uri: /v1/agent-activity/discovery
+    headers:
+      Authorization: Token {{api_key}}
+      Content-Type: application/json
+      GGShield-Machine-Hostname: null
+      GGShield-Repository-URL: null
+      User-Agent: '*'
+    body: '{"user": {"hostname": "{{hostname}}", "username": "contract-user", "machine_id": "{{machine_id}}",
+      "user_email": null}, "discovery_duration": 0.0, "servers": [], "agents": [{"name": "claude-code",
+      "hooks_installed": false, "hooks_command": "{{ggshield}} secret scan ai-hook", "subscription_email":
+      null}]}'
+  response:
+    status: 200
+    headers:
+      Content-Type: application/json
+      x-app-version: v0.0.0-test
+      x-secrets-engine-version: 0.0.0-test
+    body: '{"user": {"hostname": "{{hostname}}", "username": "contract-user", "machine_id": "{{machine_id}}",
+      "user_email": null}, "agents": [{"name": "claude-code", "hooks_installed": false, "hooks_command":
+      "{{ggshield}} secret scan ai-hook", "subscription_email": null}], "servers": [], "discovery_duration":
+      0.0}'

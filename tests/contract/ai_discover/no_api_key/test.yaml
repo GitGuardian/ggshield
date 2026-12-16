@@ -1,0 +1,5 @@
+# No API key: nothing is sent, the summary says why and how to log in, and
+# the command succeeds.
+command: [ai, discover]
+env:
+  GITGUARDIAN_API_KEY: null

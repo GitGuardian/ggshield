@@ -1,0 +1,19 @@
+{
+  "name": "search_issues",
+  "description": "Search issues",
+  "arguments": {
+    "type": "object",
+    "properties": {
+      "query": {
+        "type": "string",
+        "description": "Search query"
+      },
+      "limit": {
+        "type": "integer"
+      }
+    },
+    "required": [
+      "query"
+    ]
+  }
+}

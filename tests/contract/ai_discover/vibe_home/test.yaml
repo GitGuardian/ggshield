@@ -1,0 +1,5 @@
+# VIBE_HOME names the Mistral Vibe folder: its config.toml is read, ~/.vibe is
+# not there.
+command: [ai, discover, --json]
+env:
+  VIBE_HOME: '{{home}}/custom-vibe'

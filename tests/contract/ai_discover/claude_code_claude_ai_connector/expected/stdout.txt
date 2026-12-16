@@ -1,0 +1,10 @@
+
+Agents discovered: 1 agent
+  ✗ Claude Code  hook not configured
+  Run `ggshield machine doctor` for details.
+MCP servers found: 1 server
+
+> Gmail (Claude Code)
+   Scope: user
+
+Upload to GitGuardian: sent
