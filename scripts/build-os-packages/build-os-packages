@@ -17,6 +17,10 @@ PYINSTALLER_OUTPUT_DIR=$BUILD_DIR/ggshield
 # `cargo` is deliberately absent: build_dispatcher provisions it on demand.
 REQUIREMENTS="pyinstaller"
 
+# Oldest glibc the Linux packages run on: RHEL 7's. Keep in sync with the
+# --python-platform in .github/actions/build-os-packages/action.yml.
+GLIBC_FLOOR=2.17
+
 # Whether we want a signed binary or not
 DO_SIGN=0
 
@@ -119,7 +123,7 @@ init_system_vars() {
         EXE_EXT=""
         TARGET="$arch-unknown-linux-gnu"
         HUMAN_OS=Linux
-        REQUIREMENTS="$REQUIREMENTS nfpm"
+        REQUIREMENTS="$REQUIREMENTS nfpm cargo-zigbuild objdump"
         ;;
     Darwin)
         EXE_EXT=""
@@ -228,7 +232,47 @@ step_build() {
     fi
 
     build_dispatcher
+    if [ "$HUMAN_OS" = Linux ] ; then
+        check_glibc_floor
+    fi
     smoke_check_bundle
+}
+
+# Fail if any ELF file in the bundle needs a glibc or libstdc++ newer than RHEL
+# 7's. A dependency bump can silently pull in a wheel built for a newer glibc,
+# which only breaks on the oldest distros we support.
+check_glibc_floor() {
+    info "Checking that the bundle runs with glibc $GLIBC_FLOOR"
+    local fail=0 file refs ref max
+    while IFS= read -r -d '' file ; do
+        [ "$(head -c 4 "$file" | tail -c 3)" = ELF ] || continue
+        if ! refs=$(objdump -p "$file") ; then
+            err "objdump could not read ${file#"$PYINSTALLER_OUTPUT_DIR"/}"
+            fail=1
+            continue
+        fi
+        # Version References lists every version the dynamic loader requires,
+        # including ones no symbol uses (e.g. GLIBC_ABI_DT_RELR)
+        for ref in $(printf '%s\n' "$refs" \
+                | sed -n '/^Version References:/,/^$/p' \
+                | grep -oE '(GLIBC|GLIBCXX|CXXABI)_[A-Z0-9_.]+' | sort -u) ; do
+            case "$ref" in
+            GLIBC_2.*) max=GLIBC_$GLIBC_FLOOR ;;
+            GLIBCXX_3.4*) max=GLIBCXX_3.4.19 ;;
+            CXXABI_1.3*) max=CXXABI_1.3.7 ;;
+            *) max="" ;;
+            esac
+            if [ -n "$max" ] && [ "$(printf '%s\n%s\n' "$ref" "$max" | sort -V | tail -1)" = "$max" ] ; then
+                continue
+            fi
+            err "${file#"$PYINSTALLER_OUTPUT_DIR"/} needs $ref"
+            fail=1
+        done
+    done < <(find "$PYINSTALLER_OUTPUT_DIR" -type f -print0)
+    if [ $fail -ne 0 ] ; then
+        die "Some files need a newer glibc or libstdc++ than RHEL 7 has. Check \
+that dependencies were installed with --python-platform *-manylinux_${GLIBC_FLOOR/./_}."
+    fi
 }
 
 # Version and checksums of the `rustup-init` the release build installs when the
@@ -282,10 +326,11 @@ build_dispatcher() {
     info "Building the Rust dispatcher"
     local crate_dir="$ROOT_DIR/rust"
 
-    # The Rocky 8 build container has neither rustup nor a C compiler (ring, the
-    # TLS backend, compiles C); macOS and Windows runners ship rustup. Not done in
-    # the CI's shared dependency step: doing it there broke the later `uv` step.
-    # --default-toolchain none because rust/rust-toolchain.toml pins the version.
+    # The Rocky 8 build container has neither rustup nor a C compiler (cargo
+    # links build scripts with the host's `cc`); macOS and Windows runners ship
+    # rustup. Not done in the CI's shared dependency step: doing it there broke
+    # the later `uv` step. --default-toolchain none because
+    # rust/rust-toolchain.toml pins the version.
     if [ "$HUMAN_OS" = Linux ] ; then
         command -v cc > /dev/null 2>&1 || yum install -y gcc
     fi
@@ -296,12 +341,21 @@ build_dispatcher() {
         . "$HOME/.cargo/env"
     fi
 
-    # No --target: every build_release_assets.yml job is native for its own
-    # (OS, arch), so the host triple already *is* $TARGET. --locked so a release
-    # builds the dependency versions we committed, not whatever resolves today.
-    ( cd "$crate_dir" && cargo build --release --locked )
-
-    local built="$crate_dir/target/release/ggshield$EXE_EXT"
+    # --locked so a release builds the dependency versions we committed, not
+    # whatever resolves today.
+    local built
+    if [ "$HUMAN_OS" = Linux ] ; then
+        # Linking against the build host's glibc would require its version
+        # (2.28 on Rocky 8); zig links against 2.17 so the binary runs on RHEL 7.
+        # zig is also the C compiler for ring, the TLS backend.
+        ( cd "$crate_dir" && cargo zigbuild --release --locked --target "$TARGET.$GLIBC_FLOOR" )
+        built="$crate_dir/target/$TARGET/release/ggshield"
+    else
+        # No --target: every build_release_assets.yml job is native for its own
+        # (OS, arch), so the host triple already *is* $TARGET.
+        ( cd "$crate_dir" && cargo build --release --locked )
+        built="$crate_dir/target/release/ggshield$EXE_EXT"
+    fi
     if ! [ -f "$built" ] ; then
         die "cargo did not produce '$built'"
     fi

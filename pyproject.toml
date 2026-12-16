@@ -205,4 +205,9 @@ dev = [
     # analyzed whatever the interpreter, so devs should install it unconditionally
     "tomli>=2.4.0",
 ]
-standalone = ["pyinstaller==6.22.3"]
+standalone = [
+    "pyinstaller==6.22.3",
+    # Build the Rust dispatcher against glibc 2.17 (RHEL 7) from the Rocky 8 container
+    "cargo-zigbuild==0.24.1; sys_platform == 'linux'",
+    "ziglang==0.17.1; sys_platform == 'linux'",
+]

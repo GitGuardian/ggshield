@@ -47,6 +47,17 @@ The `ggshield` entry point is a native (Rust) executable. It runs the commands
 implemented in Rust and delegates every other command to the bundled PyInstaller
 launcher (`ggshield-py`).
 
+## Linux: glibc 2.17
+
+The Linux packages run on glibc 2.17 (RHEL 7) or newer, although they are built in a Rocky Linux 8 container (glibc 2.28):
+
+- `uv sync` gets `--python-platform <arch>-manylinux_2_17`, so the bundle gets manylinux2014 wheels.
+- The Rust dispatcher is built with `cargo zigbuild --target <triple>.2.17`. `cargo-zigbuild` and `ziglang` come from the `standalone` dependency group.
+- The `build` step fails if a file in the bundle needs a newer glibc, or a newer libstdc++ than RHEL 7's. It uses `objdump`, from binutils.
+- The `rhel7_package_smoke_test` job installs the rpm in CentOS 7.
+
+On RHEL 7, the system git (1.8.3) is too old for the commands that read git history: they pass `--end-of-options` (git 2.24) or `ls-files --recurse-submodules` (git 2.11). `secret scan repo`, `commit-range` and `path --use-gitignore` fail, and `pre-push` scans nothing. `secret scan path`, `pre-commit` and `machine scan` work.
+
 ## Signing
 
 MacOS and Windows archives are signed, but `build-os-packages` must be called with the `--sign` option to sign binaries because: signing requires access to secrets not available for PR from forks.

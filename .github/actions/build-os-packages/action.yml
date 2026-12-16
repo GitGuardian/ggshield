@@ -95,7 +95,8 @@ runs:
         # Install necessary packages
         yum install -y \
           git-core \
-          findutils
+          findutils \
+          binutils
 
         # Install Python 3.14 (we can't use the one from setup-python@v5: it requires a more recent version of libc)
         PYTHON_VERSION=3.14.10
@@ -188,7 +189,14 @@ runs:
         $PYTHON_CMD -m pip install --upgrade pip
         # Install uv
         $PYTHON_CMD -m pip install uv==$UV_VERSION
-        uv sync --locked --no-default-groups --group standalone
+        args=""
+        if [ "$RUNNER_OS" = Linux ] ; then
+          # Pick manylinux2014 wheels, so the bundle runs on glibc 2.17 (RHEL 7)
+          # and not only on the glibc of this Rocky 8 container. Keep in sync
+          # with GLIBC_FLOOR in scripts/build-os-packages/build-os-packages.
+          args="--python-platform $(uname -m)-manylinux_2_17"
+        fi
+        uv sync --locked --no-default-groups --group standalone $args
 
     - name: Prepare macOS secrets
       if: runner.os == 'macOS' && inputs.sign == 'true'
