@@ -169,3 +169,62 @@ def test_request_without_exposed_prefix_is_reported() -> None:
         " localhost as self-hosted, so every API request must start with /exposed"
     ]
     assert len(mock.unused()) == 1
+
+
+def _discovery_call() -> Call:
+    return Call(
+        request=Request(
+            method="POST",
+            uri="/v1/agent-activity/discovery",
+            body=json.dumps({"discovery_duration": 0.0, "agents": []}),
+        ),
+        response=Response(status=200, body="{}"),
+    )
+
+
+def test_request_field_of_request_json_matches_any_value() -> None:
+    """
+    GIVEN a recorded discovery call with the fixed duration of scrub.yaml
+    WHEN the command sends the discovery with the duration of its own run
+    THEN the request matches
+    """
+    with ReplayMockServer([_discovery_call()]) as mock:
+        body = json.dumps({"discovery_duration": 0.0386, "agents": []})
+        requests.post(
+            f"{mock.url}/exposed/v1/agent-activity/discovery", data=body, timeout=10
+        )
+
+    assert mock.errors == []
+    assert mock.unused() == []
+
+
+def test_request_field_of_request_json_is_not_added() -> None:
+    """
+    GIVEN the same recorded discovery call
+    WHEN the command sends the discovery without a duration
+    THEN the request does not match
+    """
+    with ReplayMockServer([_discovery_call()]) as mock:
+        body = json.dumps({"agents": []})
+        requests.post(
+            f"{mock.url}/exposed/v1/agent-activity/discovery", data=body, timeout=10
+        )
+
+    assert len(mock.errors) == 1
+    assert len(mock.unused()) == 1
+
+
+def test_request_field_of_request_json_of_another_type_is_kept() -> None:
+    """
+    GIVEN the same recorded discovery call
+    WHEN the command sends the duration as a string
+    THEN the request does not match
+    """
+    with ReplayMockServer([_discovery_call()]) as mock:
+        body = json.dumps({"discovery_duration": "38ms", "agents": []})
+        requests.post(
+            f"{mock.url}/exposed/v1/agent-activity/discovery", data=body, timeout=10
+        )
+
+    assert len(mock.errors) == 1
+    assert len(mock.unused()) == 1

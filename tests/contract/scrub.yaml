@@ -29,6 +29,13 @@ response_json:
     last_used_at: '2026-01-01T00:00:00Z'
     expire_at: null
 
+# Request fields whose value changes on every run, set to a fixed value in each
+# request the mock receives: on replay before matching, and with --record-api
+# before saving. A missing field is not added, so it still fails the match.
+request_json:
+  /v1/agent-activity/discovery:
+    discovery_duration: 0.0 # seconds the discovery took
+
 # Request headers saved in api_calls.yaml, and how they are checked on replay.
 # Headers not listed are not saved, and not checked (Accept, Connection, ...).
 # A trailing * matches any suffix.

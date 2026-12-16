@@ -133,6 +133,11 @@ on all three.
   for a field inside lists, where `[]` stands for every item. A missing field
   is skipped. An empty value (`null`, `""`) is kept, as it can carry meaning,
   such as an unknown secret that has no incident.
+- A `request_json` rule, with the same field paths, sets a request field
+  whose value changes on every run to a fixed value, such as the duration
+  `ai discover` sends. The mock applies it to every request body it receives:
+  on replay before matching, and with `--record-api` before saving. A missing
+  field is not added, so the request still fails to match.
 - Tests with `record_api: false` keep their hand-written `api_calls.yaml`
   (error answers the real API never gives a valid key: 401, 403, an HTML
   page): `--record-api` records their expected output like `--record`.

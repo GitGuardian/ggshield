@@ -15,10 +15,11 @@ import threading
 from abc import ABC, abstractmethod
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Callable, Dict, List, Set
+from urllib.parse import urlsplit
 
 import requests
 
-from . import pkce
+from . import pkce, scrub
 from .api_calls import (
     Call,
     Request,
@@ -96,10 +97,14 @@ class MockServer(ABC):
                 if verifier is not None:
                     with server._lock:
                         server.code_verifiers.append(verifier)
+                if body:
+                    body = scrub.replace_request_fields(
+                        urlsplit(uri).path, server.normalize(body)
+                    )
                 request = Request(
                     method=self.command,
                     uri=server.normalize(uri),
-                    body=server.normalize(body) if body else None,
+                    body=body or None,
                     headers={
                         name: server.normalize(value)
                         for name, value in self.headers.items()
