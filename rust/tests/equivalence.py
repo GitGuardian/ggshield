@@ -1507,12 +1507,13 @@ def as_json(raw):
         return False, raw
 
 
-# Rust removes the secrets it finds from Claude Code's and Codex's session files
-# and says so in one sentence of the block message; Python does neither. Only
-# that sentence is dropped from Rust's verdict, so every other word still has to
-# match. Remove with the Python ai-hook, which is being retired.
+# Rust removes the secrets it finds from Claude Code's, Codex's and Vibe's session
+# files and says so in one sentence of the block message; Python does neither.
+# Only that sentence is dropped from Rust's verdict, so every other word still
+# has to match. Remove with the Python ai-hook, which is being retired.
 SESSION_CLEANUP = re.compile(
-    r"  \nggshield also removes (it|them) from the agent's session file on disk\."
+    r"  \nggshield also removes (it|them) from the agent's session"
+    r" (file on disk|log on disk once the turn ends)\."
 )
 
 
