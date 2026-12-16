@@ -1,0 +1,2 @@
+# The top-level --instance is not read for the instance key: the instance of the global user config is printed.
+command: [--instance, 'https://other.example.com', config, get, instance]

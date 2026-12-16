@@ -1,0 +1,2 @@
+# A top-level --instance that is not a URL is a usage error, even for the instance key, which does not use it.
+command: [--instance, not-a-url, config, get, instance]

@@ -1,0 +1,2 @@
+# An instance that is not an HTTPS URL in the user config is printed as is, without an error.
+command: [config, get, instance]

@@ -1,0 +1,2 @@
+# Records current behavior that is not intended: an empty instance in the user config is printed as an empty value, not as not set.
+command: [config, get, instance]

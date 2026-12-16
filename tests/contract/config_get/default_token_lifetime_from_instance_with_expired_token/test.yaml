@@ -1,0 +1,4 @@
+# No global lifetime, and the token of the instance of GITGUARDIAN_INSTANCE has expired: its lifetime is printed.
+command: [config, get, default_token_lifetime]
+env:
+  GITGUARDIAN_INSTANCE: 'https://dashboard.example.com'

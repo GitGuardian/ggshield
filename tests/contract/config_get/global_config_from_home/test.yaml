@@ -1,0 +1,4 @@
+# Without GG_USER_HOME_DIR, the global user config is read from the home folder (HOME, USERPROFILE on Windows).
+command: [config, get, instance]
+env:
+  GG_USER_HOME_DIR: null

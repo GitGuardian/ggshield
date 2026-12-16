@@ -1,0 +1,1 @@
+instance: http://dashboard.example.com

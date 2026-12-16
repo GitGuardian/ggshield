@@ -1,0 +1,2 @@
+# Prints the instance of the global user config ({{home}}/.gitguardian.yaml).
+command: [config, get, instance]

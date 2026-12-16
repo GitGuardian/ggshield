@@ -1,0 +1,5 @@
+# No global lifetime, and the instance of GITGUARDIAN_INSTANCE has no lifetime: the value is shown as not set. The instance of GITGUARDIAN_API_URL, which has a lifetime, is not used.
+command: [config, get, default_token_lifetime]
+env:
+  GITGUARDIAN_INSTANCE: 'https://dashboard.example.com'
+  GITGUARDIAN_API_URL: 'https://other.example.com/exposed'

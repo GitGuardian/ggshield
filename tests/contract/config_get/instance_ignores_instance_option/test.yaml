@@ -1,0 +1,2 @@
+# --instance applies to the keys of auth_config.yaml only: the instance of the global user config is printed.
+command: [config, get, instance, --instance, 'https://other.example.com']

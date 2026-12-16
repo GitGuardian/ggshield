@@ -1,0 +1,9 @@
+# --instance names an instance with a lifetime of 0: 0 is printed, the global lifetime is not used.
+command:
+  [
+    config,
+    get,
+    default_token_lifetime,
+    --instance,
+    'https://dashboard.example.com',
+  ]

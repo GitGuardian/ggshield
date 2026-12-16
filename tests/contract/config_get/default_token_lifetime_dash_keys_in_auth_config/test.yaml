@@ -1,0 +1,9 @@
+# Keys of auth_config.yaml written with dashes instead of underscores are read.
+command:
+  [
+    config,
+    get,
+    default_token_lifetime,
+    --instance,
+    'https://dashboard.example.com',
+  ]

@@ -1,0 +1,11 @@
+# No global lifetime: the top-level --instance names a SaaS API URL, which is turned into its dashboard URL to select the instance.
+command:
+  [
+    --instance,
+    'https://api.eu1.gitguardian.com',
+    config,
+    get,
+    default_token_lifetime,
+  ]
+env:
+  GITGUARDIAN_API_URL: null
