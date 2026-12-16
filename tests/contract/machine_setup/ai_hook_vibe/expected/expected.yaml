@@ -2,6 +2,6 @@ exit_code: 0
 stdout: full
 stderr: full
 files:
-  home/.vibe/hooks.toml: full
+  home/.vibe/hooks.toml: data
 file_modes:
   home/.vibe/hooks.toml: '0644'

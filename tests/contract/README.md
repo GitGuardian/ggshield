@@ -36,7 +36,7 @@ the run (the cache folder is left out). In a `.git` folder, only `config` and
 `expected.yaml` under `deleted_files`. Only text files are supported: a command
 that writes a binary file fails the test (no ported command does).
 For text files, `expected.yaml` lists a compare mode per file under `files:`,
-set by `--record`: `data` for `.yaml`, `.yml` and `.json` (parsed and compared
+set by `--record`: `data` for `.yaml`, `.yml`, `.json` and `.toml` (parsed and compared
 as data, so formatting, key order and comments don't matter), `full` for the
 others (exact text, after placeholders). Change a mode by hand when needed (e.g.
 `full` to check a rewritten config keeps its comments); re-recording keeps it. The permissions of each written
