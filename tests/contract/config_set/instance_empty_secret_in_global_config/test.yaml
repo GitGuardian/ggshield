@@ -1,2 +1,2 @@
-# Records current behavior: a global user config with an empty secret key fails to load, and the file is left unchanged.
+# An empty secret key in the global user config is kept: the file is written back with secret: null.
 command: [config, set, instance, 'https://dashboard.example.com']

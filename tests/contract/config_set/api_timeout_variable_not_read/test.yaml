@@ -1,4 +1,4 @@
-# config set does not use the API, so an invalid API timeout in the environment is not read.
+# The settings of every command are checked, even those config set does not use: an invalid API timeout in the environment is an invalid setting.
 command: [config, set, instance, 'https://dashboard.example.com']
 env:
   GITGUARDIAN_API_TIMEOUT: abc
