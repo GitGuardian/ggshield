@@ -9,6 +9,7 @@ use crate::subcommands::api_status::{self, ApiStatusArgs};
 use crate::subcommands::auth::{AuthCommand, AuthSubcommand};
 use crate::subcommands::auth::{login, logout};
 use crate::subcommands::honeytoken::{HoneytokenCommand, HoneytokenSubcommand, plant};
+use crate::subcommands::install::{self, InstallArgs};
 use crate::subcommands::machine::{self, MachineCommand};
 use crate::subcommands::quota::{self, QuotaArgs};
 use crate::subcommands::secret::scan;
@@ -77,6 +78,8 @@ pub enum Subcommand {
     Honeytoken(HoneytokenCommand),
     /// Show the remaining quota of API calls available for the entire workspace.
     Quota(QuotaArgs),
+    /// Installs ggshield as a pre-commit or pre-push hook.
+    Install(InstallArgs),
 }
 
 impl Subcommand {
@@ -100,6 +103,7 @@ impl Subcommand {
                 command: HoneytokenSubcommand::Plant(args),
             }) => plant::run(args, matches, command_info),
             Subcommand::Quota(args) => quota::run(args, matches, command_info),
+            Subcommand::Install(args) => install::run(args, matches),
         }
     }
 }

@@ -626,7 +626,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -755,8 +755,8 @@ dependencies = [
 
 [[package]]
 name = "gg_credential_store"
-version = "0.2.4"
-source = "git+https://github.com/GitGuardian/rust-libraries?tag=gg_credential_store-v0.2.4#9ea41c1f0bf911dc6e0a16ae96a4292d44868e58"
+version = "0.2.5"
+source = "git+https://github.com/GitGuardian/rust-libraries?tag=gg_credential_store-v0.2.5#1384d9e8bc4b251aa842334dc46853d754714022"
 dependencies = [
  "chrono",
  "core-foundation",
@@ -776,9 +776,9 @@ dependencies = [
 
 [[package]]
 name = "gg_fs"
-version = "0.5.0"
+version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "be0a4b2b082068e60271d3577eef7fbcc88a79d3cb38c67f4e0caad3d5edfae7"
+checksum = "a1c4bec875408d2076e62be1a49d8ee45b5e8bf3eae64184c25ed9c9dbc7b6d9"
 dependencies = [
  "ignore",
  "libc",
@@ -791,8 +791,8 @@ dependencies = [
 
 [[package]]
 name = "gg_machine_info"
-version = "0.2.0"
-source = "git+https://github.com/GitGuardian/rust-libraries?tag=gg_machine_info-v0.2.0#9ea41c1f0bf911dc6e0a16ae96a4292d44868e58"
+version = "0.2.1"
+source = "git+https://github.com/GitGuardian/rust-libraries?tag=gg_machine_info-v0.2.1#1384d9e8bc4b251aa842334dc46853d754714022"
 dependencies = [
  "core-foundation",
  "gg_fs",
@@ -1691,7 +1691,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -1748,7 +1748,7 @@ dependencies = [
  "security-framework",
  "security-framework-sys",
  "webpki-root-certs",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -2088,7 +2088,7 @@ dependencies = [
  "getrandom 0.4.3",
  "once_cell",
  "rustix",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -2513,7 +2513,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.48.0",
 ]
 
 [[package]]
