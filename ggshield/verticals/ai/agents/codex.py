@@ -1,11 +1,15 @@
 import json
+import os
 import re
+import shutil
+import subprocess
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, Iterator, List, Literal, Optional
 
 import click
 import jwt
+from packaging.version import InvalidVersion, Version
 from pygitguardian.models import AIDiscovery, MCPActivityRequest
 
 from ggshield.core.dirs import get_user_home_dir
@@ -56,6 +60,38 @@ class CodexActivitySource(JSONLActivitySource):
                 (get_user_home_dir() / ".codex").glob("sessions/*/*/*/rollout-*.jsonl")
             )
         )
+
+
+# Admin-managed requirements: hooks declared there run without /hooks approval.
+REQUIREMENTS_PATH = (
+    Path(os.environ.get("ProgramData", r"C:\ProgramData"))
+    / "OpenAI"
+    / "Codex"
+    / "requirements.toml"
+    if os.name == "nt"
+    else Path("/etc/codex/requirements.toml")
+)
+# The first release that reads [hooks] from requirements.toml.
+MANAGED_HOOKS_MIN_VERSION = Version("0.124.0")
+
+
+def codex_version() -> Optional[Version]:
+    """The version of the codex on the PATH, or None when it cannot be read."""
+    codex = shutil.which("codex")
+    if codex is None:
+        return None
+    try:
+        output = subprocess.run(
+            [codex, "--version"],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        ).stdout
+        return Version(output.split()[-1])
+    except (OSError, subprocess.TimeoutExpired, IndexError, InvalidVersion):
+        return None
 
 
 def _id_token_email(token: Any) -> Optional[str]:
@@ -150,6 +186,20 @@ class Codex(Agent):
 
     def settings_path(self, mode: Literal["local", "global"]) -> Path:
         return Path(".codex") / "hooks.json"
+
+    @property
+    def managed_settings_path(self) -> Optional[Path]:
+        return REQUIREMENTS_PATH
+
+    def managed_hooks_warning(self) -> Optional[str]:
+        """Why the codex on the PATH would ignore the managed hook, if it would."""
+        version = codex_version()
+        if version is None or version >= MANAGED_HOOKS_MIN_VERSION:
+            return None
+        return (
+            f"Codex {version} ignores the hooks in {REQUIREMENTS_PATH}: upgrade "
+            f"Codex to {MANAGED_HOOKS_MIN_VERSION} or later"
+        )
 
     def post_install_warning(self, mode: Literal["local", "global"]) -> Optional[str]:
         # Codex trusts a hook by hashing its definition, recorded under

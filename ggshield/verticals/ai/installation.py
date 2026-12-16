@@ -15,6 +15,7 @@ import click
 import tomlkit
 from pygitguardian.models import HealthCheckResponse
 from tomlkit.exceptions import TOMLKitError
+from tomlkit.items import Array
 
 
 if sys.version_info >= (3, 11):
@@ -243,6 +244,17 @@ def install_hooks(
 
     Returns an error code (0 on success, 1 on failure)
     """
+    managed = _managed_hook_path(name) if mode == "global" else None
+    # A Codex too old for managed hooks keeps the user copy, its only working hook.
+    if managed is not None and not AGENTS[name].managed_hooks_warning():
+        # The managed hook already runs for every user: a user copy would run twice.
+        _remove_user_hooks(name)
+        click.echo(
+            f"{AGENTS[name].display_name} hooks managed machine-wide in "
+            + click.style(managed, fg="yellow", bold=True)
+        )
+        mark_configured(name)
+        return 0
 
     result = build_hook_config(name, mode, force)
     settings_path = result.settings_path
@@ -291,13 +303,18 @@ def _settings_file(agent: Agent, mode: Literal["local", "global"]) -> Path:
 
 
 def build_hook_config(
-    name: str, mode: Literal["local", "global"], force: bool = False
+    name: str,
+    mode: Literal["local", "global"],
+    force: bool = False,
+    settings_path: Optional[Path] = None,
 ) -> BuildConfigResult:
     """Build the hook configuration for the AI hook.
 
     Args:
         name: Name of the AI coding tool
         mode: Mode of the hook installation
+        settings_path: Another file to fill, such as the agent's managed settings;
+            a .toml one is read as TOML
 
     Returns the updated hook configuration and statistics
     """
@@ -307,7 +324,11 @@ def build_hook_config(
     except KeyError:
         raise ValueError(f"Unsupported agent: {name}")
 
-    settings_path = _settings_file(agent, mode)
+    settings_format = agent.settings_format
+    if settings_path is None:
+        settings_path = _settings_file(agent, mode)
+    elif settings_path.suffix == ".toml":
+        settings_format = "toml"
 
     command = build_hook_command()
     executable = (
@@ -318,13 +339,13 @@ def build_hook_config(
 
     # Load existing config or create new one
     existing_config: MutableMapping[str, Any] = (
-        tomlkit.document() if agent.settings_format == "toml" else {}
+        tomlkit.document() if settings_format == "toml" else {}
     )
 
     if settings_path.exists():
         try:
             with settings_path.open("r", encoding="utf-8") as f:
-                if agent.settings_format == "toml":
+                if settings_format == "toml":
                     raw_config = f.read()
                     # Two parsers on purpose, don't drop either one:
                     # - tomllib validates. tomlkit silently *repairs* some
@@ -551,10 +572,25 @@ class HookFileStatus:
 def hook_file_status(
     agent_name: str, mode: Literal["local", "global"]
 ) -> HookFileStatus:
-    """Read-only check of the agent's hook settings file for ``mode``."""
-    path = str(_settings_file(AGENTS[agent_name], mode))
+    """Read-only check of the agent's hook settings file for ``mode``.
+
+    A working hook in the agent's managed settings stands for the user's own file.
+    """
+    if mode == "global":
+        managed = _managed_hook_path(agent_name)
+        if managed is not None:
+            return _hook_file_status(agent_name, mode, managed)
+    return _hook_file_status(agent_name, mode)
+
+
+def _hook_file_status(
+    agent_name: str,
+    mode: Literal["local", "global"],
+    settings_path: Optional[Path] = None,
+) -> HookFileStatus:
+    path = str(settings_path or _settings_file(AGENTS[agent_name], mode))
     try:
-        stats = build_hook_config(agent_name, mode).stats
+        stats = build_hook_config(agent_name, mode, settings_path=settings_path).stats
     except (UnexpectedError, OSError) as exc:
         return HookFileStatus(path, "unreadable", error=str(exc))
     if not stats.missing and not stats.foreign:
@@ -564,6 +600,125 @@ def hook_file_status(
     return HookFileStatus(
         path, state, stats.missing, stats.foreign, stats.command or None
     )
+
+
+def _managed_hook_path(agent_name: str) -> Optional[Path]:
+    """The agent's managed settings file, when it holds a working ggshield hook."""
+    path = AGENTS[agent_name].managed_settings_path
+    if path is None or not path.is_file():
+        return None
+    status = _hook_file_status(agent_name, "global", path)
+    return path if status.state == "configured" else None
+
+
+def install_managed_hooks(agent_name: str) -> bool:
+    """Write the ggshield hook into the agent's managed settings file. False on failure.
+
+    Run as root: the hook then runs for every user without their approval. Keys of
+    the file that are not ggshield's stay as they are. Also pins
+    ``[features] hooks = true`` so that no user setting turns hooks off.
+    """
+    agent = AGENTS[agent_name]
+    path = agent.managed_settings_path
+    assert path is not None
+    try:
+        result = build_hook_config(agent_name, "global", settings_path=path)
+        # [[hooks.<event>]] tables, which an admin reads more easily than the
+        # inline arrays tomlkit writes for new lists.
+        hooks = tomlkit.table(is_super_table=True)
+        for event, groups in result.new_config["hooks"].items():
+            if isinstance(groups, Array):
+                groups = tomlkit.item(groups.unwrap())
+            hooks[event] = groups
+        result.new_config["hooks"] = hooks
+        result.new_config.setdefault("features", {})["hooks"] = True
+        _write_world_readable(path, tomlkit.dumps(result.new_config))
+    # TypeError: a `features` key that is not a table.
+    except (UnexpectedError, OSError, TypeError) as exc:
+        ui.display_warning(
+            f"  could not write the managed {agent.display_name} hook: {exc}"
+        )
+        return False
+    click.echo(
+        f"  {agent.display_name} hooks managed machine-wide in "
+        + click.style(path, fg="yellow", bold=True)
+    )
+    if warning := agent.managed_hooks_warning():
+        ui.display_warning(f"  {warning}")
+    return True
+
+
+def _write_world_readable(path: Path, content: str) -> None:
+    """Replace `path` in one step, so the agent never reads half a policy file."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    mode = path.parent.stat().st_mode & 0o777
+    if mode & 0o755 != 0o755:
+        # Codex fails to start for a user who cannot read this folder, and
+        # mkdir's mode is masked by the umask.
+        os.chmod(path.parent, mode | 0o755)
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(content)
+        os.chmod(tmp, 0o644)
+        os.replace(tmp, path)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
+
+
+def _remove_user_hooks(agent_name: str) -> None:
+    """Remove the ggshield hook handlers from the user's settings file, if any.
+
+    Only handlers whose command is exactly one ggshield hook command go; other
+    handlers, and the groups still holding one, stay.
+    """
+    path = _settings_file(AGENTS[agent_name], "global")
+    try:
+        config = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return  # no file, or none we can safely edit
+    events = config.get("hooks") if isinstance(config, dict) else None
+    if not isinstance(events, dict):
+        return
+    changed = False
+    for event, groups in list(events.items()):
+        if not isinstance(groups, list):
+            continue
+        kept_groups = []
+        for group in groups:
+            handlers = group.get("hooks") if isinstance(group, dict) else None
+            if isinstance(handlers, list):
+                kept = [h for h in handlers if not _is_ggshield_handler(h)]
+                if len(kept) != len(handlers):
+                    changed = True
+                    if not kept:
+                        continue
+                    group["hooks"] = kept
+            kept_groups.append(group)
+        if kept_groups:
+            events[event] = kept_groups
+        else:
+            del events[event]
+    if not changed:
+        return
+    try:
+        path.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
+    except OSError as exc:
+        ui.display_warning(
+            f"Could not remove the ggshield hook from {path}, so Codex may run it "
+            f"twice: {exc}"
+        )
+        return
+    click.echo(f"Removed the ggshield hook from {path}")
+
+
+def _is_ggshield_handler(handler: Any) -> bool:
+    if not isinstance(handler, dict) or not isinstance(handler.get("command"), str):
+        return False
+    command = _entry_command(handler, "command")
+    executable = _hook_command_executable(command) if command else None
+    return executable is not None and "ggshield" in os.path.basename(executable)
 
 
 @dataclass
@@ -602,7 +757,10 @@ def ai_hook_posture(project: bool = True) -> List[AgentHookStatus]:
             agent.name, agent.display_name, hook_file_status(agent.name, "global")
         )
         status.disabled_reason = agent.hooks_disabled_reason(cwd if project else None)
-        if status.user.state == "configured":
+        if status.user.path == str(agent.managed_settings_path):
+            # Managed hooks are trusted by policy: no approval to wait for.
+            status.hint = agent.managed_hooks_warning()
+        elif status.user.state == "configured":
             status.hint = agent.hook_approval_hint()
         if project:
             local = _settings_file(agent, "local")
@@ -647,7 +805,10 @@ def format_hook_status(
     """One line for the agent, then one per fact about the current directory."""
     user = status.user
     mark = {"configured": "ok", "partial": "warn"}.get(user.state, "fail")
-    lines = [f"{_MARKS[mark]} {status.display_name}  {_describe_hook_file(user, fix)}"]
+    text = _describe_hook_file(user, fix)
+    if user.path == str(AGENTS[status.name].managed_settings_path):
+        text += f", managed machine-wide in {user.path}"
+    lines = [f"{_MARKS[mark]} {status.display_name}  {text}"]
     if status.disabled_reason:
         lines.append(f"{_MARKS['warn']}   hooks do not run: {status.disabled_reason}")
     if status.hint:
