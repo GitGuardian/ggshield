@@ -1,0 +1,3 @@
+# --recursive -y on a folder: files in nested folders and dot files are
+# scanned, the empty file is not sent.
+command: [secret, scan, path, -r, -y, src]

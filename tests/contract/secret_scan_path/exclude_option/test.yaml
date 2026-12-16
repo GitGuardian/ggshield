@@ -1,0 +1,12 @@
+# --exclude, given twice: a glob, and a file name that matches in any folder.
+command:
+  - secret
+  - scan
+  - path
+  - -r
+  - -y
+  - src
+  - --exclude
+  - src/generated/*
+  - --exclude
+  - old.env

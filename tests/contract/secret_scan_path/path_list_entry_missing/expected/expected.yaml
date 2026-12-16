@@ -1,0 +1,7 @@
+exit_code: 2
+stdout: full
+stderr:
+  contains:
+  - paths.txt
+  - line 2
+  - missing.env

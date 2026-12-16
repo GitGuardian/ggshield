@@ -1,0 +1,6 @@
+# In a repository, exclusion patterns are relative to its root, also when the
+# command runs in a subfolder.
+setup:
+  - [git, init]
+cwd: src
+command: [secret, scan, path, -r, -y, ., --exclude, src/old.env]

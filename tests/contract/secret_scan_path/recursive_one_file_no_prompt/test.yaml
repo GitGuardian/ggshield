@@ -1,0 +1,2 @@
+# --recursive without -y on a folder with one file: no confirmation.
+command: [secret, scan, path, -r, src]

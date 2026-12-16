@@ -1,0 +1,2 @@
+# Options of secret scan given before path.
+command: [secret, scan, --json, --exit-zero, path, config.env]

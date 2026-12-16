@@ -1,0 +1,5 @@
+# The scan request fails with 500: exit code 4.
+command: [secret, scan, path, config.env]
+# api_calls.yaml is hand-written: the API cannot be made to fail on
+# demand.
+record_api: false

@@ -1,0 +1,6 @@
+# --use-gitignore: the ignored file is left out, tracked and untracked files
+# are scanned, .git is not.
+setup:
+  - [git, init]
+  - [git, add, tracked.env]
+command: [secret, scan, path, -r, -y, -v, --use-gitignore, .]

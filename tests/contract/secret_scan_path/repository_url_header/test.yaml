@@ -1,0 +1,9 @@
+# A file in a repository with a remote: the scan request names it as
+# github.com/example/project.
+setup:
+  - [git, init]
+  - [git, remote, add, origin, 'https://github.com/example/project.git']
+command: [secret, scan, path, config.env]
+# The value of GGShield-Repository-URL is checked: --record-api would keep
+# only its presence.
+record_api: false

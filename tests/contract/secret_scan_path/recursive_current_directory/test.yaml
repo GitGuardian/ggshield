@@ -1,0 +1,2 @@
+# --recursive -y on the current folder.
+command: [secret, scan, path, -r, -y, .]

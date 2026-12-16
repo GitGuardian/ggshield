@@ -1,0 +1,2 @@
+# A file given on the command line that --exclude names: usage error.
+command: [secret, scan, path, config.env, --exclude, config.env]

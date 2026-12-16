@@ -1,0 +1,4 @@
+# A relative path is read from the folder the command runs in. The file is
+# sent with its absolute path.
+cwd: src
+command: [secret, scan, path, ../config.env]

@@ -1,0 +1,2 @@
+# The same, set with secret.show_secrets in the global config.
+command: [secret, scan, path, config.env]

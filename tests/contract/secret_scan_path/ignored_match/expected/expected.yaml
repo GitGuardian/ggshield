@@ -1,0 +1,8 @@
+exit_code: 0
+stdout:
+  contains:
+  - '{{work}}/config.env: 0 secrets detected'
+  - 1 secret ignored - use the `--all-secrets` option to display it
+  absent:
+  - 7dfc7a8b97409e216c35b21e4008938d599def9a
+stderr: full

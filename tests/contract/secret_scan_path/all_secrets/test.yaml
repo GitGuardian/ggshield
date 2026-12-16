@@ -1,0 +1,2 @@
+# --all-secrets shows the ignored match with its ignore reason.
+command: [secret, scan, path, --all-secrets, config.env]

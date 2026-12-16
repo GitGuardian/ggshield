@@ -1,0 +1,4 @@
+# The same, set with GITGUARDIAN_EXIT_ZERO.
+env:
+  GITGUARDIAN_EXIT_ZERO: 'true'
+command: [secret, scan, path, config.env]

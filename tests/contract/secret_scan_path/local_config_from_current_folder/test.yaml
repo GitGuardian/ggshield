@@ -1,0 +1,4 @@
+# The local config comes from the folder the command runs in, not from the
+# scanned folder: exit_zero of a/ applies, show_secrets of b/ does not.
+cwd: a
+command: [secret, scan, path, -r, -y, ../b]

@@ -1,0 +1,2 @@
+# secret.ignored_paths of the local config and --exclude add up.
+command: [secret, scan, path, -r, -y, src, --exclude, src/b.env]

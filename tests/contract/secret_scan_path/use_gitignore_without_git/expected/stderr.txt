@@ -1,0 +1,2 @@
+Error: `ggshield secret scan path` requires git: unable to find git executable in PATH/PATHEXT.
+Install git and run the command again.

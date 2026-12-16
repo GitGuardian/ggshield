@@ -1,0 +1,2 @@
+# --exit-zero: exit code 0 with a secret.
+command: [secret, scan, path, --exit-zero, config.env]

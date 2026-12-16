@@ -1,0 +1,4 @@
+# The default exclusions: dependency and cache folders, .xib files, names
+# that start with top-1000.txt. Each excluded file holds a secret: if it were
+# scanned, the request would not match.
+command: [secret, scan, path, -r, -y, .]

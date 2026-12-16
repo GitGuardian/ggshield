@@ -1,0 +1,2 @@
+# --filename-only sends the file name without its folder.
+command: [secret, scan, path, --filename-only, src/config.env]

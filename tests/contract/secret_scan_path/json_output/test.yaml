@@ -1,0 +1,2 @@
+# --json: type path_scan, the path as id.
+command: [secret, scan, path, --json, config.env]

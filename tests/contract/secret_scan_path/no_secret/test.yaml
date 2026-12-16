@@ -1,0 +1,2 @@
+# One clean file: exit code 0.
+command: [secret, scan, path, notes.txt]
