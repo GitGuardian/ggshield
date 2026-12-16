@@ -184,12 +184,17 @@ impl Agent {
     }
 
     /// Reads back the ggshield hook that the agent runs for the user of `home`:
-    /// the one of its managed settings when they hold a working hook, otherwise
-    /// the one of the global settings file of the user. A file that cannot be
-    /// read, parsed or updated holds no hook.
-    pub fn installed_hook(self, home: &Path, command: &HookCommand) -> InstalledHook {
-        match self.managed_hook_path(command) {
-            Some(path) => read_back_hook(HookSettings::read_managed(self, &path), command),
+    /// the one of the managed settings file `managed` when it holds a working
+    /// hook, otherwise the one of the global settings file of the user. A file
+    /// that cannot be read, parsed or updated holds no hook.
+    pub fn installed_hook(
+        self,
+        home: &Path,
+        managed: Option<&Path>,
+        command: &HookCommand,
+    ) -> InstalledHook {
+        match managed.filter(|path| self.has_managed_hook(path, command)) {
+            Some(path) => read_back_hook(HookSettings::read_managed(self, path), command),
             None => read_back_hook(
                 HookSettings::read(self, &self.global_settings_path(home)),
                 command,
@@ -216,13 +221,10 @@ impl Agent {
         }
     }
 
-    /// The managed settings file of the agent, when it holds a working ggshield
+    /// Whether the managed settings file at `path` holds a working ggshield
     /// hook.
-    pub fn managed_hook_path(self, command: &HookCommand) -> Option<PathBuf> {
-        let path = self.managed_settings_path()?;
-        read_back_hook(HookSettings::read_managed(self, &path), command)
-            .hooks_installed
-            .then_some(path)
+    pub fn has_managed_hook(self, path: &Path, command: &HookCommand) -> bool {
+        read_back_hook(HookSettings::read_managed(self, path), command).hooks_installed
     }
 
     /// Adds the ggshield hook that runs `command` to the managed settings file

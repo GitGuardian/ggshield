@@ -1,9 +1,10 @@
 //! The AI hooks step of `machine setup`: the ggshield hook in the settings of each
 //! selected AI coding assistant.
 
+use std::cell::OnceCell;
 use std::collections::HashMap;
 use std::io::{IsTerminal, stdout};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
@@ -56,6 +57,45 @@ pub struct StepOutcome {
     pub reports: AgentReports,
 }
 
+/// The managed settings file of an agent: a machine-wide file whose hooks the
+/// agent runs for every user.
+struct ManagedSettings {
+    agent: Agent,
+    path: PathBuf,
+    /// Why the installed agent ignores the file, if it does. Read on first use,
+    /// since reading it runs the agent.
+    ignored: OnceCell<Option<String>>,
+}
+
+impl ManagedSettings {
+    /// The managed settings files of the agents that have one.
+    fn of_machine() -> Vec<Self> {
+        Agent::ALL
+            .into_iter()
+            .filter_map(|agent| {
+                Some(Self {
+                    agent,
+                    path: agent.managed_settings_path()?,
+                    ignored: OnceCell::new(),
+                })
+            })
+            .collect()
+    }
+
+    /// Why the installed agent ignores the file, if it does.
+    fn ignored(&self) -> Option<&str> {
+        self.ignored
+            .get_or_init(|| self.agent.managed_hooks_warning())
+            .as_deref()
+    }
+
+    /// Whether the agent runs the ggshield hook of the file: the file holds a
+    /// working hook and the installed agent reads it.
+    fn runs_hook(&self, command: &HookCommand) -> bool {
+        self.agent.has_managed_hook(&self.path, command) && self.ignored().is_none()
+    }
+}
+
 /// The AI hooks step, with the agents that `--agent` and `--exclude-agent` select.
 pub struct Step<'a> {
     pub only: &'a [Agent],
@@ -72,8 +112,9 @@ impl Step<'_> {
     /// cannot be used, which stops the setup.
     pub fn run(&self) -> Result<StepOutcome, Error> {
         let command = hook_command().map_err(|error| Cause::Failed(Box::new(error)))?;
+        let managed = ManagedSettings::of_machine();
         if Privilege::current() == Privilege::Root {
-            return Ok(self.run_for_each_user(&command));
+            return Ok(self.run_for_each_user(&command, &managed));
         }
         let home = Locations::current().dir(Dir::Home)?;
         let summary = install_all_agent_hooks(
@@ -81,6 +122,7 @@ impl Step<'_> {
             self.only,
             self.exclude,
             &command,
+            &managed,
             self.output,
             &self.services.ui,
         )?;
@@ -102,7 +144,7 @@ impl Step<'_> {
     /// keeps it if that write failed. The check of the authentication is left
     /// out: it would check the credentials of root. The step succeeds if every
     /// user and every managed install does.
-    fn run_for_each_user(&self, command: &HookCommand) -> StepOutcome {
+    fn run_for_each_user(&self, command: &HookCommand, managed: &[ManagedSettings]) -> StepOutcome {
         let mut reports = AgentReports::new();
         let ui = &self.services.ui;
         let targets = match resolve_targets(None, None) {
@@ -118,10 +160,8 @@ impl Step<'_> {
             }
         };
         let mut succeeded = true;
-        for agent in Agent::ALL {
-            let Some(path) = agent.managed_settings_path() else {
-                continue;
-            };
+        for settings in managed {
+            let agent = settings.agent;
             let wanted = if self.only.is_empty() {
                 // Root only checks for the folder: its contents are read as each user.
                 !self.exclude.contains(&agent)
@@ -131,7 +171,7 @@ impl Step<'_> {
             } else {
                 self.only.contains(&agent)
             };
-            if wanted && !install_managed_hooks(agent, &path, command, self.output, ui) {
+            if wanted && !install_managed_hooks(settings, command, self.output, ui) {
                 succeeded = false;
             }
         }
@@ -162,8 +202,16 @@ impl Step<'_> {
                 _ => (self.only.to_vec(), self.exclude.to_vec()),
             };
             let install = || {
-                install_all_agent_hooks(&target.home, &only, &exclude, command, self.output, ui)
-                    .map_err(|error| error.to_string())
+                install_all_agent_hooks(
+                    &target.home,
+                    &only,
+                    &exclude,
+                    command,
+                    managed,
+                    self.output,
+                    ui,
+                )
+                .map_err(|error| error.to_string())
             };
             let result = match target.uid {
                 #[cfg(unix)]
@@ -219,12 +267,15 @@ impl Step<'_> {
 
 /// Installs the ggshield hook for the selected agents in the home `home`, and
 /// prints what each install did. Without `only`, the agents are those present
-/// in `home`, less `exclude`. The error is a settings file that cannot be used.
+/// in `home`, less `exclude`. An agent that runs the hook of its file in
+/// `managed` gets no hook of its own. The error is a settings file that cannot
+/// be used.
 fn install_all_agent_hooks(
     home: &Path,
     only: &[Agent],
     exclude: &[Agent],
     command: &HookCommand,
+    managed: &[ManagedSettings],
     output: &Output,
     ui: &Ui,
 ) -> Result<SetupSummary, Error> {
@@ -255,11 +306,13 @@ fn install_all_agent_hooks(
     ))?;
     let mut summary = SetupSummary::default();
     for agent in agents {
-        install_agent_hooks(home, agent, command, output, ui)?;
+        let managed = managed.iter().find(|settings| settings.agent == agent);
+        install_agent_hooks(home, agent, command, managed, output, ui)?;
         summary.configured += 1;
+        let managed_path = managed.map(|settings| settings.path.as_path());
         summary.agents.push(AgentReport {
             agent,
-            hook: agent.installed_hook(home, command),
+            hook: agent.installed_hook(home, managed_path, command),
         });
     }
     Ok(summary)
@@ -277,16 +330,16 @@ fn select_agents(home: &Path, only: &[Agent], exclude: &[Agent]) -> Vec<Agent> {
         .collect()
 }
 
-/// Installs the hook of `agent` in the managed settings file at `path`, for
-/// every user, and prints what the install did. Returns whether it succeeded:
-/// a failure is a warning.
+/// Installs the hook of an agent in its managed settings file, for every user,
+/// and prints what the install did. Returns whether it succeeded: a failure is
+/// a warning.
 fn install_managed_hooks(
-    agent: Agent,
-    path: &Path,
+    settings: &ManagedSettings,
     command: &HookCommand,
     output: &Output,
     ui: &Ui,
 ) -> bool {
+    let (agent, path) = (settings.agent, settings.path.as_path());
     let name = agent.display_name();
     if let Err(error) = agent.install_managed_hooks(path, command) {
         ui.warning(format_args!(
@@ -302,27 +355,26 @@ fn install_managed_hooks(
     if output.text(&message).is_err() {
         return false;
     }
-    if let Some(warning) = agent.managed_hooks_warning() {
+    if let Some(warning) = settings.ignored() {
         ui.warning(format_args!("  {warning}"));
     }
     true
 }
 
 /// Installs the hook of `agent` and prints what the install did. A hook slot that
-/// another command holds is a warning, not a failure. When the managed settings
-/// of the agent hold a working hook, and the agent reads them, the hook of the
-/// user is removed instead: the agent would run both.
+/// another command holds is a warning, not a failure. When the agent runs the
+/// hook of its managed settings file `managed`, the hook of the user is removed
+/// instead: the agent would run both.
 fn install_agent_hooks(
     home: &Path,
     agent: Agent,
     command: &HookCommand,
+    managed: Option<&ManagedSettings>,
     output: &Output,
     ui: &Ui,
 ) -> Result<(), Error> {
-    if let Some(path) = agent.managed_hook_path(command)
-        && agent.managed_hooks_warning().is_none()
-    {
-        return use_managed_hooks(home, agent, &path, output, ui);
+    if let Some(settings) = managed.filter(|settings| settings.runs_hook(command)) {
+        return use_managed_hooks(home, agent, &settings.path, output, ui);
     }
     let outcome = agent.install_global_hooks(home, command)?;
     let stats = &outcome.stats;
@@ -395,5 +447,127 @@ fn warm_notifier(command: &HookCommand) {
     if let Ok(None) = child.wait_timeout(WARM_NOTIFIER_TIMEOUT) {
         let _ = child.kill();
         let _ = child.wait();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs::write;
+
+    use tempfile::{TempDir, tempdir};
+    use tracing::level_filters::LevelFilter;
+
+    use super::*;
+
+    /// A temporary folder with a ggshield executable, the hook command that runs
+    /// it, and an output to a file of the folder.
+    fn ggshield() -> (TempDir, HookCommand, Output) {
+        let folder = tempdir().expect("a temporary folder");
+        let executable = folder.path().join("ggshield");
+        write(&executable, "").expect("the executable is written");
+        let command = HookCommand::new(&executable);
+        let output = Output::new(Some(folder.path().join("output.txt")));
+        (folder, command, output)
+    }
+
+    /// The managed settings file of Codex at `path`, which an installed Codex
+    /// ignores for the reason `ignored`, if any.
+    fn codex_managed(path: PathBuf, ignored: Option<&str>) -> ManagedSettings {
+        ManagedSettings {
+            agent: Agent::Codex,
+            path,
+            ignored: OnceCell::from(ignored.map(str::to_owned)),
+        }
+    }
+
+    /// Whether the global settings of Codex in `home` hold a working ggshield
+    /// hook.
+    fn has_user_hook(home: &Path, command: &HookCommand) -> bool {
+        Agent::Codex
+            .installed_hook(home, None, command)
+            .hooks_installed
+    }
+
+    /// Runs the Codex install of a user of `home`.
+    fn install_codex(
+        home: &Path,
+        command: &HookCommand,
+        managed: &ManagedSettings,
+        output: &Output,
+    ) -> SetupSummary {
+        install_all_agent_hooks(
+            home,
+            &[Agent::Codex],
+            &[],
+            command,
+            std::slice::from_ref(managed),
+            output,
+            &Ui::new(LevelFilter::OFF),
+        )
+        .expect("the install succeeds")
+    }
+
+    /// GIVEN a user with the Codex hook, and managed settings holding a working
+    /// hook that the installed Codex reads
+    /// WHEN the AI hooks of the user are installed
+    /// THEN the hook of the user is removed, and the reported hook is the
+    /// managed one.
+    #[test]
+    fn a_working_managed_hook_replaces_the_user_hook() {
+        let (folder, command, output) = ggshield();
+        let home = tempdir().expect("a temporary home");
+        Agent::Codex
+            .install_global_hooks(home.path(), &command)
+            .expect("the user install succeeds");
+        let managed = codex_managed(folder.path().join("requirements.toml"), None);
+        Agent::Codex
+            .install_managed_hooks(&managed.path, &command)
+            .expect("the managed install succeeds");
+
+        let summary = install_codex(home.path(), &command, &managed, &output);
+
+        assert!(!has_user_hook(home.path(), &command));
+        assert!(summary.agents[0].hook.hooks_installed);
+    }
+
+    /// GIVEN managed settings that cannot be written
+    /// WHEN root installs the managed hook, then the AI hooks of a user
+    /// THEN the managed install fails, and the user gets their own hook.
+    #[test]
+    fn a_failed_managed_write_falls_back_to_the_user_hook() {
+        let (folder, command, output) = ggshield();
+        let home = tempdir().expect("a temporary home");
+        let blocker = folder.path().join("blocker");
+        write(&blocker, "").expect("the blocker is written");
+        let managed = codex_managed(blocker.join("requirements.toml"), None);
+
+        let installed =
+            install_managed_hooks(&managed, &command, &output, &Ui::new(LevelFilter::OFF));
+        let summary = install_codex(home.path(), &command, &managed, &output);
+
+        assert!(!installed);
+        assert!(has_user_hook(home.path(), &command));
+        assert!(summary.agents[0].hook.hooks_installed);
+    }
+
+    /// GIVEN managed settings holding a working hook, and a Codex too old to
+    /// read them
+    /// WHEN the AI hooks of a user are installed
+    /// THEN the user keeps their own hook.
+    #[test]
+    fn an_old_codex_keeps_the_user_hook() {
+        let (folder, command, output) = ggshield();
+        let home = tempdir().expect("a temporary home");
+        let managed = codex_managed(
+            folder.path().join("requirements.toml"),
+            Some("Codex 0.123.0 ignores the managed hooks"),
+        );
+        Agent::Codex
+            .install_managed_hooks(&managed.path, &command)
+            .expect("the managed install succeeds");
+
+        install_codex(home.path(), &command, &managed, &output);
+
+        assert!(has_user_hook(home.path(), &command));
     }
 }
