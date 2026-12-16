@@ -436,6 +436,20 @@ class TestDoctorVerifyCodexTrust:
         assert "Codex trusts the ggshield hook" in output
         assert "/hooks" not in output
 
+    def test_managed_handlers_are_named_as_managed(
+        self, cli_fs_runner: CliRunner, tmp_path: Path
+    ):
+        """GIVEN root setup put the hook in requirements.toml
+        WHEN --verify codex starts
+        THEN doctor says Codex trusts it by policy."""
+        hooks = [_codex_hook(event, "managed") for event in ("preToolUse", "stop")]
+        output = self._verify(
+            cli_fs_runner, tmp_path, {"result": {"data": [{"hooks": hooks}]}}
+        )
+
+        assert "Codex trusts the ggshield hook: it is managed by policy" in output
+        assert "/hooks" not in output
+
     def test_no_ggshield_handler_is_reported_with_codex_load_problems(
         self, cli_fs_runner: CliRunner, tmp_path: Path
     ):

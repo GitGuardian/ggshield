@@ -24,6 +24,7 @@ from ggshield.utils import os as gg_os
 from ggshield.verticals.ai.installation import (
     SetupSummary,
     install_all_agent_hooks,
+    install_hooks,
     select_agents,
 )
 from ggshield.verticals.honeytoken.targets import Target
@@ -390,12 +391,18 @@ class TestMachineSetupAsRoot:
 
     @patch("ggshield.cmd.machine.setup.check_ai_hook_authentication")
     def test_each_user_gets_their_own_agents(
-        self, mock_preflight, monkeypatch, tmp_path, cli_fs_runner: CliRunner
+        self,
+        mock_preflight,
+        monkeypatch,
+        tmp_path,
+        codex_requirements_path,
+        cli_fs_runner: CliRunner,
     ):
         alice, bob = self._users(tmp_path, "alice", "bob")
         (alice.home / ".claude").mkdir(parents=True)
         (bob.home / ".codex").mkdir(parents=True)
         credentials = fake_root(monkeypatch, self.SETUP, [alice, bob])
+        _live_hook_binary(monkeypatch, tmp_path)
 
         result = cli_fs_runner.invoke(cli, self.ARGS)
 
@@ -404,7 +411,9 @@ class TestMachineSetupAsRoot:
             alice.home, ".claude", "settings.json"
         )
         assert not (alice.home / ".codex").exists()
-        assert "secret scan ai-hook" in _hook_file(bob.home, ".codex", "hooks.json")
+        # Bob's Codex runs the one managed hook, which needs no copy of its own.
+        assert "secret scan ai-hook" in codex_requirements_path.read_text()
+        assert not (bob.home / ".codex" / "hooks.json").exists()
         assert not (bob.home / ".claude").exists()
         assert [c.args[0] for c in credentials.call_args_list] == [alice.uid, bob.uid]
         # The preflight would test root's credentials, not the user's.
@@ -504,6 +513,85 @@ class TestMachineSetupAsRoot:
         root_hook = _hook_file(root.home, ".claude", "settings.json")
         assert ("secret scan ai-hook" in root_hook) is root_configured
         assert not (root.home / ".codex" / "hooks.json").exists()
+
+
+class TestMachineSetupCodexManagedHook:
+    """As root, the Codex hook goes into Codex's requirements.toml, once."""
+
+    SETUP = "ggshield.cmd.machine.setup"
+    ARGS = TestMachineSetupAsRoot.ARGS
+
+    @pytest.fixture(autouse=True)
+    def _codex_version(self, monkeypatch):
+        monkeypatch.setattr(
+            "ggshield.verticals.ai.agents.codex.codex_version", lambda: None
+        )
+
+    @pytest.mark.skipif(not hasattr(os, "fork"), reason="the root fan-out forks")
+    def test_root_writes_requirements_and_drops_user_copies(
+        self, monkeypatch, tmp_path, codex_requirements_path, cli_fs_runner: CliRunner
+    ):
+        """
+        GIVEN alice with Codex, and bob with the hooks.json an earlier root setup wrote
+        WHEN setup runs as root
+        THEN the hook is in requirements.toml with hooks pinned on, in no hooks.json,
+            and both users report Codex as configured
+        """
+        alice, bob = TestMachineSetupAsRoot()._users(tmp_path, "alice", "bob")
+        (alice.home / ".codex").mkdir(parents=True)
+        (bob.home / ".claude").mkdir(parents=True)
+        _live_hook_binary(monkeypatch, tmp_path)
+        monkeypatch.setenv("GG_USER_HOME_DIR", str(bob.home))
+        install_hooks("codex", mode="global")
+        assert "secret scan ai-hook" in _hook_file(bob.home, ".codex", "hooks.json")
+        fake_root(monkeypatch, self.SETUP, [alice, bob])
+
+        with patch(f"{self.SETUP}.register_endpoint") as register:
+            register.return_value = "registered 2 user(s)"
+            result = cli_fs_runner.invoke(cli, self.ARGS)
+
+        assert_invoke_ok(result)
+        requirements = codex_requirements_path.read_text()
+        assert requirements.count("secret scan ai-hook") == 3
+        assert "[features]\nhooks = true" in requirements
+        assert not (alice.home / ".codex" / "hooks.json").exists()
+        assert "ggshield" not in _hook_file(bob.home, ".codex", "hooks.json")
+        assert "secret scan ai-hook" in _hook_file(bob.home, ".claude", "settings.json")
+        reports = register.call_args.args[1]
+        assert [(a["name"], a["hooks_installed"]) for a in reports["alice"]] == [
+            ("codex", True)
+        ]
+        assert ("codex", True) in [
+            (a["name"], a["hooks_installed"]) for a in reports["bob"]
+        ]
+
+    @pytest.mark.skipif(not hasattr(os, "fork"), reason="the root fan-out forks")
+    def test_root_without_codex_writes_no_requirements(
+        self, monkeypatch, tmp_path, codex_requirements_path, cli_fs_runner: CliRunner
+    ):
+        (alice,) = TestMachineSetupAsRoot()._users(tmp_path, "alice")
+        (alice.home / ".codex").mkdir(parents=True)
+        fake_root(monkeypatch, self.SETUP, [alice])
+
+        result = cli_fs_runner.invoke(cli, [*self.ARGS, "--exclude-agent", "codex"])
+
+        assert_invoke_ok(result)
+        assert not codex_requirements_path.exists()
+        assert not (alice.home / ".codex" / "hooks.json").exists()
+
+    def test_non_root_keeps_the_user_hooks_json(
+        self, monkeypatch, tmp_path, codex_requirements_path, cli_fs_runner: CliRunner
+    ):
+        monkeypatch.setenv("GG_USER_HOME_DIR", str(tmp_path))
+        (tmp_path / ".codex").mkdir()
+        monkeypatch.setattr(f"{self.SETUP}.is_root", lambda: False)
+        _live_hook_binary(monkeypatch, tmp_path)
+
+        result = cli_fs_runner.invoke(cli, [*self.ARGS, "--agent", "codex"])
+
+        assert_invoke_ok(result)
+        assert "secret scan ai-hook" in _hook_file(tmp_path, ".codex", "hooks.json")
+        assert not codex_requirements_path.exists()
 
 
 class TestMachineSetupOrchestration:

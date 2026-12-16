@@ -47,6 +47,7 @@ from ggshield.verticals.ai.installation import (
     check_ai_hook_authentication,
     hook_executable,
     install_all_agent_hooks,
+    install_managed_hooks,
 )
 from ggshield.verticals.honeytoken.targets import resolve_targets
 
@@ -134,7 +135,9 @@ def setup_cmd(
     machine-wide for every user. As root, the AI hook is configured in each
     user's home, as that user: for the assistants that user has, or for every
     assistant `--agent` names. Root's own home only gets the named assistants
-    it already has.
+    it already has. Codex is the exception: as root, its hook goes once into
+    /etc/codex/requirements.toml, where Codex trusts it for every user without
+    a /hooks review, and `[features] hooks = true` is pinned there.
 
     Plugins are gated by the GitGuardian plan: an account with none available
     simply skips that step, it is not a setup failure.
@@ -206,6 +209,10 @@ def _setup_ai_hooks_for_each_user(
     """As root, configure the AI hook in every user's home, as that user: agents keep
     their config per user, so root's own home protects nobody else.
 
+    An agent with managed settings (Codex) gets the hook there once, for every
+    user, before the loop: each user's install then removes its own copy. If that
+    write fails, users get their own copy as before.
+
     The auth preflight and Keychain warm-up are skipped: they would test root's
     credentials, not the user's.
     """
@@ -216,6 +223,18 @@ def _setup_ai_hooks_for_each_user(
         return False
 
     ok = True
+    for agent in AGENTS.values():
+        if agent.managed_settings_path is None:
+            continue
+        if agents:
+            wanted = agent.name in agents
+        else:
+            # Root only checks for the folder: its contents are read as each user.
+            wanted = agent.name not in exclude_agents and any(
+                (target.home / agent.config_folder.name).is_dir() for target in targets
+            )
+        if wanted and not install_managed_hooks(agent.name):
+            ok = False
     for target in targets:
         click.echo(f"  {target.username} ({target.home})")
         only, exclude = agents, exclude_agents

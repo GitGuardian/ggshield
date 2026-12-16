@@ -970,3 +970,11 @@ def _reset_plugin_state():
     from ggshield.__main__ import cli
 
     reset(cli, set())
+
+
+@pytest.fixture(autouse=True)
+def codex_requirements_path(monkeypatch, tmp_path) -> Path:
+    """Point Codex's managed requirements file into tmp_path, never /etc/codex."""
+    path = tmp_path / "etc-codex" / "requirements.toml"
+    monkeypatch.setattr("ggshield.verticals.ai.agents.codex.REQUIREMENTS_PATH", path)
+    return path
