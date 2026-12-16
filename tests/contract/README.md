@@ -256,7 +256,11 @@ and a null member and a missing member in a JSON body. For a value the command
 generates, such as a random name, a JSON body string written
 `"{{match:<regex>}}"` in `api_calls.yaml` matches any string the regex fully
 matches (`"{{match:ggshield-[A-Za-z0-9]{8}}}"`); `--record-api` saves the value
-sent, so the pattern is written by hand. The headers a call
+sent, so the pattern is written by hand. The documents of a scan
+(`/v1/multiscan`, `/v1/scan/create-incidents`) match in any order, and the
+replayed answer gives their results in the order of the request: ggshield can
+send files in any order. On Windows, `\` reads as `/` in the strings of a JSON
+body, as in outputs: ggshield sends paths with `\` there. The headers a call
 lists are checked too: a value is compared exactly (`Token {{api_key}}`
 for the fake key), `'*'` only requires the header to be present, `null` requires it to be absent
 (`--record-api` writes `null` for the `absence_recorded` headers of
