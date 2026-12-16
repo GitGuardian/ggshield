@@ -1,0 +1,5 @@
+# In a folder that is not a git repository, the command fails before it looks
+# for the CI.
+env:
+  GITLAB_CI: 'true'
+command: [secret, scan, ci]
