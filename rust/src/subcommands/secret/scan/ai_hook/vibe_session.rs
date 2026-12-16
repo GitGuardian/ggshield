@@ -148,13 +148,13 @@ pub(super) fn redact_closed(session: &Path, current: &str, root: &Path, needles:
             .file_name()
             .and_then(|name| name.to_str())
             .is_some_and(|name| is_segment_name(name) && name < current);
-        if closed && let Some(file) = open_inside(&path, root) {
+        if closed && let Ok(file) = open_inside(&path, root) {
             let _ = redact_range(&file, 0, needles, Format::JsonLines);
         }
     }
     // A large output Vibe saved for the model to read back, written whole.
     for path in files_in(&session.join("tool-results")) {
-        if let Some(file) = open_inside(&path, root) {
+        if let Ok(file) = open_inside(&path, root) {
             let _ = redact_range(&file, 0, needles, Format::Text);
         }
     }

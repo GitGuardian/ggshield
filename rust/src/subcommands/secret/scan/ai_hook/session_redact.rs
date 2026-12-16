@@ -24,6 +24,11 @@ use crate::subcommands::secret::scan::ai_hook::api::Secret;
 use crate::subcommands::secret::scan::ai_hook::payload::{AGENTS, Agent, EventType, Payload};
 use crate::subcommands::secret::scan::ai_hook::{session_paths, vibe, vibe_session, vibe_store};
 
+#[cfg(windows)]
+mod windows;
+#[cfg(windows)]
+use windows::is_sharing_violation;
+
 /// The smallest default pipe buffer (macOS): a job this size is written at
 /// once, whether or not the helper reads it.
 const MAX_JOB_SIZE: usize = 16 * 1024;
@@ -92,11 +97,17 @@ struct Job {
 /// The events whose values the helper knows where to find, on the systems it
 /// writes on.
 fn supports(agent: Agent, event_type: EventType) -> bool {
-    cfg!(unix)
+    cfg!(any(unix, windows))
         && match agent {
             Agent::Claude | Agent::Codex | Agent::Copilot | Agent::Junie | Agent::VsCode => true,
-            // A withheld output, or a blocked call's arguments.
-            Agent::Vibe => matches!(event_type, EventType::PreToolUse | EventType::PostToolUse),
+            Agent::Vibe => match event_type {
+                // A withheld output.
+                EventType::PostToolUse => true,
+                // A blocked call's arguments, in a store only Vibe's `flock`
+                // lease lets the helper rewrite.
+                EventType::PreToolUse => cfg!(unix),
+                _ => false,
+            },
             _ => false,
         }
 }
@@ -213,6 +224,10 @@ fn spawn(mut command: Command, job: &[u8]) -> io::Result<()> {
         }
     }
     // The child is reparented when the hook exits a moment later.
+    #[cfg(windows)]
+    #[allow(clippy::zombie_processes)]
+    let mut child = windows::spawn_detached(&mut command)?;
+    #[cfg(not(windows))]
     #[allow(clippy::zombie_processes)]
     let mut child = command.spawn()?;
     // Dropped once written, so the helper reads EOF.
@@ -277,19 +292,15 @@ fn redact_under(agent: Agent, job: &Job, root: &Path, codex_home: Option<&Path>,
     if needles.is_empty() {
         return;
     }
+    let start = Instant::now();
     for path in &job.extra_files {
-        if let Some(file) = open_inside(path, root) {
+        if let Ok(file) = open_inside(path, root) {
             let _ = redact_range(&file, 0, &needles, Format::Text);
         }
     }
     if !is_session_file_name(agent, job) {
         return;
     }
-    let transcript = open_inside(&job.transcript_path, root);
-    let subagent = job
-        .subagent_transcript_path
-        .as_ref()
-        .and_then(|path| open_inside(path, root));
     #[cfg(unix)]
     let mut codex = codex_home.map(|home| super::codex_sqlite::Thread::new(home, &job.session_id));
     #[cfg(unix)]
@@ -301,11 +312,16 @@ fn redact_under(agent: Agent, job: &Job, root: &Path, codex_home: Option<&Path>,
     #[cfg(not(unix))]
     let (_, mut after_pass) = (codex_home, || {});
     std::thread::scope(|scope| {
-        if let Some(file) = &subagent {
-            scope.spawn(|| watch_file(file, &needles, watch, &mut || {}));
+        let needles = &needles;
+        if let Some(path) = &job.subagent_transcript_path {
+            scope.spawn(move || {
+                if let Some(file) = open_session_file(path, root, watch, start) {
+                    watch_file(&file, needles, watch, start, &mut || {});
+                }
+            });
         }
-        if let Some(file) = &transcript {
-            watch_file(file, &needles, watch, &mut after_pass);
+        if let Some(file) = open_session_file(&job.transcript_path, root, watch, start) {
+            watch_file(&file, needles, watch, start, &mut after_pass);
         }
     });
     // Codex copies a flushed line a moment after writing it.
@@ -313,6 +329,19 @@ fn redact_under(agent: Agent, job: &Job, root: &Path, codex_home: Option<&Path>,
     if let Some(mut thread) = codex {
         thread.redact(&needles);
         thread.finish();
+    }
+}
+
+/// `open_inside`, tried again at each poll of the watch while the agent holds
+/// the file without write sharing (Windows).
+fn open_session_file(path: &Path, root: &Path, watch: &Watch, start: Instant) -> Option<File> {
+    loop {
+        match open_inside(path, root) {
+            Err(err) if is_sharing_violation(&err) && start.elapsed() < watch.total => {
+                std::thread::sleep(watch.poll);
+            }
+            result => return result.ok(),
+        }
     }
 }
 
@@ -356,16 +385,13 @@ fn is_session_file_name(agent: Agent, job: &Job) -> bool {
 
 /// `path` opened for reading and writing, if it is a regular file, not a
 /// symlink, under `root`.
-pub(super) fn open_inside(path: &Path, root: &Path) -> Option<File> {
-    if !std::fs::symlink_metadata(path).ok()?.file_type().is_file() {
-        return None;
+pub(super) fn open_inside(path: &Path, root: &Path) -> io::Result<File> {
+    let refused = || io::Error::from(io::ErrorKind::PermissionDenied);
+    if !std::fs::symlink_metadata(path)?.file_type().is_file() {
+        return Err(refused());
     }
-    if !path
-        .canonicalize()
-        .ok()?
-        .starts_with(root.canonicalize().ok()?)
-    {
-        return None;
+    if !path.canonicalize()?.starts_with(root.canonicalize()?) {
+        return Err(refused());
     }
     let mut options = OpenOptions::new();
     options.read(true).write(true);
@@ -374,8 +400,19 @@ pub(super) fn open_inside(path: &Path, root: &Path) -> Option<File> {
         use std::os::unix::fs::OpenOptionsExt;
         options.custom_flags(libc::O_NOFOLLOW);
     }
-    let file = options.open(path).ok()?;
-    file.metadata().ok()?.is_file().then_some(file)
+    #[cfg(windows)]
+    windows::share_and_no_follow(&mut options);
+    let file = options.open(path)?;
+    if file.metadata()?.is_file() {
+        Ok(file)
+    } else {
+        Err(refused())
+    }
+}
+
+#[cfg(not(windows))]
+fn is_sharing_violation(_err: &io::Error) -> bool {
+    false
 }
 
 /// Each value as it can appear on disk: raw, JSON-escaped once, and twice (a
@@ -412,9 +449,14 @@ pub(super) enum Format {
 
 /// Redacts every complete line written since the last pass, and runs
 /// `after_pass` after each, until the file stops growing or the watch ends.
-fn watch_file(file: &File, needles: &[String], watch: &Watch, after_pass: &mut dyn FnMut()) {
-    let start = Instant::now();
-    let mut grown_at = start;
+fn watch_file(
+    file: &File,
+    needles: &[String],
+    watch: &Watch,
+    start: Instant,
+    after_pass: &mut dyn FnMut(),
+) {
+    let mut grown_at = Instant::now();
     let mut seen = 0;
     let mut done = 0;
     loop {
@@ -513,12 +555,17 @@ fn write_at(file: &File, bytes: &[u8], offset: u64) -> io::Result<()> {
     std::os::unix::fs::FileExt::write_all_at(file, bytes, offset)
 }
 
-#[cfg(not(unix))]
+#[cfg(windows)]
+fn write_at(file: &File, bytes: &[u8], offset: u64) -> io::Result<()> {
+    windows::write_all_at(file, bytes, offset)
+}
+
+#[cfg(not(any(unix, windows)))]
 fn write_at(_file: &File, _bytes: &[u8], _offset: u64) -> io::Result<()> {
     Err(io::ErrorKind::Unsupported.into())
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::subcommands::secret::scan::ai_hook::payload::EventType;
@@ -599,10 +646,11 @@ mod tests {
 
     /// GIVEN a Vibe event
     /// WHEN the hook decides whether to start the helper
-    /// THEN it does for a blocked call and a withheld output, not a prompt.
+    /// THEN it does for a withheld output, for a blocked call where it can
+    /// take Vibe's lease, and not for a prompt.
     #[test]
     fn vibe_tool_events_are_supported() {
-        assert!(supports(Agent::Vibe, EventType::PreToolUse));
+        assert_eq!(supports(Agent::Vibe, EventType::PreToolUse), cfg!(unix));
         assert!(supports(Agent::Vibe, EventType::PostToolUse));
         assert!(!supports(Agent::Vibe, EventType::UserPrompt));
     }
@@ -774,7 +822,13 @@ mod tests {
             "outside" => (Agent::Claude, outside.clone(), "abc"),
             "symlink" => {
                 let link = root.join("abc.jsonl");
+                #[cfg(unix)]
                 std::os::unix::fs::symlink(&outside, &link).expect("symlink");
+                // Needs Developer Mode or an elevated prompt.
+                #[cfg(windows)]
+                if std::os::windows::fs::symlink_file(&outside, &link).is_err() {
+                    return;
+                }
                 (Agent::Claude, link, "abc")
             }
             _ => {
@@ -861,6 +915,41 @@ mod tests {
         assert_eq!(fs::read_to_string(&other).expect("read"), content);
     }
 
+    /// GIVEN an agent holding the session file without sharing it for a moment
+    /// WHEN the helper runs
+    /// THEN it opens the file once released and redacts it.
+    #[cfg(windows)]
+    #[test]
+    fn waits_while_the_agent_holds_the_file() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let root = tempfile::tempdir().expect("tempdir");
+        let session = root.path().join("abc.jsonl");
+        fs::write(&session, format!("{}\n", json!({"v": VALUE}))).expect("write");
+        let held = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .share_mode(0)
+            .open(&session)
+            .expect("hold");
+        let release = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(300));
+            drop(held);
+        });
+        redact_under(
+            Agent::Claude,
+            &job_for(&session, "abc", &[VALUE]),
+            root.path(),
+            None,
+            &QUICK,
+        );
+        release.join().expect("release");
+        assert!(
+            !fs::read_to_string(&session)
+                .expect("read")
+                .contains("FakeValue")
+        );
+    }
+
     /// GIVEN a writer appending numbered JSON lines, some holding the value, as
     /// fast as it can
     /// WHEN the helper redacts the file meanwhile
@@ -914,6 +1003,7 @@ mod tests {
     /// its thread history after the line, while the rollout no longer grows
     /// WHEN the helper runs
     /// THEN the rollout and the copied row are both redacted.
+    #[cfg(unix)]
     #[test]
     fn redacts_codex_rows_copied_after_the_rollout_line() {
         let root = tempfile::tempdir().expect("tempdir");
@@ -961,6 +1051,7 @@ mod tests {
     /// GIVEN a command standing in for the helper
     /// WHEN the hook spawns it with a job
     /// THEN it reads the job on stdin and leads a process group of its own.
+    #[cfg(unix)]
     #[test]
     fn spawn_detaches_and_pipes_the_job() {
         let dir = tempfile::tempdir().expect("tempdir");
@@ -984,5 +1075,82 @@ mod tests {
         let ids: Vec<&str> = ids.split_whitespace().collect();
         assert_eq!(ids.len(), 2, "{ids:?}");
         assert_eq!(ids[0], ids[1]);
+    }
+
+    /// What a child run of `helper_outlives_the_hook_without_its_output`
+    /// plays: the hook or the helper.
+    const ROLE: &str = "GGSHIELD_TEST_SESSION_REDACT_ROLE";
+    /// Where the helper copies the job it reads.
+    const JOB_OUT: &str = "GGSHIELD_TEST_SESSION_REDACT_JOB_OUT";
+    const HELPER_LIFETIME: Duration = Duration::from_secs(30);
+
+    /// The test binary, running only `helper_outlives_the_hook_without_its_output`.
+    fn this_test(role: &str) -> Command {
+        let module = module_path!().split_once("::").expect("crate prefix").1;
+        let mut command = Command::new(std::env::current_exe().expect("test binary"));
+        command
+            .args([
+                "--exact",
+                &format!("{module}::helper_outlives_the_hook_without_its_output"),
+                "--nocapture",
+            ])
+            .env(ROLE, role);
+        command
+    }
+
+    /// GIVEN an agent that reads a hook's stdout and stderr to their end
+    /// WHEN the hook starts a helper that outlives it, then exits
+    /// THEN the agent reads both ends at once, and the helper gets its job.
+    #[test]
+    fn helper_outlives_the_hook_without_its_output() {
+        match std::env::var(ROLE).as_deref() {
+            Ok("hook") => {
+                spawn(this_test("helper"), b"the job").expect("spawn");
+                return;
+            }
+            Ok("helper") => {
+                let mut job = Vec::new();
+                io::stdin().read_to_end(&mut job).expect("job");
+                fs::write(std::env::var_os(JOB_OUT).expect("job out"), job).expect("write");
+                std::thread::sleep(HELPER_LIFETIME);
+                return;
+            }
+            _ => {}
+        }
+        let dir = tempfile::tempdir().expect("tempdir");
+        let job_out = dir.path().join("job");
+        let start = Instant::now();
+        let mut hook = this_test("hook")
+            .env(JOB_OUT, &job_out)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("hook");
+        let mut output = Vec::new();
+        hook.stdout
+            .take()
+            .expect("stdout")
+            .read_to_end(&mut output)
+            .expect("stdout");
+        hook.stderr
+            .take()
+            .expect("stderr")
+            .read_to_end(&mut output)
+            .expect("stderr");
+        assert!(
+            start.elapsed() < HELPER_LIFETIME / 2,
+            "the hook's output stayed open for {:?}",
+            start.elapsed()
+        );
+        assert!(hook.wait().expect("wait").success());
+
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while fs::read(&job_out).ok().as_deref() != Some(b"the job".as_slice())
+            && Instant::now() < deadline
+        {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert_eq!(fs::read(&job_out).expect("job"), b"the job");
     }
 }
