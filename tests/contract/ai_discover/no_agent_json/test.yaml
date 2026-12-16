@@ -1,0 +1,2 @@
+# Empty home, JSON output: empty agents and servers, zero history counts.
+command: [ai, discover, --json]

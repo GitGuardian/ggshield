@@ -1,0 +1,25 @@
+{
+  "agents": [
+    {
+      "hook_status": "not configured",
+      "hooks_installed": false,
+      "name": "Copilot CLI"
+    }
+  ],
+  "history": {
+    "ingested": 2,
+    "parsed": 1,
+    "skipped": 1
+  },
+  "servers": [
+    {
+      "agents": [
+        "Copilot CLI"
+      ],
+      "installed_globally": true,
+      "name": "GitHub",
+      "projects": []
+    }
+  ],
+  "upload": "sent"
+}

@@ -1,0 +1,5 @@
+# The forms of a servers block (Cursor's mcp.json here): a list of blocks, with
+# and without the mcpServers wrapper, a nested list (left out), `type` and
+# `transport` naming the transport (streamable-http is http), and an entry that
+# is not an object (left out).
+command: [ai, discover, --json]

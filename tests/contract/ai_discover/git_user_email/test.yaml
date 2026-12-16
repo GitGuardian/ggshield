@@ -1,0 +1,2 @@
+# The email of the git config is sent as user_email.
+command: [ai, discover, --json]

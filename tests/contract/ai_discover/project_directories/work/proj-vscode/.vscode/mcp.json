@@ -1,0 +1,7 @@
+{
+  "servers": {
+    "vscode-srv": {
+      "command": "v-mcp"
+    }
+  }
+}

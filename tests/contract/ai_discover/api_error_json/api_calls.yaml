@@ -1,0 +1,21 @@
+calls:
+- request:
+    method: POST
+    uri: /v1/agent-activity/discovery
+    headers:
+      Authorization: Token {{api_key}}
+      Content-Type: application/json
+      GGShield-Machine-Hostname: null
+      GGShield-Repository-URL: null
+      User-Agent: '*'
+    body: '{"user": {"hostname": "{{hostname}}", "username": "contract-user", "machine_id": "{{machine_id}}",
+      "user_email": null}, "discovery_duration": 0.0, "servers": [{"name": "github", "display_name": null,
+      "tools": [], "resources": [], "prompts": [], "configurations": [{"name": "github", "agent": "claude-code",
+      "scope": "user", "transport": "stdio", "project": null, "command": "gh-mcp", "args": [], "env":
+      {}, "url": null, "headers": {}}]}], "agents": [{"name": "claude-code", "hooks_installed": false,
+      "hooks_command": null, "subscription_email": null}]}'
+  response:
+    status: 400
+    headers:
+      Content-Type: application/json
+    body: '{"detail": "Invalid discovery payload."}'

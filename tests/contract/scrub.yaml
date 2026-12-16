@@ -28,6 +28,21 @@ response_json:
     created_at: '2026-01-01T00:00:00Z'
     last_used_at: '2026-01-01T00:00:00Z'
     expire_at: null
+  /v1/agent-activity/discovery: # the discovery as the API stored it
+    user.hostname: '{{hostname}}'
+    user.machine_id: '{{machine_id}}'
+    discovery_duration: 0.0
+  /v1/agent-activity/mcp-activity/bulk:
+    # The counts depend on what the API already stored from earlier
+    # recordings. Two different values catch a port that swaps them.
+    ingested: 2
+    duplicates: 0
+    skipped: 1
+  /v1/agent-activity/activity:
+    # The same: events sent before can come back as duplicates.
+    ingested: 2
+    duplicates: 0
+    dropped: 0
 
 # Request fields whose value changes on every run, set to a fixed value in each
 # request the mock receives: on replay before matching, and with --record-api

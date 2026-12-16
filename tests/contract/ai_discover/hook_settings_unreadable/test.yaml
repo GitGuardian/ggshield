@@ -1,0 +1,2 @@
+# Claude Code's global settings file does not parse.
+command: [ai, discover]

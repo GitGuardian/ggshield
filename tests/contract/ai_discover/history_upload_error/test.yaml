@@ -1,0 +1,4 @@
+# --history: the API refuses the MCP calls (400, hand-written). The counts show
+# the parsed call, none recorded, and the command succeeds.
+command: [ai, discover, --history, --json]
+record_api: false

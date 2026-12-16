@@ -1,0 +1,102 @@
+{
+  "agents": [
+    {
+      "hook_status": "not configured",
+      "hooks_installed": false,
+      "name": "Claude Code"
+    },
+    {
+      "hook_status": "not configured",
+      "hooks_installed": false,
+      "name": "Cursor"
+    },
+    {
+      "hook_status": "not configured",
+      "hooks_installed": false,
+      "name": "Junie CLI"
+    },
+    {
+      "hook_status": "not configured",
+      "hooks_installed": false,
+      "name": "Kiro"
+    },
+    {
+      "hook_status": "not configured",
+      "hooks_installed": false,
+      "name": "Mistral Vibe"
+    },
+    {
+      "hook_status": "not configured",
+      "hooks_installed": false,
+      "name": "VSCode"
+    }
+  ],
+  "history": {
+    "ingested": 0,
+    "parsed": 0,
+    "skipped": 0
+  },
+  "servers": [
+    {
+      "agents": [
+        "Claude Code"
+      ],
+      "installed_globally": false,
+      "name": "claude-srv",
+      "projects": [
+        "{{work}}/proj-claude"
+      ]
+    },
+    {
+      "agents": [
+        "Cursor"
+      ],
+      "installed_globally": false,
+      "name": "cursor-srv",
+      "projects": [
+        "{{work}}/proj-cursor"
+      ]
+    },
+    {
+      "agents": [
+        "Junie CLI"
+      ],
+      "installed_globally": false,
+      "name": "junie-srv",
+      "projects": [
+        "{{work}}/proj-junie"
+      ]
+    },
+    {
+      "agents": [
+        "Kiro"
+      ],
+      "installed_globally": false,
+      "name": "kiro-srv",
+      "projects": [
+        "{{work}}/proj-kiro"
+      ]
+    },
+    {
+      "agents": [
+        "Mistral Vibe"
+      ],
+      "installed_globally": false,
+      "name": "vibe-srv",
+      "projects": [
+        "{{work}}/proj-vibe"
+      ]
+    },
+    {
+      "agents": [
+        "VSCode"
+      ],
+      "installed_globally": false,
+      "name": "vscode-srv",
+      "projects": [
+        "{{work}}/proj-vscode"
+      ]
+    }
+  ],
+  "upload": "sent"
+}

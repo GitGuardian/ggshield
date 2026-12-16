@@ -1,0 +1,7 @@
+{
+  "mcpServers": {
+    "plugin-tools": {
+      "url": "https://tools.example.com/mcp"
+    }
+  }
+}

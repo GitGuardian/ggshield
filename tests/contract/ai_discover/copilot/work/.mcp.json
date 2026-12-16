@@ -1,0 +1,7 @@
+{
+  "mcpServers": {
+    "local": {
+      "command": "local-mcp"
+    }
+  }
+}

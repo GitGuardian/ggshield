@@ -1,0 +1,6 @@
+{
+  "interface": {
+    "displayName": "Acme Docs"
+  },
+  "mcpServers": "./mcp.json"
+}

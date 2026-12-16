@@ -1,0 +1,3 @@
+# --activity sends every line of Claude Code transcripts as it is (blank lines
+# left out), the subagent transcripts, and the subagent metadata files whole.
+command: [ai, discover, --activity]

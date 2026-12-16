@@ -1,0 +1,44 @@
+{
+  "oauthAccount": {
+    "emailAddress": "dev@example.com"
+  },
+  "mcpServers": {
+    "github": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "@modelcontextprotocol/server-github"
+      ],
+      "env": {
+        "LOG_LEVEL": "debug"
+      }
+    },
+    "linear": {
+      "type": "http",
+      "url": "https://mcp.linear.app/mcp",
+      "headers": {
+        "X-Team": "platform"
+      }
+    },
+    "events": {
+      "type": "sse",
+      "url": "https://mcp.example.com/sse"
+    },
+    "broken": "not an object"
+  },
+  "projects": {
+    "/srv/api": {
+      "mcpServers": {
+        "postgres": {
+          "command": "pg-mcp",
+          "args": [
+            "--read-only"
+          ]
+        }
+      }
+    },
+    "/srv/web": {
+      "allowedTools": []
+    }
+  }
+}

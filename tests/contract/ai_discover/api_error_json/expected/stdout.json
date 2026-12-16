@@ -1,0 +1,25 @@
+{
+  "agents": [
+    {
+      "hook_status": "not configured",
+      "hooks_installed": false,
+      "name": "Claude Code"
+    }
+  ],
+  "history": {
+    "ingested": 0,
+    "parsed": 0,
+    "skipped": 0
+  },
+  "servers": [
+    {
+      "agents": [
+        "Claude Code"
+      ],
+      "installed_globally": true,
+      "name": "github",
+      "projects": []
+    }
+  ],
+  "upload": "failed: Invalid discovery payload."
+}

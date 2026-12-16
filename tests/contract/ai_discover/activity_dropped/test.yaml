@@ -1,0 +1,4 @@
+# --activity: the API dropped a record it could not scan (hand-written answer),
+# which the summary counts.
+command: [ai, discover, --activity]
+record_api: false

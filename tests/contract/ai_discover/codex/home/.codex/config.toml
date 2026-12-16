@@ -1,0 +1,9 @@
+model = "gpt-5-codex"
+
+[mcp_servers.fs]
+command = "fs-mcp"
+args = ["--root", "/srv"]
+env = { LOG_LEVEL = "debug" }
+
+[mcp_servers.linear]
+url = "https://mcp.linear.app/mcp"

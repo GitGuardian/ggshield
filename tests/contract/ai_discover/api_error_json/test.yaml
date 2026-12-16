@@ -1,0 +1,3 @@
+# The API refuses the discovery (400, hand-written), JSON output.
+command: [ai, discover, --json]
+record_api: false

@@ -1,0 +1,7 @@
+{
+  "mcpServers": {
+    "my.server": {
+      "command": "my-mcp"
+    }
+  }
+}

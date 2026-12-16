@@ -1,0 +1,4 @@
+# Copilot CLI servers: mcp-config.json, an installed plugin (reported as user
+# scope), the built-in GitHub server, and the .mcp.json of the current folder
+# (a project).
+command: [ai, discover, --json]

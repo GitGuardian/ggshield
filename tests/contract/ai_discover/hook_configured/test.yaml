@@ -1,0 +1,4 @@
+# Claude Code's global settings hold the ggshield hook for every event:
+# hooks_installed is true and the hook command is sent.
+command: [ai, discover]
+skip_on_windows: the Claude Code hook is written as an executable and its arguments on Windows, which the unit tests cover

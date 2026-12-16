@@ -1,0 +1,4 @@
+# --activity: the API refuses the batch (400, hand-written). The summary counts
+# a failed batch, and the command succeeds.
+command: [ai, discover, --activity]
+record_api: false

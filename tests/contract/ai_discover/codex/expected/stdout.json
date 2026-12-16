@@ -1,0 +1,41 @@
+{
+  "agents": [
+    {
+      "hook_status": "not configured",
+      "hooks_installed": false,
+      "name": "Codex"
+    }
+  ],
+  "history": {
+    "ingested": 0,
+    "parsed": 0,
+    "skipped": 0
+  },
+  "servers": [
+    {
+      "agents": [
+        "Codex"
+      ],
+      "installed_globally": true,
+      "name": "Acme Docs",
+      "projects": []
+    },
+    {
+      "agents": [
+        "Codex"
+      ],
+      "installed_globally": true,
+      "name": "Linear",
+      "projects": []
+    },
+    {
+      "agents": [
+        "Codex"
+      ],
+      "installed_globally": true,
+      "name": "fs",
+      "projects": []
+    }
+  ],
+  "upload": "sent"
+}

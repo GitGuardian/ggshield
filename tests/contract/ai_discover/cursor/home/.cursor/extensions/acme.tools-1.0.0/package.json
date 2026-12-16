@@ -1,0 +1,11 @@
+{
+  "name": "tools",
+  "contributes": {
+    "mcpServerDefinitionProviders": [
+      {
+        "id": "acme.provider",
+        "label": "Acme Tools (preview)"
+      }
+    ]
+  }
+}

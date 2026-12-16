@@ -1,0 +1,5 @@
+# The API key of a .env in the current folder is used for the upload
+# (.env wins over the environment).
+command: [ai, discover]
+env:
+  GITGUARDIAN_DONT_LOAD_ENV: null
