@@ -141,6 +141,9 @@ mod tests {
             .output()
             .expect("git runs");
         let toplevel = PathBuf::from(String::from_utf8_lossy(&toplevel.stdout).trim());
-        assert_eq!(hooks_dir.expect("the hooks directory"), toplevel.join(expected));
+        assert_eq!(
+            hooks_dir.expect("the hooks directory"),
+            toplevel.join(expected)
+        );
     }
 }
