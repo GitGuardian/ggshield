@@ -120,7 +120,9 @@ on all three.
   never calls the real API.
 - `--record-api` runs the command twice. First against the real API
   (`GITGUARDIAN_API_URL`, default `https://api.gitguardian.com`) with your key
-  from `GITGUARDIAN_API_KEY`, with real values, so chained calls work; the
+  from `GITGUARDIAN_API_KEY`, with real values, so chained calls work. Each
+  call is recorded with placeholders, in the request and in the answer, which
+  can send back a sandbox path (replay expands them again); the
   recorded calls are then scrubbed with `scrub.yaml` (a replaced value is also replaced
   in later requests that sent it back) and saved. Then a replay against the
   scrubbed calls, whose output is saved as the expected output: it matches

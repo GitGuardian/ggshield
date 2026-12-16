@@ -14,7 +14,7 @@ import json
 import threading
 from abc import ABC, abstractmethod
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import Callable, Dict, List, Set
+from typing import Any, Callable, Dict, List, Set
 from urllib.parse import urlsplit
 
 import requests
@@ -59,6 +59,8 @@ class MockServer(ABC):
         # request is matched or recorded. Set by the test once the sandbox and
         # the mock URL are known.
         self.normalize: Callable[[str], str] = lambda text: text
+        # The reverse, for the recorded answers served on replay
+        self.expand: Callable[[str], str] = lambda text: text
         # Problems with the requests ggshield sent, reported by the test
         self.errors: List[str] = []
         self.command_ids: Set[str] = set()
@@ -185,7 +187,11 @@ class ReplayMockServer(MockServer):
                         self.errors.append(
                             f"{request.method.upper()} {request.uri}: {error}"
                         )
-                    return call.response
+                    return Response(
+                        status=call.response.status,
+                        headers=call.response.headers,
+                        body=_expanded(call.response.body, self.expand),
+                    )
             message = f"Request not in api_calls.yaml:\n  {request.describe()}"
             closest = closest_entry(request, [c.request for c in self._remaining])
             if closest is not None:
@@ -214,8 +220,8 @@ class ReplayMockServer(MockServer):
 
 class RecordMockServer(MockServer):
     """--record-api: forwards each request to the real API with the
-    developer's key, and keeps the exchange. The caller scrubs it before
-    saving api_calls.yaml."""
+    developer's key, and keeps the exchange, with placeholders in the request
+    and in the answer. The caller scrubs it before saving api_calls.yaml."""
 
     def __init__(self, real_api_url: str, real_api_key: str):
         super().__init__()
@@ -260,6 +266,35 @@ class RecordMockServer(MockServer):
             headers=dict(real.headers),
             body=real.text,
         )
+        # The command gets the real answer. The recorded one gets placeholders
+        # too: the API can send back a value of the request, such as a path.
+        recorded = Response(
+            status=response.status,
+            headers=response.headers,
+            body=self.normalize(real.text),
+        )
         with self._lock:
-            self.recorded.append(Call(request=request, response=response))
+            self.recorded.append(Call(request=request, response=recorded))
         return response
+
+
+def _expanded(body: str, expand: Callable[[str], str]) -> str:
+    """`body` with its placeholders expanded. In a JSON body only the strings
+    are expanded, so a Windows path is escaped."""
+    if not body:
+        return body
+    try:
+        payload = json.loads(body)
+    except ValueError:
+        return expand(body)
+    return json.dumps(_expanded_json(payload, expand))
+
+
+def _expanded_json(value: Any, expand: Callable[[str], str]) -> Any:
+    if isinstance(value, str):
+        return expand(value)
+    if isinstance(value, list):
+        return [_expanded_json(item, expand) for item in value]
+    if isinstance(value, dict):
+        return {expand(k): _expanded_json(v, expand) for k, v in value.items()}
+    return value

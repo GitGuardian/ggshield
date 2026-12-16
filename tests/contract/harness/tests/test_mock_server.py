@@ -228,3 +228,43 @@ def test_request_field_of_request_json_of_another_type_is_kept() -> None:
 
     assert len(mock.errors) == 1
     assert len(mock.unused()) == 1
+
+
+def test_recorded_answer_gets_placeholders(tmp_path: Path) -> None:
+    """
+    GIVEN a real API whose answer holds a sandbox path
+    WHEN the request is recorded with --record-api
+    THEN the command gets the real path, and the recorded answer {{work}}
+    """
+    answer = json.dumps({"project": f"{tmp_path}/proj"})
+    real_call = Call(
+        request=Request(method="GET", uri="/v1/health"),
+        response=Response(status=200, body=answer),
+    )
+    with ReplayMockServer([real_call]) as real_api:
+        with RecordMockServer(f"{real_api.url}/exposed", "real-key") as mock:
+            mock.normalize = Placeholders({"work": str(tmp_path)}).collapse
+            response = requests.get(f"{mock.url}/exposed/v1/health", timeout=10)
+
+    assert response.json() == {"project": f"{tmp_path}/proj"}
+    assert [call.response.body for call in mock.recorded] == [
+        json.dumps({"project": "{{work}}/proj"})
+    ]
+
+
+def test_replayed_answer_gets_real_values() -> None:
+    """
+    GIVEN a recorded answer holding {{work}}
+    WHEN the request is replayed, with a Windows path for {{work}}
+    THEN the command gets the path, escaped in the JSON answer
+    """
+    work = "C:\\Users\\me\\work"
+    call = Call(
+        request=Request(method="GET", uri="/v1/health"),
+        response=Response(status=200, body='{"project": "{{work}}\\\\proj"}'),
+    )
+    with ReplayMockServer([call]) as mock:
+        mock.expand = Placeholders({"work": work}).expand
+        response = requests.get(f"{mock.url}/exposed/v1/health", timeout=10)
+
+    assert response.json() == {"project": f"{work}\\proj"}

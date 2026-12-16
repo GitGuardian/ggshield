@@ -56,8 +56,9 @@ def run(
             "ggshield_command", _shell_command(ggshield)
         )
         # Requests are matched and recorded with placeholders, as
-        # api_calls.yaml stores them
+        # api_calls.yaml stores them; replayed answers get the real values
         mock.normalize = placeholders.collapse
+        mock.expand = placeholders.expand
         sandbox.seed(test_folder, placeholders.expand)
         recorder = install_recorder(sandbox.root, web_login=spec.browser is not None)
         env = build_env(
