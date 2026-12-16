@@ -1,0 +1,3 @@
+# --instance must match the name or the URL of an instance as stored: a host without a scheme is an unknown instance.
+command:
+  [config, set, default_token_lifetime, '5', --instance, dashboard.example.com]

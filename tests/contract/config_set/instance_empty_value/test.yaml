@@ -1,0 +1,2 @@
+# An empty instance is stored as given.
+command: [config, set, instance, '']

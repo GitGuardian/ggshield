@@ -1,0 +1,2 @@
+# Records current behavior: a global user config with an invalid value for another key fails to load, and the file is left unchanged.
+command: [config, set, instance, 'https://dashboard.example.com']

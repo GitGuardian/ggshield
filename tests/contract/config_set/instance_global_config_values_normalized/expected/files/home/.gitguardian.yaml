@@ -1,0 +1,7 @@
+instance: https://dashboard.example.com
+secret:
+  ignored_detectors:
+  - A
+  - B
+verbose: true
+version: 2

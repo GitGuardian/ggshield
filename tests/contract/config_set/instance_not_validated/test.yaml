@@ -1,0 +1,2 @@
+# The instance is stored as given, without checking that it is a URL.
+command: [config, set, instance, not-a-url]

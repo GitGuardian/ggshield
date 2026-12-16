@@ -1,0 +1,4 @@
+# config set does not use the API, so an invalid API URL in the environment is not read.
+command: [config, set, instance, 'https://dashboard.example.com']
+env:
+  GITGUARDIAN_API_URL: notaurl

@@ -1,0 +1,2 @@
+# An instance that the Rust commands refuse (plain HTTP to a non-loopback host) is replaced, and the other keys of the global user config are kept.
+command: [config, set, instance, 'https://dashboard.example.com']
