@@ -36,6 +36,8 @@ A group such as `auth` requires a subcommand. `ggshield auth` alone, and any Pyt
 
 `Subcommand::run` creates the `CommandInfo` of a run: its ID, a UUID, and its path, such as `ggshield secret scan docset`, read from the parsed arguments. The API requests and the JSON report of the command use the ID.
 
+`usage_error` returns the usage error of a subcommand, given its path, such as `["auth", "login"]`. clap prints it with the usage of that subcommand, and the command exits with 2.
+
 ### `config/`
 
 `Sources` reads the command line, `.env`, the process environment, the local config file and the global config file, in this order of precedence. As in Python, a variable in `.env` hides the same variable in the process environment, which is then not read. A `Setting` lists where a value can come from. `Sources` returns a `ConfigParameter` with each value and its source, in order of precedence. An invalid value is an error that names its source. `Boolish` reads a boolean from words such as `yes`, `off` or `1`, as Click does in the Python ggshield. `GITGUARDIAN_EXIT_ZERO` and `GITGUARDIAN_FAIL_ON_SERVER_ERROR` use it. `Setting::ignore_empty_variable` reads an empty variable as unset, as Click does for an option with a variable. An empty variable in `.env` still hides the process one.

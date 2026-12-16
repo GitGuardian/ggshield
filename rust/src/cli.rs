@@ -1,9 +1,12 @@
+use std::fmt::Display;
 use std::path::PathBuf;
 
-use clap::{ArgAction, ArgMatches, Args, Parser};
+use clap::error::ErrorKind;
+use clap::{ArgAction, ArgMatches, Args, CommandFactory, Parser};
 use gg_url::DashboardUrl;
 use uuid::Uuid;
 
+use crate::error::Error;
 use crate::exit_code::{ExitCode, Failure};
 use crate::subcommands::api_status::{self, ApiStatusArgs};
 use crate::subcommands::auth::{AuthCommand, AuthSubcommand};
@@ -146,6 +149,21 @@ pub struct InstanceArgs {
     /// URL of the instance to use.
     #[arg(long, value_name = "URL")]
     pub instance: Option<DashboardUrl>,
+}
+
+/// Returns a usage error of the subcommand at `path`, such as `["auth", "login"]`.
+/// clap prints it with the usage of that subcommand.
+pub fn usage_error(path: &[&str], message: impl Display) -> Error {
+    let mut command = GGShield::command();
+    command.build();
+    let subcommand = path
+        .iter()
+        .try_fold(&mut command, |level, name| level.find_subcommand_mut(name));
+    match subcommand {
+        Some(subcommand) => subcommand.error(ErrorKind::ValueValidation, message),
+        None => GGShield::command().error(ErrorKind::ValueValidation, message),
+    }
+    .into()
 }
 
 #[cfg(test)]
