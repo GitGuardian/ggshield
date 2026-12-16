@@ -1,0 +1,3 @@
+# 403 without "allowlist": the permissions help is printed.
+command: [honeytoken, create, --type, AWS, --name, contract-honeytoken]
+record_api: false

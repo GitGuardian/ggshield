@@ -1,0 +1,14 @@
+# -o in a folder that does not exist: the honeytoken is created, then writing
+# fails. Python crashes with a traceback (exit 1): only the path is checked.
+command:
+  [
+    honeytoken,
+    create,
+    --type,
+    AWS,
+    --name,
+    contract-honeytoken,
+    -o,
+    '{{work}}/missing/honeytoken.env',
+  ]
+record_api: false

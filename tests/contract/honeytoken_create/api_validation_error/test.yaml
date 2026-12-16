@@ -1,0 +1,3 @@
+# A 400 with field errors.
+command: [honeytoken, create, --type, AWS, --name, contract-honeytoken]
+record_api: false
