@@ -1,11 +1,13 @@
 """Tests of the sandbox: seeding and the written-files snapshot (no ggshield
 involved)."""
 
+import json
 import os
 from pathlib import Path
 
 import pytest
 
+from tests.contract.harness.placeholders import Placeholders
 from tests.contract.harness.sandbox import Sandbox, changes
 
 
@@ -77,6 +79,31 @@ def test_seeded_file_is_reported_only_when_the_command_changes_it(
 
     assert untouched == {}
     assert list(rewritten) == ["config/auth_config.yaml"]
+
+
+def test_placeholders_are_json_escaped_in_seeded_json_files(tmp_path: Path) -> None:
+    """
+    GIVEN a placeholder holding a Windows path, used in a seeded .json file and
+      in another text file
+    WHEN the sandbox is seeded
+    THEN the .json file gets the path escaped, so it still parses, and the
+      other file gets it as is
+    """
+    path = r"D:\a\ggshield\ggshield.exe"
+    placeholders = Placeholders({"ggshield": path})
+    sandbox = Sandbox.create(tmp_path / "sandbox")
+    seeded = tmp_path / "test" / "home"
+    seeded.mkdir(parents=True)
+    (seeded / "hooks.json").write_text('{"command": "{{ggshield}} secret scan"}\n')
+    (seeded / "hooks.toml").write_text("command = '{{ggshield}} secret scan'\n")
+
+    sandbox.seed(tmp_path / "test", placeholders.expand)
+
+    hooks = json.loads((sandbox.home / "hooks.json").read_text())
+    assert hooks == {"command": f"{path} secret scan"}
+    assert (sandbox.home / "hooks.toml").read_text() == (
+        f"command = '{path} secret scan'\n"
+    )
 
 
 @posix_only

@@ -1,0 +1,13 @@
+# A settings file that is not valid JSON is not overwritten.
+command:
+  [
+    machine,
+    setup,
+    --agent,
+    claude-code,
+    --no-git-hooks,
+    --no-plugins,
+    --no-honeytokens,
+  ]
+env:
+  GGSHIELD_NO_ENDPOINT_REGISTRATION: '1'

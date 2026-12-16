@@ -1,0 +1,25 @@
+{
+  "version": 2,
+  "hooks": {
+    "stop": [
+      {
+        "command": "./notify.sh"
+      }
+    ],
+    "beforeSubmitPrompt": [
+      {
+        "command": "{{ggshield}} secret scan ai-hook"
+      }
+    ],
+    "preToolUse": [
+      {
+        "command": "{{ggshield}} secret scan ai-hook"
+      }
+    ],
+    "postToolUse": [
+      {
+        "command": "{{ggshield}} secret scan ai-hook"
+      }
+    ]
+  }
+}

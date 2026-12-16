@@ -1,0 +1,1 @@
+hooks = [{name = "ggshield-pre-tool",type = "pre_tool",match = "*",command = "{{ggshield}} secret scan ai-hook",strict = false,description = "Scan tool inputs for secrets before execution."}, {name = "ggshield-post-tool",type = "post_tool",match = "*",command = "{{ggshield}} secret scan ai-hook",strict = false,description = "Scan tool outputs for secrets after execution."}]

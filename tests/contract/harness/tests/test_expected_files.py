@@ -226,6 +226,30 @@ def test_data_mode_ignores_formatting_but_not_values(tmp_path: Path) -> None:
     )
 
 
+def test_toml_is_compared_as_data(tmp_path: Path) -> None:
+    """
+    GIVEN a recorded TOML file holding a placeholder
+    WHEN a run writes the same data as an array of tables instead of inline
+    THEN it is recorded as `data` and passes; a different value fails
+    """
+    expected_dir = tmp_path / "expected"
+    recorded = 'hooks = [{name = "a", command = "{{ggshield}} scan", strict = false}]\n'
+    expected.record(expected_dir, _outputs({"home/hooks.toml": recorded}))
+
+    spec = yaml.safe_load((expected_dir / "expected.yaml").read_text())
+    assert spec["files"] == {"home/hooks.toml": "data"}
+
+    reformatted = (
+        '[[hooks]]\nstrict = false\ncommand = "{{ggshield}} scan"\nname = "a"\n'
+    )
+    assert (
+        expected.compare(expected_dir, _outputs({"home/hooks.toml": reformatted})) == []
+    )
+
+    strict = reformatted.replace("strict = false", "strict = true")
+    assert expected.compare(expected_dir, _outputs({"home/hooks.toml": strict})) != []
+
+
 def test_hand_written_file_mode_is_kept_on_re_record(tmp_path: Path) -> None:
     """
     GIVEN a recording where someone set a YAML file to `full` by hand

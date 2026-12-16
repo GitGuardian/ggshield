@@ -1,0 +1,1 @@
+Warning: Junie loads hooks when a session starts, so restart it for these to take effect. Two gaps to know about: hooks are an Early Access feature, so a stable build may ignore this file entirely, and the prompt event fires in the interactive TUI only, so prompts submitted in batch (-p) or ACP mode are not scanned. Tool calls are scanned in both TUI and batch.

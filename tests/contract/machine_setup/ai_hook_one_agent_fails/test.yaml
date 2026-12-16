@@ -1,0 +1,17 @@
+# Two assistants, the first with a broken settings file: the error aborts the
+# whole setup, so Cursor is not configured and the registration step is not
+# reached.
+command:
+  [
+    machine,
+    setup,
+    --agent,
+    claude-code,
+    --agent,
+    cursor,
+    --no-git-hooks,
+    --no-plugins,
+    --no-honeytokens,
+  ]
+env:
+  GGSHIELD_NO_ENDPOINT_REGISTRATION: '1'

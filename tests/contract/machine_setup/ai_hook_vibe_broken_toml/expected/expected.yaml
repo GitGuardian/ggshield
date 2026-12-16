@@ -1,0 +1,6 @@
+exit_code: 128
+stdout: full
+stderr:
+  contains:
+  - 'Error: Failed to parse {{home}}/.vibe/hooks.toml: '
+  - '. Please fix or remove the file before installing hooks.'
