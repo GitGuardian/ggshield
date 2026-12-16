@@ -242,6 +242,11 @@ def _echo_codex_hook_trust() -> None:
             f"{click.style('✗', fg='red')} Codex skips the ggshield hook:"
             f" {', '.join(untrusted)}. Open Codex and type /hooks to review it."
         )
+    elif all(status == "managed" for _, status in handlers):
+        click.echo(
+            f"{click.style('✓', fg='green')} Codex trusts the ggshield hook:"
+            " it is managed by policy, so no user review is needed"
+        )
     else:
         click.echo(f"{click.style('✓', fg='green')} Codex trusts the ggshield hook")
 

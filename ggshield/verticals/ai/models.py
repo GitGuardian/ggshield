@@ -322,6 +322,18 @@ class Agent(ABC):
         """Serialization format used by the assistant's hook settings file."""
         return "json"
 
+    @property
+    def managed_settings_path(self) -> Optional[Path]:
+        """Machine-wide settings file whose hooks run without user approval, if any.
+
+        Root setup writes the hook there instead of in each user's settings.
+        """
+        return None
+
+    def managed_hooks_warning(self) -> Optional[str]:
+        """Why the installed agent would ignore its managed settings file, if it would."""
+        return None
+
     def post_install_warning(self, mode: Literal["local", "global"]) -> Optional[str]:
         """Warning to show after a successful install, if the assistant needs
         one more step before it will actually load the hooks."""

@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 import click
 import pytest
+from packaging.version import Version
 
 
 if sys.version_info >= (3, 11):
@@ -29,6 +30,7 @@ from ggshield.verticals.ai.installation import (
     format_hook_status,
     hook_file_status,
     install_hooks,
+    install_managed_hooks,
 )
 
 
@@ -1599,3 +1601,247 @@ class TestAiHookPosture:
         self._approve_codex_hooks(home)
 
         assert self._status("codex").hint is None
+
+
+_CODEX_EVENTS = ["PreToolUse", "PostToolUse", "UserPromptSubmit"]
+
+
+@patch("ggshield.verticals.ai.installation.build_hook_command", return_value=COMMAND)
+@patch("ggshield.verticals.ai.agents.codex.codex_version", return_value=None)
+class TestCodexManagedHooks:
+    """The ggshield hook in Codex's requirements.toml, which root setup writes."""
+
+    @staticmethod
+    def _ggshield_commands(requirements: Dict[str, Any]) -> List[str]:
+        return [
+            handler["command"]
+            for event in _CODEX_EVENTS
+            for group in requirements["hooks"][event]
+            for handler in group["hooks"]
+        ]
+
+    def test_creates_the_file(self, _version, _cmd, codex_requirements_path: Path):
+        assert install_managed_hooks("codex")
+
+        requirements = tomllib.loads(codex_requirements_path.read_text())
+        assert requirements["features"] == {"hooks": True}
+        assert self._ggshield_commands(requirements) == [COMMAND] * 3
+        mode = codex_requirements_path.stat().st_mode & 0o777
+        # Windows has no POSIX modes; elsewhere every user must read the policy.
+        assert os.name == "nt" or mode == 0o644
+
+    @pytest.mark.skipif(os.name == "nt", reason="POSIX modes")
+    def test_new_folder_is_readable_under_a_strict_umask(
+        self, _version, _cmd, codex_requirements_path: Path
+    ):
+        old = os.umask(0o077)
+        try:
+            assert install_managed_hooks("codex")
+        finally:
+            os.umask(old)
+
+        assert codex_requirements_path.parent.stat().st_mode & 0o777 == 0o755
+
+    @pytest.mark.skipif(os.name == "nt", reason="POSIX modes")
+    def test_existing_folder_users_cannot_read_is_opened(
+        self, _version, _cmd, codex_requirements_path: Path
+    ):
+        codex_requirements_path.parent.mkdir(mode=0o750)
+        codex_requirements_path.parent.chmod(0o750)
+
+        assert install_managed_hooks("codex")
+
+        assert codex_requirements_path.parent.stat().st_mode & 0o777 == 0o755
+
+    def test_keeps_unrelated_keys_and_hooks(
+        self, _version, _cmd, codex_requirements_path: Path
+    ):
+        codex_requirements_path.parent.mkdir()
+        codex_requirements_path.write_text(
+            "# set by IT\n"
+            'allowed_approval_policies = ["on-request"]\n'
+            "\n"
+            "[[hooks.PreToolUse]]\n"
+            'matcher = "^Bash$"\n'
+            "[[hooks.PreToolUse.hooks]]\n"
+            'type = "command"\n'
+            'command = "/opt/it/audit.sh"\n'
+        )
+
+        assert install_managed_hooks("codex")
+
+        text = codex_requirements_path.read_text()
+        assert text.startswith("# set by IT\n")
+        requirements = tomllib.loads(text)
+        assert requirements["allowed_approval_policies"] == ["on-request"]
+        assert requirements["hooks"]["PreToolUse"][0] == {
+            "matcher": "^Bash$",
+            "hooks": [{"type": "command", "command": "/opt/it/audit.sh"}],
+        }
+        assert COMMAND in str(requirements["hooks"]["PreToolUse"][1:])
+
+    def test_is_idempotent(self, _version, _cmd, codex_requirements_path: Path):
+        assert install_managed_hooks("codex")
+        first = codex_requirements_path.read_text()
+
+        assert install_managed_hooks("codex")
+
+        assert codex_requirements_path.read_text() == first
+        requirements = tomllib.loads(first)
+        assert self._ggshield_commands(requirements) == [COMMAND] * 3
+
+    def test_pins_hooks_in_an_existing_features_table(
+        self, _version, _cmd, codex_requirements_path: Path
+    ):
+        codex_requirements_path.parent.mkdir()
+        codex_requirements_path.write_text(
+            "[features]\nhooks = false\nunified_exec = false\n"
+        )
+
+        assert install_managed_hooks("codex")
+
+        requirements = tomllib.loads(codex_requirements_path.read_text())
+        assert requirements["features"] == {"hooks": True, "unified_exec": False}
+
+    def test_malformed_file_is_left_alone(
+        self, _version, _cmd, codex_requirements_path: Path, capsys
+    ):
+        codex_requirements_path.parent.mkdir()
+        codex_requirements_path.write_text("[[hooks]\n")
+
+        assert not install_managed_hooks("codex")
+
+        assert codex_requirements_path.read_text() == "[[hooks]\n"
+        assert "could not write the managed Codex hook" in capsys.readouterr().err
+
+    def test_warns_when_codex_ignores_managed_hooks(
+        self, version, _cmd, codex_requirements_path: Path, capsys
+    ):
+        version.return_value = Version("0.123.0")
+
+        assert install_managed_hooks("codex")
+
+        assert "Codex 0.123.0 ignores the hooks in" in capsys.readouterr().err
+
+    def test_stands_for_the_user_file(
+        self, _version, _cmd, home: Path, codex_requirements_path: Path
+    ):
+        """GIVEN the managed hook WHEN a user's status is read THEN it is configured
+        from requirements.toml, with no /hooks approval to wait for."""
+        (home / ".codex").mkdir()
+        install_managed_hooks("codex")
+
+        (status,) = ai_hook_posture(project=False)
+
+        assert (status.user.state, status.user.path) == (
+            "configured",
+            str(codex_requirements_path),
+        )
+        assert status.hint is None
+        assert are_hooks_installed_globally("codex") == (True, COMMAND)
+        assert "managed machine-wide in" in format_hook_status(status)[0]
+
+    def test_hint_names_a_codex_too_old_for_managed_hooks(
+        self, version, _cmd, home: Path
+    ):
+        (home / ".codex").mkdir()
+        install_managed_hooks("codex")
+        version.return_value = Version("0.120.0")
+
+        (status,) = ai_hook_posture(project=False)
+
+        assert status.hint is not None and "upgrade Codex to 0.124.0" in status.hint
+
+    def test_dead_managed_hook_leaves_the_user_hook_and_its_hint(
+        self, _version, _cmd, home: Path, codex_requirements_path: Path
+    ):
+        """GIVEN a managed hook whose ggshield binary an upgrade removed, and a user
+            hook Codex has not approved
+        WHEN the status is read
+        THEN the user file is reported, with the /hooks approval hint."""
+        install_hooks("codex", mode="global")
+        codex_requirements_path.parent.mkdir()
+        codex_requirements_path.write_text(
+            "[[hooks.PreToolUse]]\n"
+            'matcher = ".*"\n'
+            "[[hooks.PreToolUse.hooks]]\n"
+            'type = "command"\n'
+            'command = "/gone/ggshield secret scan ai-hook"\n'
+        )
+
+        (status,) = ai_hook_posture(project=False)
+
+        assert status.user.path == str(home / ".codex" / "hooks.json")
+        assert status.hint is not None and "/hooks" in status.hint
+
+    def test_user_install_removes_the_user_copy(
+        self, _version, _cmd, home: Path, codex_requirements_path: Path
+    ):
+        """GIVEN a user hooks.json from an earlier per-user setup, next to another
+            tool's hook in the same group
+        WHEN the managed hook exists and the user's hook is installed
+        THEN only the ggshield handlers leave hooks.json: Codex would run both."""
+        install_hooks("codex", mode="global")
+        hooks_path = home / ".codex" / "hooks.json"
+        config = json.loads(hooks_path.read_text())
+        audit = {"type": "command", "command": "/opt/it/audit.sh"}
+        config["hooks"]["PreToolUse"][0]["hooks"].append(audit)
+        config["hooks"]["Stop"] = [{"hooks": [audit]}]
+        hooks_path.write_text(json.dumps(config))
+        install_managed_hooks("codex")
+
+        assert install_hooks("codex", mode="global") == 0
+
+        assert json.loads(hooks_path.read_text())["hooks"] == {
+            "PreToolUse": [{"matcher": ".*", "hooks": [audit]}],
+            "Stop": [{"hooks": [audit]}],
+        }
+        assert hook_file_status("codex", "global").path == str(codex_requirements_path)
+
+    def test_user_install_keeps_the_copy_for_a_codex_too_old(
+        self, version, _cmd, home: Path
+    ):
+        install_hooks("codex", mode="global")
+        install_managed_hooks("codex")
+        version.return_value = Version("0.120.0")
+
+        assert install_hooks("codex", mode="global") == 0
+
+        assert COMMAND in (home / ".codex" / "hooks.json").read_text()
+
+    def test_unwritable_user_file_only_warns(
+        self, _version, _cmd, home: Path, monkeypatch, capsys
+    ):
+        install_hooks("codex", mode="global")
+        install_managed_hooks("codex")
+        write_text = Path.write_text
+
+        def fail_on_hooks_json(path: Path, *args: Any, **kwargs: Any) -> int:
+            if path.name == "hooks.json":
+                raise PermissionError("read-only")
+            return write_text(path, *args, **kwargs)
+
+        monkeypatch.setattr(Path, "write_text", fail_on_hooks_json)
+
+        assert install_hooks("codex", mode="global") == 0
+
+        assert "Codex may run it twice: read-only" in capsys.readouterr().err
+
+    def test_features_that_is_not_a_table_fails_cleanly(
+        self, _version, _cmd, codex_requirements_path: Path, capsys
+    ):
+        codex_requirements_path.parent.mkdir()
+        codex_requirements_path.write_text('features = "x"\n')
+
+        assert not install_managed_hooks("codex")
+
+        assert codex_requirements_path.read_text() == 'features = "x"\n'
+        assert "could not write the managed Codex hook" in capsys.readouterr().err
+
+    def test_user_install_without_a_managed_hook_is_unchanged(
+        self, _version, _cmd, home: Path, codex_requirements_path: Path
+    ):
+        assert install_hooks("codex", mode="global") == 0
+
+        assert COMMAND in (home / ".codex" / "hooks.json").read_text()
+        assert not codex_requirements_path.exists()
