@@ -1,0 +1,13 @@
+calls:
+- request:
+    method: POST
+    uri: /v1/endpoints/registrations
+    headers:
+      Authorization: Token {{api_key}}
+      User-Agent: '*'
+      Content-Type: application/json
+    body: '{"machine_id": "{{machine_id}}", "hostname": "{{hostname}}", "users": [{"username": "contract-user", "agents": [{"name": "codex", "hooks_installed": true, "hooks_command": "{{ggshield}} secret scan ai-hook"}]}]}'
+  response:
+    status: 204
+    headers: {}
+    body: ''

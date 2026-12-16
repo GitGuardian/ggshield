@@ -1,0 +1,12 @@
+# Any other status is a warning, and the request is not retried: the mock has one answer, a second call fails the test.
+command:
+  [
+    machine,
+    setup,
+    --no-ai-hooks,
+    --no-git-hooks,
+    --no-plugins,
+    --no-honeytokens,
+  ]
+record_api: false
+skip_on_windows: the 5 s registration budget includes the machine id lookup, where WMIC and PowerShell may time out under load (see END-1860)

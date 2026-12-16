@@ -1,0 +1,12 @@
+# Without an API key the request cannot be sent: a warning, and the run still succeeds.
+command:
+  [
+    machine,
+    setup,
+    --no-ai-hooks,
+    --no-git-hooks,
+    --no-plugins,
+    --no-honeytokens,
+  ]
+env:
+  GITGUARDIAN_API_KEY: null

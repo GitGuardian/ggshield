@@ -1,0 +1,13 @@
+# A redirect is not followed: it is a warning, and a second request would fail
+# the test.
+command:
+  [
+    machine,
+    setup,
+    --no-ai-hooks,
+    --no-git-hooks,
+    --no-plugins,
+    --no-honeytokens,
+  ]
+record_api: false
+skip_on_windows: the 5 s registration budget includes the machine id lookup, where WMIC and PowerShell may time out under load (see END-1860)
