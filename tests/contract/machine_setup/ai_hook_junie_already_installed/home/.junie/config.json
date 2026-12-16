@@ -19,16 +19,6 @@
           }
         ]
       }
-    ],
-    "PostToolUse": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "{{ggshield}} secret scan ai-hook"
-          }
-        ]
-      }
     ]
   }
 }
