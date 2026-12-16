@@ -1,7 +1,5 @@
-exit_code: 0
+exit_code: 2
 stdout: full
-stderr: full
-files:
-  home/.gitguardian.yaml: data
-file_modes:
-  home/.gitguardian.yaml: '0644'
+stderr:
+  contains:
+  - instance must be a dashboard URL with a scheme

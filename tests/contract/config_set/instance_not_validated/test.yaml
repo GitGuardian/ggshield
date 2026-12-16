@@ -1,2 +1,2 @@
-# The instance is stored as given, without checking that it is a URL.
+# A value without a scheme is refused: usage error. The global user config is not written.
 command: [config, set, instance, not-a-url]
