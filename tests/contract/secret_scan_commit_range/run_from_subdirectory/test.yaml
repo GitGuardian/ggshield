@@ -1,7 +1,7 @@
 # Run from a subfolder of the repository, the commit adding src/app/config.env.
 # Python sends nothing and finds no secret: probably a bug. It lists the files
 # of the commit from the root, then gives these paths to git show, which reads
-# them from the subfolder.
+# them from the subfolder (see END-2184).
 setup:
   - [git, init, -q]
   - [git, add, notes.txt]
