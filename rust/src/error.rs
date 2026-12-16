@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use gg_url::DashboardUrl;
 use gitguardian_api::models::api_token::scope::ApiTokenScope;
 
-use crate::ai_agent::SettingsError;
+use crate::ai_agent::AgentSettingsError;
 use crate::config::ConfigError;
 use crate::git::GitError;
 use crate::git_hooks::GitHookError;
@@ -132,18 +132,11 @@ pub enum Cause {
     /// A git hook could not be installed.
     #[error(transparent)]
     GitHook(#[from] GitHookError),
-    /// The hook settings file of an AI agent cannot be parsed or updated.
-    #[error(
-        "Failed to {} {}: {error}. Please fix or remove the file before installing hooks.",
-        error.verb(),
-        path.display()
-    )]
-    AgentSettings { path: PathBuf, error: SettingsError },
-    /// The hook settings file of an AI agent cannot be read or written.
-    #[error("cannot use the AI hook settings")]
-    AgentSettingsFile(#[source] gg_fs::Error),
-    /// Steps of `machine setup` failed. Each step reported its failure.
-    #[error("the setup failed for: {}", .0.join(", "))]
+    /// The hook settings file of an AI agent cannot be used.
+    #[error(transparent)]
+    AgentSettings(AgentSettingsError),
+    /// Steps failed. Each step reported its failure.
+    #[error("these steps failed: {}", .0.join(", "))]
     SetupStepFailures(Vec<&'static str>),
 }
 

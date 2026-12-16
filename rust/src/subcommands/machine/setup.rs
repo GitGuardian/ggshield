@@ -55,7 +55,7 @@ pub struct SetupArgs {
 }
 
 /// Runs each step that `args` does not turn off, then registers the machine.
-/// Returns `Cause::SetupStepFailures` when a step failed: each step has already
+/// Returns `Cause::SetupStepFailures`, with the setup as context, when a step failed: each step has already
 /// said why.
 pub fn run(
     args: &SetupArgs,
@@ -109,7 +109,8 @@ pub fn run(
     if failed_steps.is_empty() {
         Ok(ExitCode::Success)
     } else {
-        Err(Cause::SetupStepFailures(failed_steps).into())
+        Err(Error::from(Cause::SetupStepFailures(failed_steps))
+            .context("The machine is not fully set up."))
     }
 }
 

@@ -65,20 +65,41 @@ pub enum SettingsError {
 }
 
 impl SettingsError {
-    /// The verb of the message: what could not be done to the file.
-    pub fn verb(&self) -> &'static str {
-        match self {
-            SettingsError::Parse(_) => "parse",
-            SettingsError::Update(_) => "update",
-        }
-    }
-
     /// Returns the error of the settings file at `path`.
     pub fn into_error(self, path: &Path) -> Error {
-        Error::from(Cause::AgentSettings {
-            path: path.to_path_buf(),
-            error: self,
-        })
+        let path = path.to_path_buf();
+        let error = match self {
+            SettingsError::Parse(message) => AgentSettingsError::Parse { path, message },
+            SettingsError::Update(message) => AgentSettingsError::Update { path, message },
+        };
+        Error::from(Cause::AgentSettings(error))
+    }
+}
+
+/// Why the hook settings file of an AI agent cannot be used: the source of
+/// `Cause::AgentSettings`.
+#[derive(Debug, thiserror::Error)]
+pub enum AgentSettingsError {
+    /// The file is not valid JSON or TOML.
+    #[error(
+        "Failed to parse {}: {message}. Please fix or remove the file before installing hooks.",
+        path.display()
+    )]
+    Parse { path: PathBuf, message: String },
+    /// The file does not have the shape the hooks are merged into.
+    #[error(
+        "Failed to update {}: {message}. Please fix or remove the file before installing hooks.",
+        path.display()
+    )]
+    Update { path: PathBuf, message: String },
+    /// The file cannot be read or written.
+    #[error("cannot use the AI hook settings")]
+    File(#[source] gg_fs::Error),
+}
+
+impl From<AgentSettingsError> for Error {
+    fn from(error: AgentSettingsError) -> Self {
+        Error::from(Cause::AgentSettings(error))
     }
 }
 
@@ -89,7 +110,7 @@ impl HookSettings {
         let text = match read(path) {
             Ok(bytes) => Some(decode(&bytes).map_err(|error| error.into_error(path))?),
             Err(error) if error.kind() == io::ErrorKind::NotFound => None,
-            Err(error) => return Err(Cause::AgentSettingsFile(error).into()),
+            Err(error) => return Err(AgentSettingsError::File(error).into()),
         };
         let content = match (agent.settings_format(), text) {
             (SettingsFormat::Json, None) => Content::Json(Map::new()),
@@ -144,9 +165,9 @@ impl HookSettings {
             Content::Toml(document) => document.to_string(),
         };
         if let Some(parent) = self.path.parent() {
-            create_dir_all(parent).map_err(Cause::AgentSettingsFile)?;
+            create_dir_all(parent).map_err(AgentSettingsError::File)?;
         }
-        write_with(&self.path, text, &WriteOptions::output()).map_err(Cause::AgentSettingsFile)?;
+        write_with(&self.path, text, &WriteOptions::output()).map_err(AgentSettingsError::File)?;
         Ok(())
     }
 }
@@ -612,7 +633,7 @@ fn new_inline_hooks(hooks: &[Value]) -> Array {
 /// Returns `hook` as an inline table, laid out as `tomlkit` writes it.
 fn new_inline_table(hook: &Map<String, Value>) -> InlineTable {
     let mut table = InlineTable::new();
-    for (index, (key, value)) in hook.iter().enumerate() {
+    for (key, value) in hook {
         let mut value = json_to_toml(value);
         value.decor_mut().set_prefix(" ");
         value.decor_mut().set_suffix("");
@@ -621,7 +642,6 @@ fn new_inline_table(hook: &Map<String, Value>) -> InlineTable {
             key.leaf_decor_mut().set_prefix("");
             key.leaf_decor_mut().set_suffix(" ");
         }
-        let _ = index;
     }
     table.set_preamble("");
     table
@@ -687,7 +707,7 @@ fn json_to_toml(value: &Value) -> toml_edit::Value {
             Some(integer) => toml_edit::Value::from(integer),
             None => toml_edit::Value::from(number.as_f64().unwrap_or_default()),
         },
-        Value::String(string) => toml_edit::Value::from(string.as_str()),
+        Value::String(string) => basic_string(string),
         Value::Array(items) => toml_edit::Value::Array(items.iter().map(json_to_toml).collect()),
         Value::Object(map) => {
             let mut table = InlineTable::new();
@@ -697,6 +717,33 @@ fn json_to_toml(value: &Value) -> toml_edit::Value {
             toml_edit::Value::InlineTable(table)
         }
     }
+}
+
+/// Returns `string` as a TOML basic string, as `tomlkit` writes it: in double
+/// quotes, with quotes, backslashes and control characters escaped. `toml_edit`
+/// would pick a literal string for a string with backslashes, such as a
+/// Windows path.
+fn basic_string(string: &str) -> toml_edit::Value {
+    let mut repr = String::from('"');
+    for character in string.chars() {
+        match character {
+            '"' => repr.push_str("\\\""),
+            '\\' => repr.push_str("\\\\"),
+            '\u{8}' => repr.push_str("\\b"),
+            '\t' => repr.push_str("\\t"),
+            '\n' => repr.push_str("\\n"),
+            '\u{c}' => repr.push_str("\\f"),
+            '\r' => repr.push_str("\\r"),
+            '\u{0}'..='\u{1f}' | '\u{7f}' => {
+                repr.push_str(&format!("\\u{:04x}", u32::from(character)));
+            }
+            _ => repr.push(character),
+        }
+    }
+    repr.push('"');
+    // Parsed values keep their text, which `toml_edit` writes back as it is.
+    repr.parse()
+        .unwrap_or_else(|_| toml_edit::Value::from(string))
 }
 
 /// Returns `config` as JSON indented by 2 spaces, with the characters outside
@@ -785,5 +832,43 @@ impl Formatter for AsciiFormatter<'_> {
 
     fn end_object_value<W: ?Sized + Write>(&mut self, writer: &mut W) -> io::Result<()> {
         self.0.end_object_value(writer)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use yare::parameterized;
+
+    use super::*;
+
+    /// GIVEN a string with a backslash, a quote and control characters
+    /// WHEN it is written to a TOML file
+    /// THEN it is a basic string escaped as `tomlkit` escapes it.
+    #[test]
+    fn a_toml_string_is_written_as_tomlkit_writes_it() {
+        let value = basic_string("C:\\a\\b \"q\" \t é \u{1}");
+
+        assert_eq!(value.to_string(), r#""C:\\a\\b \"q\" \t é \u0001""#);
+        assert_eq!(value.as_str(), Some("C:\\a\\b \"q\" \t é \u{1}"));
+    }
+
+    /// GIVEN the arguments of a hook command
+    /// WHEN they are joined for the Windows exec form
+    /// THEN the line is the one of Python's `subprocess.list2cmdline`.
+    #[parameterized(
+        plain = { &["ggshield", "scan"], "ggshield scan" },
+        space = { &[r"C:\Program Files\gg.exe", "x"], r#""C:\Program Files\gg.exe" x"# },
+        empty = { &["gg", ""], r#"gg """# },
+        tab = { &["a\tb"], "\"a\tb\"" },
+        quote = { &[r#"say"hi"#], r#"say\"hi"# },
+        backslashes_before_quote = { &[r#"a\\"b"#], r#"a\\\\\"b"# },
+        trailing_backslash_quoted = { &[r"C:\dir with space\"], r#""C:\dir with space\\""# },
+        trailing_backslash_unquoted = { &[r"C:\dir\"], r"C:\dir\" },
+        backslash_not_before_quote = { &[r"a\b"], r"a\b" },
+    )]
+    fn the_windows_command_line_matches_list2cmdline(argv: &[&str], expected: &str) {
+        let argv: Vec<String> = argv.iter().map(|arg| arg.to_string()).collect();
+
+        assert_eq!(windows_command_line(&argv), expected);
     }
 }

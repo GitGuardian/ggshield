@@ -1,4 +1,5 @@
 //! The exit codes of ggshield, and how the configuration of a command changes them.
+use crate::ai_agent::AgentSettingsError;
 use crate::config::{Boolish, Setting, Sources};
 use crate::error::{Cause, Error};
 use crate::git::GitError;
@@ -137,7 +138,12 @@ impl ExitCodePolicy {
                 }
             }
             Cause::HookInput(_) => ExitCode::HookInputFailure,
-            Cause::SetupStepFailures(_) | Cause::AgentSettingsFile(_) => ExitCode::SetupFailure,
+            Cause::SetupStepFailures(_) | Cause::AgentSettings(AgentSettingsError::File(_)) => {
+                ExitCode::SetupFailure
+            }
+            Cause::AgentSettings(
+                AgentSettingsError::Parse { .. } | AgentSettingsError::Update { .. },
+            ) => ExitCode::GenericFailure,
             Cause::GitHook(GitHookError::IsDirectory(_)) => ExitCode::UsageFailure,
             Cause::GitHook(
                 GitHookError::AlreadyExists(_) | GitHookError::Git(GitError::NotFound(_)),
@@ -178,7 +184,6 @@ impl ExitCodePolicy {
             | Cause::QuotaLimitReached
             | Cause::UnreadableScanResult
             | Cause::Login(_)
-            | Cause::AgentSettings { .. }
             | Cause::Failed(_) => ExitCode::GenericFailure,
         }
     }

@@ -1,7 +1,6 @@
 //! The command line that an agent runs for the ggshield AI hook.
 
 use std::env::current_exe;
-use std::fs::canonicalize;
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -113,6 +112,13 @@ pub(crate) fn is_ggshield_executable(executable: &str) -> bool {
         .is_some_and(|name| name.to_string_lossy().contains("ggshield"))
 }
 
+/// Returns the canonical form of `path`. On Windows it has no `\\?\` prefix
+/// where the path can be written without one, as Python writes it: the hook
+/// command holds this path.
+fn canonicalize(path: impl AsRef<Path>) -> io::Result<PathBuf> {
+    gg_fs::paths::canonicalize(path).map_err(|error| io::Error::new(error.kind(), error))
+}
+
 /// Returns the path of the ggshield that the hook runs: the running executable,
 /// canonical. On Unix, `/usr/local/bin/ggshield` or `/usr/bin/ggshield` replaces
 /// it when the launcher resolves to the same file.
@@ -145,7 +151,7 @@ fn quote_executable(path: &str) -> String {
     try_quote(path).map_or_else(|_| path.to_owned(), |quoted| quoted.into_owned())
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use yare::parameterized;
 
@@ -154,7 +160,6 @@ mod tests {
     /// GIVEN a command found in a settings file
     /// WHEN the path of ggshield is read from it
     /// THEN only a single path followed by the hook arguments is one.
-    #[cfg(unix)]
     #[parameterized(
         plain = { "/opt/ggshield secret scan ai-hook", Some("/opt/ggshield") },
         quoted = { "'/my dir/ggshield' secret scan ai-hook", Some("/my dir/ggshield") },
@@ -169,7 +174,6 @@ mod tests {
     /// GIVEN an installed command whose ggshield no longer exists
     /// WHEN it is compared with the current command
     /// THEN it is replaced, unless it is not a ggshield.
-    #[cfg(unix)]
     #[parameterized(
         dead_ggshield = { "/gone/ggshield-1.2/ggshield secret scan ai-hook", true },
         dead_other_tool = { "/gone/other secret scan ai-hook", false },

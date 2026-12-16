@@ -1,6 +1,6 @@
 //! Running a function as another user of the machine, from root.
 
-use std::env::{remove_var, set_var};
+use std::env::{remove_var, set_var, var_os};
 use std::ffi::{CStr, CString};
 use std::io::{self, PipeWriter, Read, Write, pipe};
 use std::os::unix::ffi::OsStrExt;
@@ -14,6 +14,12 @@ use serde_json::{from_slice, to_vec};
 /// The variables that would make the function of one user work on the files of
 /// another user. The forked process drops them.
 const PER_USER_ENV_VARS: [&str; 2] = ["GG_USER_HOME_DIR", "VIBE_HOME"];
+
+/// The variables that point at the home of the user. When the function runs in
+/// this process, they are set to the home that the caller gives: `sudo` can keep
+/// the `HOME` of the person who ran it, which would send the writes of root into
+/// that person's home.
+const HOME_ENV_VARS: [&str; 2] = ["GG_USER_HOME_DIR", "HOME"];
 
 /// The exit status of a forked process that could not switch to the user.
 const SWITCH_FAILED: i32 = 2;
@@ -37,6 +43,10 @@ pub enum RunAsUserError {
 
 /// Runs `function` as the user `uid` and returns its result.
 ///
+/// When `uid` is the user of this process, `function` runs in this process, with
+/// `HOME` and `GG_USER_HOME_DIR` set to `home` while it runs. The other variables
+/// of the user, such as `VIBE_HOME`, still apply. Otherwise:
+///
 /// `function` runs in a forked process that holds the user's id, group id and
 /// groups, with `HOME`, `USER` and `LOGNAME` set to the user's and `home` as its
 /// current directory, so that a symbolic link in the home cannot redirect a write
@@ -51,6 +61,10 @@ where
     // function rather than its result.
     F: FnOnce() -> Result<T, String>,
 {
+    // SAFETY: getuid takes no argument and cannot fail.
+    if uid == unsafe { libc::getuid() } {
+        return run_in_process(home, function);
+    }
     let switch_error = |source| RunAsUserError::Switch { uid, source };
     let account = Account::from_uid(uid)?;
     let home_c = CString::new(home.as_os_str().as_bytes())
@@ -83,6 +97,34 @@ where
         Ok(result) => result.map_err(RunAsUserError::Failed),
         Err(_) => Err(RunAsUserError::Died { uid, status }),
     }
+}
+
+/// Runs `function` in this process with the variables of `HOME_ENV_VARS` set to
+/// `home`, then gives them back their values.
+fn run_in_process<T, F>(home: &Path, function: F) -> Result<T, RunAsUserError>
+where
+    F: FnOnce() -> Result<T, String>,
+{
+    let saved = HOME_ENV_VARS.map(|name| (name, var_os(name)));
+    // SAFETY: the process has no other thread, as the documentation of
+    // `run_as_user` requires, so no other thread reads the environment while it
+    // changes.
+    unsafe {
+        for name in HOME_ENV_VARS {
+            set_var(name, home);
+        }
+    }
+    let result = function();
+    // SAFETY: as above.
+    unsafe {
+        for (name, value) in saved {
+            match value {
+                Some(value) => set_var(name, value),
+                None => remove_var(name),
+            }
+        }
+    }
+    result.map_err(RunAsUserError::Failed)
 }
 
 /// The identity of a user, read from the user database.
@@ -184,5 +226,65 @@ fn wait(pid: libc::pid_t) -> io::Result<i32> {
         Ok(libc::WEXITSTATUS(status))
     } else {
         Ok(128 + libc::WTERMSIG(status))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::env::{remove_var, set_var, var_os};
+    use std::ffi::OsString;
+
+    use tempfile::tempdir;
+
+    use super::*;
+    use crate::utils::test_utils::exclusive;
+
+    /// GIVEN `VIBE_HOME` and a `HOME` that is not the home of the target
+    /// WHEN a function runs as the current user
+    /// THEN it runs in this process, with `HOME` and `GG_USER_HOME_DIR` pinned to
+    /// the home and `VIBE_HOME` kept, and the variables are restored afterwards.
+    #[test]
+    fn the_current_user_runs_in_process_with_its_home_pinned() {
+        let _guard = exclusive();
+        let home = tempdir().expect("tempdir");
+        let names = ["HOME", "GG_USER_HOME_DIR", "VIBE_HOME"];
+        let saved = names.map(|name| (name, var_os(name)));
+        // SAFETY: `exclusive` keeps the other tests that change the environment
+        // from running.
+        unsafe {
+            set_var("HOME", "/elsewhere");
+            remove_var("GG_USER_HOME_DIR");
+            set_var("VIBE_HOME", "/vibe");
+        }
+        // SAFETY: getuid takes no argument and cannot fail.
+        let uid = unsafe { libc::getuid() };
+
+        let seen = run_as_user(uid, home.path(), || {
+            Ok(names.map(|name| var_os(name).map(|value| value.to_string_lossy().into_owned())))
+        });
+        let after = names.map(var_os);
+        // SAFETY: as above.
+        unsafe {
+            for (name, value) in saved {
+                match value {
+                    Some(value) => set_var(name, value),
+                    None => remove_var(name),
+                }
+            }
+        }
+
+        let home = home.path().to_string_lossy().into_owned();
+        assert_eq!(
+            seen.expect("result"),
+            [Some(home.clone()), Some(home), Some("/vibe".to_string())]
+        );
+        assert_eq!(
+            after,
+            [
+                Some(OsString::from("/elsewhere")),
+                None,
+                Some(OsString::from("/vibe"))
+            ]
+        );
     }
 }

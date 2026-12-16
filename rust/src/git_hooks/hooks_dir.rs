@@ -194,7 +194,8 @@ mod tests {
     )]
     fn a_relative_hooks_dir_is_anchored_at_the_root(hooks_path: Option<&str>, expected: &str) {
         let repository_dir = tempdir().expect("a temporary directory");
-        let root = repository_dir.path().canonicalize().expect("the root");
+        // Without the `\\?\` prefix that `std` adds on Windows, as git writes it.
+        let root = gg_fs::paths::canonicalize(repository_dir.path()).expect("the root");
         let git_in_root = |arguments: &[&str]| {
             let status = Command::new("git")
                 .args(arguments)
