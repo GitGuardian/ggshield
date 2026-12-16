@@ -1,0 +1,8 @@
+# Same as exclude_option, set with secret.ignored_paths in the local config.
+setup:
+  - [git, init, -q]
+  - [git, add, notes.txt]
+  - [git, commit, -q, -m, base]
+  - [git, add, config.env]
+  - [git, commit, -q, -m, add config]
+command: [secret, scan, commit-range, HEAD~1..HEAD]

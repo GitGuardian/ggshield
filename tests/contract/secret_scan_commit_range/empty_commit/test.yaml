@@ -1,0 +1,8 @@
+# The only commit of the range changes no file: nothing to send, and no secret
+# is found.
+setup:
+  - [git, init, -q]
+  - [git, add, notes.txt]
+  - [git, commit, -q, -m, base]
+  - [git, commit, -q, --allow-empty, -m, empty]
+command: [secret, scan, commit-range, HEAD~1..HEAD]

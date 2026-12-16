@@ -1,0 +1,13 @@
+# GG_MAX_DOCS=1 with two commits of one file each: one scan request per
+# commit.
+setup:
+  - [git, init, -q]
+  - [git, add, notes.txt]
+  - [git, commit, -q, -m, base]
+  - [git, add, config.env]
+  - [git, commit, -q, -m, add config]
+  - [git, add, CHANGELOG.md]
+  - [git, commit, -q, -m, add changelog]
+env:
+  GG_MAX_DOCS: '1'
+command: [secret, scan, commit-range, HEAD~2..HEAD]

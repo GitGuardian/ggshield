@@ -1,0 +1,10 @@
+# File names with a space and non-ASCII characters: scanned and shown.
+setup:
+  - [git, init, -q]
+  - [git, add, notes.txt]
+  - [git, commit, -q, -m, base]
+  - [git, add, my config.env, 'notes_é_😊.txt']
+  - [git, commit, -q, -m, add config]
+# api_calls.yaml is hand-written: the real API never gives this answer to a valid key.
+record_api: false
+command: [secret, scan, commit-range, HEAD~1..HEAD]
