@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use anstyle::{AnsiColor, Style};
 use clap::{ArgMatches, Args, ValueEnum};
 
-use crate::config::Sources;
+use crate::config::{Logging, Sources};
 use crate::error::{Cause, Error};
 use crate::exit_code::{ExitCode, ExitCodePolicy, Failure};
 use crate::git::Git;
@@ -14,7 +14,7 @@ use crate::git_hooks::{
     local_hooks_dir,
 };
 use crate::output::{Output, styled};
-use crate::subcommands::{build_config_and_services, git};
+use crate::subcommands::{git, start};
 
 /// The options of `ggshield install`. They declare no help flag, so that
 /// `--help` goes to Python, whose help also describes the hook types of AI
@@ -59,7 +59,7 @@ pub fn run(args: InstallArgs, matches: ArgMatches) -> Result<ExitCode, Failure> 
 /// Installs the hook and prints where it went.
 fn install(args: &InstallArgs, matches: ArgMatches) -> Result<ExitCode, Error> {
     let sources = Sources::load(matches)?;
-    build_config_and_services(&sources)?;
+    start(&Logging::load(&sources)?, sources.warnings())?;
     let hook_path = install_hook(&git(&sources)?, args)?;
     let path = styled(
         &hook_path.display().to_string(),
