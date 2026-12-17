@@ -142,6 +142,15 @@ class Claude(Agent):
         # (checked against the request bodies sent to the model).
         return True
 
+    def only_the_user_reads_the_message(self, event_type: EventType) -> bool:
+        # A blocked prompt never reaches the model.
+        return event_type == EventType.USER_PROMPT
+
+    def renders_markdown(self, event_type: EventType) -> bool:
+        # Raw on every event: Claude Code CLI 2.1.346, and the Claude Desktop
+        # "View details" of a blocked prompt.
+        return False
+
     def is_file_change(self, payload: HookPayload) -> bool:
         # The model gets one "updated successfully" line for an Edit or a Write,
         # while the transcript keeps the whole tool_response, original file and
@@ -203,7 +212,13 @@ class Claude(Agent):
                     "continue": False,
                     "stopReason": result.message,
                 }
-            if result.user_message:
+            if result.payload.event_type == EventType.USER_PROMPT:
+                # Claude Code shows no systemMessage on a blocked prompt, and
+                # only the user reads its reason, so the hint goes there.
+                response["reason"] = "\n\n".join(
+                    text for text in (result.message, result.user_message) if text
+                )
+            elif result.user_message:
                 response["systemMessage"] = result.user_message
         else:
             response["continue"] = True

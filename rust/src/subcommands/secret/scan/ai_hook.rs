@@ -346,6 +346,7 @@ fn scan(
         let session_cleaned = session_redact::start(&payloads, &secrets);
         let mut result = HookResult {
             user_message: message::user_message(&secrets, payload, valid_elsewhere),
+            agent_message: message::agent_message(&secrets, payload),
             ..HookResult::block(
                 payload,
                 message::from_secrets(&secrets, payload, session_cleaned),
