@@ -263,6 +263,66 @@ def test_missing_results_are_never_counted_as_faster():
     assert "incomplete 1" in ci_baseline.report(snap)
 
 
+def test_superseded_revision_keeps_its_first_failure():
+    """
+    GIVEN a revision whose CI and Rust failed before a new push cancelled its wheels run
+    WHEN measuring it
+    THEN it is superseded and untimed, yet keeps its first failure
+    """
+    snap = snapshot(
+        [
+            run(
+                "CI",
+                "a",
+                0,
+                [
+                    job("Build and Test (ubuntu-22.04, 3.13)", 1, 30, 1149, "failure"),
+                    job("Build and Test (macos-26, 3.13)", 1, 40, 1479, "failure"),
+                    job("Lint package", 1, 20, 200),
+                ],
+                conclusion="failure",
+            ),
+            run("Rust", "a", 0, [job("Rust lint", 1, 10, 1300, "failure")]),
+            run(
+                "wheels",
+                "a",
+                0,
+                [job("Build wheel", 1, 10, 1965, "cancelled")],
+                conclusion="cancelled",
+            ),
+            run("CI", "b", 1965, [job("Lint package", 1965, 1970, 2100)]),
+        ]
+    )
+    rev = by_sha(snap)["a"]
+
+    assert rev["superseded"] and not rev["complete"] and rev["last_job_s"] is None
+    assert rev["first_failure_s"] == 1148
+    (line,) = [
+        line
+        for line in ci_baseline.report(snap).splitlines()
+        if "first failure" in line
+    ]
+    assert "n=1    p50=  1148" in line and "0 unfinished without a failure" in line
+
+
+def test_cancelled_revision_without_a_failure_stays_untimed():
+    snap = snapshot(
+        [
+            run(
+                "CI",
+                "a",
+                0,
+                [job("Lint package", 0, 5, 60, "cancelled")],
+                conclusion="cancelled",
+            ),
+            run("CI", "b", 60, [job("Lint package", 60, 65, 120)]),
+        ]
+    )
+
+    assert by_sha(snap)["a"]["first_failure_s"] is None
+    assert "1 unfinished without a failure left out" in ci_baseline.report(snap)
+
+
 def test_reruns_repeats_and_cancellations_stay_distinct():
     """
     GIVEN a superseded revision, a rerun revision, a label repeat and a clean six-workflow revision

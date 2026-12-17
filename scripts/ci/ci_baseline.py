@@ -475,14 +475,16 @@ def revisions(
             "first_failure_s": None,
             "platform_last_job_s": {},
         }
+        # Jobs still running or cancelled would have finished later, so the earliest finished
+        # failure is the first failure even on a cancelled or superseded revision.
+        failures = [
+            seconds(t0, j["completed_at"])
+            for j in ran
+            if j["conclusion"] in FAILURES and j["completed_at"]
+        ]
+        rev["first_failure_s"] = min(failures) if failures else None
         if rev["complete"]:
             rev["last_job_s"] = max(seconds(t0, j["completed_at"]) for j in ran)
-            failures = [
-                seconds(t0, j["completed_at"])
-                for j in ran
-                if j["conclusion"] in FAILURES
-            ]
-            rev["first_failure_s"] = min(failures) if failures else None
             names = {j["name"] for _, j in jobs}
             # A required check that never reported blocks the merge: no number, never a faster one.
             if required and required <= names:
@@ -648,7 +650,9 @@ def report(
         row("last applicable job", "last_job_s"),
         row("required checks", "required_s"),
         row(f"gate ({gate})" if gate else "gate (none yet)", "gate_s"),
-        row("first failure", "first_failure_s"),
+        row("first failure", "first_failure_s", ready)
+        + f"  {sum(not r['complete'] and r['first_failure_s'] is None for r in ready)}"
+        " unfinished without a failure left out",
         row("queue, summed", "queue_s"),
         row("dependency, summed", "dependency_s"),
         row("execution, summed", "execution_s"),
