@@ -143,3 +143,6 @@ test-secret-files.json
 !tests/contract/**/config/**
 !tests/contract/**/data/**
 !tests/contract/**/expected/**
+
+# Synthetic suite of scripts/ci/contract_scale.py, never committed
+tests/contract_scale/
