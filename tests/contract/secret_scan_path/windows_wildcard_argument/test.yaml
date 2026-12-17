@@ -1,0 +1,8 @@
+# Windows only: click expands the wildcards of the arguments there (cmd and
+# PowerShell do not), so src/*.env scans the two .env files of src. Elsewhere
+# the shell expands them, or the path does not exist.
+only_on_windows: click expands the wildcards of the arguments on Windows only
+command: [secret, scan, path, -y, src/*.env]
+# api_calls.yaml and expected/ are hand-written: recording refuses to run on
+# Windows.
+record_api: false
