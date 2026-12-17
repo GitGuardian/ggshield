@@ -128,12 +128,16 @@ fn run_command(
     let stdout = Output::new(None);
     match args.output {
         Some(path) => {
-            stdout.text(&format!(
+            let message = format!(
                 "Your honeytoken has been created successfully in {}\n{}",
                 path.display(),
                 workspace_line(&honeytoken)
-            ))?;
-            Output::from_file_to_append(path).text(&file_lines(&token))?;
+            );
+            if let Err(error) = Output::from_file_to_append(path).text(&file_lines(&token)) {
+                stdout.text(&token_block(&token, &honeytoken))?;
+                return Err(error);
+            }
+            stdout.text(&message)?;
         }
         None => stdout.text(&token_block(&token, &honeytoken))?,
     }
