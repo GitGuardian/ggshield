@@ -6,6 +6,7 @@
 //! `doc/dev/os-packages.md`.
 
 mod ai_agent;
+mod ai_discovery;
 mod cache;
 mod cli;
 mod config;

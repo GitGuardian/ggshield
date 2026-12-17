@@ -215,7 +215,7 @@ impl HookSettings {
     /// the default permissions, and an existing file keeps its own.
     pub fn write(&self) -> Result<(), Error> {
         let text = match &self.content {
-            Content::Json(config) => to_ascii_json(config) + "\n",
+            Content::Json(config) => to_ascii_json(config, b"  ") + "\n",
             Content::Toml(document) => document.to_string(),
             Content::Managed(document) => return self.write_managed(document.clone()),
         };
@@ -952,15 +952,18 @@ fn basic_string(string: &str) -> toml_edit::Value {
         .unwrap_or_else(|_| toml_edit::Value::from(string))
 }
 
-/// Returns `config` as JSON indented by 2 spaces, with the characters outside
+/// Returns `value` as JSON indented by `indent`, with the characters outside
 /// ASCII escaped, as Python's `json.dump` writes it.
-fn to_ascii_json(config: &Map<String, Value>) -> String {
+///
+/// Panics if `value` cannot be serialized as JSON, such as a map with keys
+/// that are not texts.
+pub fn to_ascii_json(value: &impl Serialize, indent: &[u8]) -> String {
     let mut bytes = Vec::new();
     let mut serializer = Serializer::with_formatter(
         &mut bytes,
-        AsciiFormatter(PrettyFormatter::with_indent(b"  ")),
+        AsciiFormatter(PrettyFormatter::with_indent(indent)),
     );
-    config
+    value
         .serialize(&mut serializer)
         .expect("a JSON value serializes");
     String::from_utf8(bytes).expect("the output is ASCII")
