@@ -388,7 +388,7 @@ fn editor_user_data_dir(home: &Path, app_name: &str) -> PathBuf {
 
 #[cfg(test)]
 mod tests {
-    use std::fs::{create_dir, read_to_string, write};
+    use std::fs::{read_to_string, write};
 
     use serde_json::from_str;
     use tempfile::{TempDir, tempdir};
@@ -458,7 +458,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn managed_hooks_open_the_folder_to_every_user() {
-        use std::fs::{Permissions, metadata, set_permissions};
+        use std::fs::{Permissions, create_dir, metadata, set_permissions};
         use std::os::unix::fs::PermissionsExt;
 
         let (folder, command) = ggshield();
