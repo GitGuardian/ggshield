@@ -1,0 +1,12 @@
+exit_code: 1
+stdout:
+  contains:
+  - 'Open Claude Code in your usual project and send:'
+  - Waiting for Claude Code to run the ggshield hook... (1 s)
+  - "\u2717 No matching hook scan within 1 s."
+  - '  - Claude Code has not approved or trusted the ggshield hook'
+  - '  - hooks are disabled in this project'
+  - '  - Claude Code runs elsewhere (a container, over SSH)'
+  matches:
+  - ^    ggshield-check-[0-9a-f]{8}$
+stderr: full

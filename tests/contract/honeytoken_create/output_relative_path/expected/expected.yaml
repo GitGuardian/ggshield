@@ -1,0 +1,7 @@
+exit_code: 0
+stdout: full
+stderr: full
+files:
+  work/honeytoken.env: full
+file_modes:
+  work/honeytoken.env: '0644'

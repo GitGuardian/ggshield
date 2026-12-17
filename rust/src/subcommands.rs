@@ -1,6 +1,7 @@
 pub mod api_status;
 pub mod auth;
 pub mod honeytoken;
+pub mod install;
 pub mod machine;
 pub mod quota;
 pub mod secret;
@@ -11,7 +12,7 @@ use std::time::Duration;
 use gg_credential_store::CredentialStore;
 use tracing::{debug, warn};
 
-use crate::config::{Config, ConfigError, Setting, Sources};
+use crate::config::{Config, ConfigError, Logging, Setting, Sources};
 use crate::error::Error;
 use crate::git::{Git, GitOptions};
 use crate::log_output::write_log_lines;
@@ -31,11 +32,23 @@ pub fn build_config_and_services(sources: &Sources) -> Result<(Config, Services)
     let enrolled_instance = CredentialStore::new().and_then(|store| store.managed_instance());
     let (config, warnings) =
         Config::load(sources, enrolled_instance.as_ref().ok().cloned().flatten())?;
-    let ui = Ui::new(*config.verbosity.value());
+    let ui = start(&config.logging, warnings)?;
+    debug!(?config);
+    if let Err(error) = &enrolled_instance {
+        warn!("the instance of the machine enrollment was not read: {error}");
+    }
+    let services = Services::new(&config, ui)?;
+    Ok((config, services))
+}
+
+/// Shows `warnings`, starts the log output if `logging` asks for one, and logs the
+/// start of ggshield. Returns the UI at the verbosity of `logging`.
+pub fn start(logging: &Logging, warnings: Vec<String>) -> Result<Ui, Error> {
+    let ui = Ui::new(*logging.verbosity.value());
     for warning in warnings {
         ui.warning(warning);
     }
-    if let Some(output) = config.log_output.value() {
+    if let Some(output) = logging.log_output.value() {
         write_log_lines(output, &ui)?;
     }
     debug!(
@@ -43,12 +56,7 @@ pub fn build_config_and_services(sources: &Sources) -> Result<(Config, Services)
         version = env!("GGSHIELD_VERSION"),
         "ggshield started"
     );
-    debug!(?config);
-    if let Err(error) = &enrolled_instance {
-        warn!("the instance of the machine enrollment was not read: {error}");
-    }
-    let services = Services::new(&config, ui)?;
-    Ok((config, services))
+    Ok(ui)
 }
 
 /// Returns the git of `GG_GIT_TIMEOUT` (seconds, default 45) and `GG_GIT_CONFIG`.

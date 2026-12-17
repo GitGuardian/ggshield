@@ -71,8 +71,7 @@ pub enum ConfigError {
 pub struct Config {
     pub config_path: ConfigParameter<PathBuf>,
     pub instance: ConfigParameter<DashboardUrl, HasDefault>,
-    pub verbosity: ConfigParameter<LevelFilter, HasDefault>,
-    pub log_output: ConfigParameter<LogOutput>,
+    pub logging: Logging,
     pub insecure: ConfigParameter<bool, HasDefault>,
     pub ca_bundle: ConfigParameter<PathBuf>,
     pub check_for_updates: ConfigParameter<bool, HasDefault>,
@@ -192,6 +191,55 @@ impl fmt::Debug for ApiKey {
     }
 }
 
+/// Where ggshield logs, and from which level. Unlike [`Config`], it does not read
+/// the settings of the API, so a command that never calls it can load it alone.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Logging {
+    pub verbosity: ConfigParameter<LevelFilter, HasDefault>,
+    pub log_output: ConfigParameter<LogOutput>,
+}
+
+impl Logging {
+    /// Returns the logging that `--log-file`, `GITGUARDIAN_LOG_FILE`, `--debug` and
+    /// `--verbose` set in `sources`.
+    pub fn load(sources: &Sources) -> Result<Self, Error> {
+        let log_file = non_empty(
+            sources.setting(
+                Setting::new()
+                    .option("log_file")
+                    .variable("GITGUARDIAN_LOG_FILE"),
+            )?,
+        );
+        let mut log_output: ConfigParameter<LogOutput> = log_file
+            .values()
+            .iter()
+            .map(|path| path.clone().map(LogOutput::from))
+            .collect();
+        if log_output.value().is_none() {
+            let debug = sources.flag(Setting::new().option("debug").key("debug"));
+            log_output = debug
+                .values()
+                .iter()
+                .filter(|debug| *debug.get())
+                .map(|debug| debug.clone().map(|_| LogOutput::Stderr))
+                .collect();
+        }
+
+        let verbose = sources.setting::<u8, _>(Setting::new().option("verbose"))?;
+        let mut verbosity = ConfigParameter::with_default(LevelFilter::INFO);
+        match (log_output.values().first(), verbose.value().copied()) {
+            (Some(output), _) => verbosity.push(output.clone().map(|_| LevelFilter::TRACE)),
+            (None, Some(2..)) => verbosity.push(CommandArg(LevelFilter::TRACE)),
+            (None, Some(1)) => verbosity.push(CommandArg(LevelFilter::DEBUG)),
+            _ => {}
+        }
+        Ok(Self {
+            verbosity,
+            log_output,
+        })
+    }
+}
+
 impl Config {
     /// Returns the config that `sources` give, and what the user should know about
     /// it, such as a deprecated setting or a URL that ggshield corrected. The
@@ -239,36 +287,7 @@ impl Config {
             instance.push(Enrollment(enrolled_instance));
         }
 
-        let log_file = non_empty(
-            sources.setting(
-                Setting::new()
-                    .option("log_file")
-                    .variable("GITGUARDIAN_LOG_FILE"),
-            )?,
-        );
-        let mut log_output: ConfigParameter<LogOutput> = log_file
-            .values()
-            .iter()
-            .map(|path| path.clone().map(LogOutput::from))
-            .collect();
-        if log_output.value().is_none() {
-            let debug = sources.flag(Setting::new().option("debug").key("debug"));
-            log_output = debug
-                .values()
-                .iter()
-                .filter(|debug| *debug.get())
-                .map(|debug| debug.clone().map(|_| LogOutput::Stderr))
-                .collect();
-        }
-
-        let verbose = sources.setting::<u8, _>(Setting::new().option("verbose"))?;
-        let mut verbosity = ConfigParameter::with_default(LevelFilter::INFO);
-        match (log_output.values().first(), verbose.value().copied()) {
-            (Some(output), _) => verbosity.push(output.clone().map(|_| LevelFilter::TRACE)),
-            (None, Some(2..)) => verbosity.push(CommandArg(LevelFilter::TRACE)),
-            (None, Some(1)) => verbosity.push(CommandArg(LevelFilter::DEBUG)),
-            _ => {}
-        }
+        let logging = Logging::load(sources)?;
 
         let mut insecure = sources.flag(
             Setting::new()
@@ -318,8 +337,7 @@ impl Config {
         let config = Self {
             config_path,
             instance,
-            verbosity,
-            log_output,
+            logging,
             insecure,
             ca_bundle,
             check_for_updates,
@@ -571,7 +589,7 @@ mod tests {
     fn the_options_set_the_verbosity(arguments: &[&str], expected: LevelFilter) {
         let (config, _) = config(&[], arguments);
 
-        assert_eq!(*config.verbosity.value(), expected);
+        assert_eq!(*config.logging.verbosity.value(), expected);
     }
 
     /// GIVEN the debug and log file options and `GITGUARDIAN_LOG_FILE`
@@ -612,7 +630,7 @@ mod tests {
     ) {
         let (config, _) = config(variables, arguments);
 
-        assert_eq!(config.log_output.value(), expected.as_ref());
+        assert_eq!(config.logging.log_output.value(), expected.as_ref());
     }
 
     /// GIVEN `GITGUARDIAN_API_URL` without an instance in the environment

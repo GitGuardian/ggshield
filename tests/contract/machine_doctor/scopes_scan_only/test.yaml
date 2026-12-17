@@ -1,0 +1,5 @@
+# The token has only `scan`: the `honeytokens:write` and `ai-discover:send`
+# checks fail, each with its own fix.
+command: ['machine', 'doctor']
+env:
+  GG_SYSTEM_DATA_DIR: '{{data}}/system'

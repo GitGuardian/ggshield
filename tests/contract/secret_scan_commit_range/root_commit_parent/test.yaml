@@ -1,0 +1,10 @@
+# <root>~1..HEAD, where the root commit has no parent: the root commit and its
+# descendants are scanned.
+setup:
+  - [git, init, -q]
+  - [git, add, notes.txt]
+  - [git, commit, -q, -m, base]
+  - [git, add, config.env]
+  - [git, commit, -q, -m, add config]
+command:
+  [secret, scan, commit-range, 6eaad3d9b1268c8baa4ae402594ddd467d48f700~1..HEAD]

@@ -1,0 +1,19 @@
+# A pull request on Azure Pipelines, found from BUILD_BUILDID: the range is
+# origin/SYSTEM_PULLREQUEST_TARGETBRANCHNAME..BUILD_SOURCEVERSION.
+setup:
+  - [git, init, -q]
+  - [git, init, -q, --bare, '{{tmp}}/remote.git']
+  - [git, remote, add, origin, '{{tmp}}/remote.git']
+  - [git, add, notes.txt]
+  - [git, commit, -q, -m, base]
+  - [git, push, -q, origin, main]
+  - [git, checkout, -q, -b, feature]
+  - [git, add, CHANGELOG.md]
+  - [git, commit, -q, -m, add changelog]
+  - [git, add, config.env]
+  - [git, commit, -q, -m, add config]
+env:
+  BUILD_BUILDID: '1'
+  SYSTEM_PULLREQUEST_TARGETBRANCHNAME: main
+  BUILD_SOURCEVERSION: db1f1e9e5106a08503f66ee9b5e1fd179cee0d9c
+command: [secret, scan, ci]

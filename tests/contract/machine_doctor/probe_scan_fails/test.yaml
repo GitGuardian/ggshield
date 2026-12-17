@@ -1,0 +1,4 @@
+# --probe: the hook starts and reads the token, then reports a failure. The
+# failed step shows the hook's error, exit code 1.
+command: ['machine', 'doctor', '--probe', 'claude-code']
+skip_on_windows: the hook is a sh script, which cmd.exe cannot run

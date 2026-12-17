@@ -1,0 +1,20 @@
+# The only remote is named upstream: the first remote is used, whatever its
+# name (upstream/main..CI_COMMIT_SHA). --verbose shows how the range was found:
+# base commit, target branch, the remote, the fetch and the number of commits.
+setup:
+  - [git, init, -q]
+  - [git, init, -q, --bare, '{{tmp}}/remote.git']
+  - [git, remote, add, upstream, '{{tmp}}/remote.git']
+  - [git, add, notes.txt]
+  - [git, commit, -q, -m, base]
+  - [git, push, -q, upstream, main]
+  - [git, checkout, -q, -b, feature]
+  - [git, add, CHANGELOG.md]
+  - [git, commit, -q, -m, add changelog]
+  - [git, add, config.env]
+  - [git, commit, -q, -m, add config]
+env:
+  GITLAB_CI: 'true'
+  CI_MERGE_REQUEST_TARGET_BRANCH_NAME: main
+  CI_COMMIT_SHA: db1f1e9e5106a08503f66ee9b5e1fd179cee0d9c
+command: [secret, scan, ci, --verbose]

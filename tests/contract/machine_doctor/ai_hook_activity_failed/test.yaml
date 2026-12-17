@@ -1,0 +1,7 @@
+# Claude Code's last hook run failed and it never scanned: the activity check
+# fails with the recorded error. GG_CACHE_DIR moves the cache into data/, so
+# the status file can be seeded (see also update_check.yaml there).
+command: ['machine', 'doctor']
+env:
+  GG_SYSTEM_DATA_DIR: '{{data}}/system'
+  GG_CACHE_DIR: '{{data}}/cache'

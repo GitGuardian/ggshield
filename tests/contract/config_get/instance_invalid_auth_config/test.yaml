@@ -1,0 +1,2 @@
+# Records current behavior that is not intended: auth_config.yaml is read for every key, and when it is not valid YAML the command crashes with a traceback (exit code 1), also for the instance key.
+command: [config, get, instance]

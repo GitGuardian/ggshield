@@ -1,0 +1,1 @@
+Warning: Kiro loads hooks when a session starts: restart Kiro, or open a new chat, for these to take effect.

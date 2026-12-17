@@ -1,0 +1,2 @@
+# A value of the wrong type in the user config fails the command, also for a key that does not use it.
+command: [config, get, instance]

@@ -4,6 +4,7 @@ use std::str::FromStr;
 use std::thread::available_parallelism;
 
 use clap::Args;
+use gg_url::DashboardUrl;
 use uuid::Uuid;
 
 use crate::config::ConfigParameterValue::CommandArg;
@@ -149,6 +150,9 @@ pub struct SecretScanArgs {
     /// Identifier of the custom source in GitGuardian. If used, incidents will be created and visible on the dashboard. Requires the 'scan:create-incidents' scope.
     #[arg(long, global = true)]
     pub source_uuid: Option<String>,
+    /// URL of the instance to use.
+    #[arg(long, value_name = "URL", global = true)]
+    pub instance: Option<DashboardUrl>,
     /// Return a 0 (non-error) status code, even if incidents are found. An error status code will still be returned for other errors, such as connection errors. This option can also be set with the `GITGUARDIAN_EXIT_ZERO` environment variable.
     #[arg(long, global = true)]
     pub exit_zero: bool,

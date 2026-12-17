@@ -1,0 +1,9 @@
+# --instance names the API URL of an instance: it is not turned into the dashboard URL, and the instance is unknown.
+command:
+  [
+    config,
+    get,
+    default_token_lifetime,
+    --instance,
+    'https://other.example.com/exposed',
+  ]

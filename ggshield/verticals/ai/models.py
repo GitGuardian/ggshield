@@ -106,6 +106,21 @@ def markdown_hard_breaks(text: str) -> str:
     )
 
 
+def plain_text(markdown: str) -> str:
+    """The markdown of the block message taken out, for an agent that shows the
+    raw text: no hard breaks, no `> ` headings, no bold headline or validity.
+    The censoring bullets stay, being plain characters."""
+    lines = []
+    for line in markdown.split("\n"):
+        line = line.rstrip()
+        if line.startswith("> "):
+            line = line[2:]
+        if line.startswith("**") and line.endswith("**") and len(line) >= 4:
+            line = line[2:-2]
+        lines.append(line.replace("(**", "(").replace("**)", ")"))
+    return "\n".join(lines)
+
+
 @dataclass
 class HookResult:
     """Result of a scan: allow or not."""
@@ -120,6 +135,9 @@ class HookResult:
     # Shown to the user on a block, never to the model. Only set where
     # Agent.has_user_only_channel() holds for the event.
     user_message: str = ""
+    # The text of the field only the model reads, where
+    # Agent.has_agent_only_channel() holds. Empty: the field gets `message`.
+    agent_message: str = ""
     # The false-positive hint for the desktop notification, where
     # Agent.has_user_only_channel() does not hold for the event.
     notification_hint: str = ""
@@ -277,6 +295,24 @@ class Agent(ABC):
         also reached the model would hand it the very command we keep from it.
         """
         return False
+
+    def only_the_user_reads_the_message(self, event_type: EventType) -> bool:
+        """Whether only the user reads the block message, so it carries no
+        instructions for the agent.
+
+        False where it is unknown whether the model reads it.
+        """
+        return self.has_agent_only_channel(event_type)
+
+    def has_agent_only_channel(self, event_type: EventType) -> bool:
+        """Whether a block carries a second field that only the model reads."""
+        return False
+
+    def renders_markdown(self, event_type: EventType) -> bool:
+        """Whether the agent renders the block message as markdown. Where it
+        shows the raw text, the message goes out as plain text. Agents nobody
+        has watched yet keep markdown."""
+        return True
 
     def is_file_change(self, payload: HookPayload) -> bool:
         """Whether this PostToolUse is a file write whose output the model never

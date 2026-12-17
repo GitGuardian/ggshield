@@ -1,0 +1,4 @@
+# GITGUARDIAN_API_TIMEOUT is not read: a value that is not a number is not reported.
+command: [config, get, instance]
+env:
+  GITGUARDIAN_API_TIMEOUT: abc

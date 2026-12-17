@@ -1,0 +1,2 @@
+# A user config with a version that does not exist fails the command.
+command: [config, get, instance]

@@ -1,0 +1,8 @@
+
+commit d45c8c53cca23306a9985f905912886cddabddf6
+Author: Contract Test <contract-test@example.com>
+Date: Thu Jan 1 00:00:00 2026 +0000
+
+> commit://d45c8c53cca23306a9985f905912886cddabddf6/config.env: 0 secrets detected
+>                                                               1 secret ignored - use the `--all-secrets` option to display it
+

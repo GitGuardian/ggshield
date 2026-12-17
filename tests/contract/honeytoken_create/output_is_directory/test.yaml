@@ -1,0 +1,13 @@
+# -o naming a directory is refused before any API call.
+command:
+  [
+    honeytoken,
+    create,
+    --type,
+    AWS,
+    --name,
+    contract-honeytoken,
+    -o,
+    '{{work}}/somedir',
+  ]
+record_api: false

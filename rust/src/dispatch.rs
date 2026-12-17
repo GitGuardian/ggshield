@@ -20,14 +20,14 @@ use windows_sys::core::BOOL;
 /// Exactly what `build_hook_command()` writes, and nothing more: nothing here
 /// parses ggshield's grammar, so the only safe mistake is to hand an argv to
 /// Python.
-const NATIVE_HOOK_ARGS: [&str; 3] = ["secret", "scan", "ai-hook"];
+pub(crate) const NATIVE_HOOK_ARGS: [&str; 3] = ["secret", "scan", "ai-hook"];
 
 /// What `machine setup` runs once the hooks are written. macOS only asks for
 /// notification permission when an app first posts one, and until that is
 /// answered the notification is dropped in silence -- so the asking is done
 /// here, while the user is deliberately setting ggshield up, rather than the
 /// first time a secret leaks.
-const WARM_NOTIFIER_ARGS: [&str; 4] = ["secret", "scan", "ai-hook", "--warm-notifier"];
+pub(crate) const WARM_NOTIFIER_ARGS: [&str; 4] = ["secret", "scan", "ai-hook", "--warm-notifier"];
 
 /// What the hook runs, detached, to remove the secrets it found from the
 /// agent's session files. The values come on stdin, never in argv.

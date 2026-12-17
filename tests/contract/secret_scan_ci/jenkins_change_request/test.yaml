@@ -1,0 +1,19 @@
+# Jenkins, found from JENKINS_HOME, building a change request: the range is
+# origin/CHANGE_TARGET..GIT_COMMIT.
+setup:
+  - [git, init, -q]
+  - [git, init, -q, --bare, '{{tmp}}/remote.git']
+  - [git, remote, add, origin, '{{tmp}}/remote.git']
+  - [git, add, notes.txt]
+  - [git, commit, -q, -m, base]
+  - [git, push, -q, origin, main]
+  - [git, checkout, -q, -b, feature]
+  - [git, add, CHANGELOG.md]
+  - [git, commit, -q, -m, add changelog]
+  - [git, add, config.env]
+  - [git, commit, -q, -m, add config]
+env:
+  JENKINS_HOME: /var/jenkins_home
+  CHANGE_TARGET: main
+  GIT_COMMIT: db1f1e9e5106a08503f66ee9b5e1fd179cee0d9c
+command: [secret, scan, ci]

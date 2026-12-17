@@ -1,0 +1,19 @@
+# Harness sets the Drone variables too: HARNESS_BUILD_ID is looked for first.
+# DRONE_COMMIT_BRANCH is the target branch: origin/main..HEAD.
+setup:
+  - [git, init, -q]
+  - [git, init, -q, --bare, '{{tmp}}/remote.git']
+  - [git, remote, add, origin, '{{tmp}}/remote.git']
+  - [git, add, notes.txt]
+  - [git, commit, -q, -m, base]
+  - [git, push, -q, origin, main]
+  - [git, checkout, -q, -b, feature]
+  - [git, add, CHANGELOG.md]
+  - [git, commit, -q, -m, add changelog]
+  - [git, add, config.env]
+  - [git, commit, -q, -m, add config]
+env:
+  HARNESS_BUILD_ID: '1'
+  DRONE: 'true'
+  DRONE_COMMIT_BRANCH: main
+command: [secret, scan, ci]

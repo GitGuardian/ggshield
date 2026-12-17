@@ -17,7 +17,7 @@ use gitguardian_api::{ApiCall, ApiConfig};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::cli::CommandInfo;
+use crate::cli::{CommandInfo, InstanceArgs};
 use crate::config::{Config, ConfigParameterValue, Sources};
 use crate::error::Error;
 use crate::exit_code::{ExitCode, ExitCodePolicy, Failure};
@@ -35,6 +35,8 @@ const UNHEALTHY: Style = AnsiColor::Red.on_default();
 
 #[derive(Debug, Args)]
 pub struct ApiStatusArgs {
+    #[command(flatten)]
+    instance: InstanceArgs,
     #[command(flatten)]
     format: FormatArgs,
     /// Print help

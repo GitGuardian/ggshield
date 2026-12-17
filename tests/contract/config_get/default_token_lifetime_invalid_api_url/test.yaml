@@ -1,0 +1,4 @@
+# No global lifetime, and GITGUARDIAN_API_URL is not an HTTPS URL: selecting the instance fails.
+command: [config, get, default_token_lifetime]
+env:
+  GITGUARDIAN_API_URL: 'http://api.example.com'

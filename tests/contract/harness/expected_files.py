@@ -5,7 +5,7 @@
 and their entries in expected.yaml:
 
     files:                       # how each file is compared (kept on re-record)
-      config/auth_config.yaml: data   # parsed (YAML/JSON) and compared as data
+      config/auth_config.yaml: data   # parsed (YAML/JSON/TOML) and compared as data
       work/notes.txt: full            # exact text (after placeholders)
     file_modes:                  # permissions (not on Windows)
       config/auth_config.yaml: '0600'
@@ -24,12 +24,19 @@ from __future__ import annotations
 import os
 import re
 import shutil
+import sys
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Set
 
 import yaml
+
+
+if sys.version_info >= (3, 11):
+    import tomllib
+else:
+    import tomli as tomllib
 
 from .files import decode_text, read_utf8, write_utf8
 from .sandbox import CHECKS_PERMISSIONS, FileState, is_git_config
@@ -66,13 +73,13 @@ class CompareMode(str, Enum):
     plain strings, which compare equal to these members."""
 
     FULL = "full"  # exact text, after placeholders: streams and files
-    DATA = "data"  # parsed YAML/JSON, compared as data: written files only
+    DATA = "data"  # parsed YAML/JSON/TOML, compared as data: written files only
     CONTAINS = "contains"  # {contains: [words]}, hand-written: streams only
     MATCHES = "matches"  # {matches: [regexes]}, hand-written: streams only
 
 
 # Written files compared as data by default when recorded; others in full
-DATA_EXTENSIONS = (".yaml", ".yml", ".json")
+DATA_EXTENSIONS = (".yaml", ".yml", ".json", ".toml")
 
 _PLACEHOLDER = re.compile(r"\{\{(\w+)\}\}")
 
@@ -192,21 +199,29 @@ def compare(
 
 
 def default_compare_mode(key: str) -> str:
-    """How a newly recorded file is compared: YAML and JSON as data."""
+    """How a newly recorded file is compared: YAML, JSON and TOML as data."""
     mode = (
         CompareMode.DATA if key.lower().endswith(DATA_EXTENSIONS) else CompareMode.FULL
     )
     return mode.value  # a plain str: yaml.safe_dump refuses Enum members
 
 
-def _canonical_data(text: str) -> Optional[str]:
-    """YAML or JSON (JSON is YAML) as canonical JSON text, or None if it does
-    not parse. Placeholders become plain words first: `path: {{work}}/a` is not
-    valid YAML (an unquoted `{` starts a mapping)."""
-    try:
-        data = yaml.safe_load(_PLACEHOLDER.sub(r"__\1__", text))
-    except yaml.YAMLError:
-        return None
+def _canonical_data(key: str, text: str) -> Optional[str]:
+    """YAML or JSON (JSON is YAML), or TOML for a `.toml` file, as canonical
+    JSON text, or None if it does not parse. Placeholders become plain words
+    first: `path: {{work}}/a` is not valid YAML (an unquoted `{` starts a
+    mapping)."""
+    text = _PLACEHOLDER.sub(r"__\1__", text)
+    if key.lower().endswith(".toml"):
+        try:
+            data = tomllib.loads(text)
+        except tomllib.TOMLDecodeError:
+            return None
+    else:
+        try:
+            data = yaml.safe_load(text)
+        except yaml.YAMLError:
+            return None
     return canonical_json(comparable_data(data))
 
 
@@ -261,13 +276,16 @@ def _compare_permissions(
 
 
 def _compare_file_data(key: str, recorded: str, actual: str) -> Optional[str]:
-    expected_data, actual_data = _canonical_data(recorded), _canonical_data(actual)
+    expected_data, actual_data = (
+        _canonical_data(key, recorded),
+        _canonical_data(key, actual),
+    )
     if expected_data is None:
-        return f"file {key}: compared as data, but the recording is not valid YAML/JSON"
+        return f"file {key}: compared as data, but the recording does not parse"
     if actual_data is None:
         return (
-            f"file {key}: compared as data, but the written file is not valid"
-            " YAML/JSON:\n" + indent(actual)
+            f"file {key}: compared as data, but the written file does not parse:\n"
+            + indent(actual)
         )
     if expected_data == actual_data:
         return None

@@ -1,0 +1,21 @@
+# A push on Drone: DRONE_COMMIT_BRANCH is the pushed branch, yet it is used as
+# the target branch. It is not on the remote: the fetch fails, silently,
+# origin/feature does not exist, and DRONE_COMMIT_BEFORE..HEAD is used. Drone
+# gives no commit variable that ggshield reads: the range ends at HEAD.
+setup:
+  - [git, init, -q]
+  - [git, init, -q, --bare, '{{tmp}}/remote.git']
+  - [git, remote, add, origin, '{{tmp}}/remote.git']
+  - [git, add, notes.txt]
+  - [git, commit, -q, -m, base]
+  - [git, push, -q, origin, main]
+  - [git, checkout, -q, -b, feature]
+  - [git, add, CHANGELOG.md]
+  - [git, commit, -q, -m, add changelog]
+  - [git, add, config.env]
+  - [git, commit, -q, -m, add config]
+env:
+  DRONE: 'true'
+  DRONE_COMMIT_BRANCH: feature
+  DRONE_COMMIT_BEFORE: ce908546194ff0aecb30481c8c148b378a644442
+command: [secret, scan, ci]

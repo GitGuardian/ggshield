@@ -1,0 +1,12 @@
+  ✓ Authentication — token reaches GitGuardian
+  ✓ AI hooks — no AI coding assistants detected
+  ✓ AI hook activity — no AI coding assistants detected
+  - Git hooks — skipped: unable to find git executable in PATH/PATHEXT
+      ↳ fix: Install git and run the command again.
+  - Git hook precedence — skipped: unable to find git executable in PATH/PATHEXT
+      ↳ fix: Install git and run the command again.
+  ✓ Scope `scan` — required by the AI and git hooks
+  ✓ Scope `honeytokens:write` — honeytoken protection: needs the honeytoken product, and the Manager role for a personal access token
+  ✓ Scope `ai-discover:send` — AI agent discovery upload: available on every plan
+
+This machine is correctly set up, except for the skipped checks: Git hooks, Git hook precedence.

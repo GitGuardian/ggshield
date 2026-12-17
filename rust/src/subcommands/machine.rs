@@ -1,5 +1,6 @@
 pub mod enroll;
 pub mod renew;
+pub mod setup;
 
 use clap::{ArgMatches, Args, Subcommand};
 use gg_credential_store::OsStoreErrorReason;
@@ -11,6 +12,7 @@ use crate::exit_code::{ExitCode, ExitCodePolicy, Failure};
 use crate::subcommands::build_config_and_services;
 use crate::subcommands::machine::enroll::EnrollArgs;
 use crate::subcommands::machine::renew::RenewArgs;
+use crate::subcommands::machine::setup::SetupArgs;
 
 /// The keys of the local config file that the machine commands ignore. The
 /// directory a machine command runs in must not choose the server or the TLS check.
@@ -50,6 +52,14 @@ pub enum MachineSubcommand {
     /// tokens are not available on the workspace, and with 6 when GitGuardian
     /// refuses to renew the token, for example because the machine is blocked.
     Renew(RenewArgs),
+    /// Set up ggshield protection on this machine.
+    ///
+    /// Configures every protection in one idempotent run: the ggshield AI hook for
+    /// each detected AI coding assistant, the global git pre-commit and pre-push
+    /// hooks, and a honeytoken of each type the workspace offers. Then registers
+    /// the machine and its users on the Endpoints page. The command exits with 1
+    /// when a step failed.
+    Setup(SetupArgs),
 }
 
 /// Runs a machine command and applies the default exit code policy to its result.
@@ -76,6 +86,9 @@ fn run_command(
     match command.command {
         MachineSubcommand::Enroll(_) => enroll::run(&services, &sources, &config, command_info),
         MachineSubcommand::Renew(_) => renew::run(&services, &config, command_info),
+        MachineSubcommand::Setup(args) => {
+            setup::run(&args, &services, &sources, &config, command_info)
+        }
     }
 }
 

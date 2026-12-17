@@ -1,0 +1,21 @@
+# A new branch pushed on GitHub Actions: GITHUB_PUSH_BASE_SHA is all zeros, so
+# GITHUB_DEFAULT_BRANCH is used as the previous commit (main..GITHUB_SHA, the
+# local branch).
+setup:
+  - [git, init, -q]
+  - [git, init, -q, --bare, '{{tmp}}/remote.git']
+  - [git, remote, add, origin, '{{tmp}}/remote.git']
+  - [git, add, notes.txt]
+  - [git, commit, -q, -m, base]
+  - [git, push, -q, origin, main]
+  - [git, checkout, -q, -b, feature]
+  - [git, add, CHANGELOG.md]
+  - [git, commit, -q, -m, add changelog]
+  - [git, add, config.env]
+  - [git, commit, -q, -m, add config]
+env:
+  GITHUB_ACTIONS: 'true'
+  GITHUB_PUSH_BASE_SHA: '0000000000000000000000000000000000000000'
+  GITHUB_DEFAULT_BRANCH: main
+  GITHUB_SHA: db1f1e9e5106a08503f66ee9b5e1fd179cee0d9c
+command: [secret, scan, ci]

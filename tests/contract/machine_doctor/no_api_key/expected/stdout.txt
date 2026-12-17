@@ -1,0 +1,16 @@
+  ✗ Authentication — A GitGuardian API key is needed to use ggshield.
+To get one, authenticate to your dashboard by running:
+
+    ggshield auth login --instance {{mock_url}}
+
+Alternatively, set the GITGUARDIAN_API_KEY environment variable.
+Read the following documentation for more information: https://docs.gitguardian.com/ggshield-docs/reference/auth/login
+      ↳ fix: authenticate with `ggshield auth login`
+  ✓ AI hooks — no AI coding assistants detected
+  ✓ AI hook activity — no AI coding assistants detected
+  ✓ Git hooks — pre-commit and pre-push configured in {{data}}/git-hooks
+  ✓ Git hook precedence — no core.hooksPath override shadows ggshield
+  ✗ Token scopes — could not read the token's scopes
+      ↳ fix: check the token is valid (`ggshield api-status`)
+
+2 check(s) failed — see the suggested fixes above.

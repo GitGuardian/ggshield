@@ -1,0 +1,3 @@
+# --probe when the agent's settings hold no ggshield hook: the fix is shown,
+# exit code 1, no API call.
+command: ['machine', 'doctor', '--probe', 'claude-code']

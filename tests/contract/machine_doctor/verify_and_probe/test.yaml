@@ -1,0 +1,3 @@
+# --verify and --probe together: usage error, no check runs.
+command:
+  ['machine', 'doctor', '--verify', 'claude-code', '--probe', 'claude-code']

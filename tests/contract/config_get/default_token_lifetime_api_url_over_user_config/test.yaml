@@ -1,0 +1,4 @@
+# No global lifetime: the instance of GITGUARDIAN_API_URL is selected over the instance of the user config.
+command: [config, get, default_token_lifetime]
+env:
+  GITGUARDIAN_API_URL: 'https://other.example.com/exposed'

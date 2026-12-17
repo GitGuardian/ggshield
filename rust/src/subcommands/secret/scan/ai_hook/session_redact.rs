@@ -8,7 +8,8 @@
 //!
 //! The agent only appends, and the helper writes only the bytes it changes in
 //! complete lines it has read, so neither loses the other's writes. The file
-//! keeps its length, its line offsets and valid JSON on every line.
+//! keeps its length, its line offsets and valid JSON on every line. A copy the
+//! agent writes whole is changed only if it reads the same just before the write.
 
 use std::fs::{File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
@@ -22,7 +23,14 @@ use serde_json::Value;
 use crate::dispatch::REDACT_SESSION_ARGS;
 use crate::subcommands::secret::scan::ai_hook::api::Secret;
 use crate::subcommands::secret::scan::ai_hook::payload::{AGENTS, Agent, EventType, Payload};
-use crate::subcommands::secret::scan::ai_hook::{vibe, vibe_session, vibe_store};
+use crate::subcommands::secret::scan::ai_hook::{
+    session_copies, session_paths, vibe, vibe_session, vibe_store,
+};
+
+#[cfg(windows)]
+mod windows;
+#[cfg(windows)]
+use windows::is_sharing_violation;
 
 /// The smallest default pipe buffer (macOS): a job this size is written at
 /// once, whether or not the helper reads it.
@@ -92,11 +100,22 @@ struct Job {
 /// The events whose values the helper knows where to find, on the systems it
 /// writes on.
 fn supports(agent: Agent, event_type: EventType) -> bool {
-    cfg!(unix)
+    cfg!(any(unix, windows))
         && match agent {
-            Agent::Claude | Agent::Codex => true,
-            // A withheld output, or a blocked call's arguments.
-            Agent::Vibe => matches!(event_type, EventType::PreToolUse | EventType::PostToolUse),
+            Agent::Claude
+            | Agent::Codex
+            | Agent::Copilot
+            | Agent::Junie
+            | Agent::Kiro
+            | Agent::VsCode => true,
+            Agent::Vibe => match event_type {
+                // A withheld output.
+                EventType::PostToolUse => true,
+                // A blocked call's arguments, in a store only Vibe's `flock`
+                // lease lets the helper rewrite.
+                EventType::PreToolUse => cfg!(unix),
+                _ => false,
+            },
             _ => false,
         }
 }
@@ -124,11 +143,11 @@ fn job(payloads: &[Payload], secrets: &[Secret]) -> Option<Vec<u8>> {
     }
     // Payloads the hook derives from the event (a mentioned file, a `cat`) carry
     // no raw event, so take the one that does.
-    let raw = payloads
-        .iter()
-        .map(|payload| &payload.raw)
-        .find(|raw| non_empty_str(raw, "/transcript_path").is_some())?;
-    let transcript_path = PathBuf::from(non_empty_str(raw, "/transcript_path")?);
+    let root = session_root(agent);
+    let (raw, transcript_path) = payloads.iter().find_map(|payload| {
+        let path = session_paths::transcript_path(agent, &payload.raw, root.as_deref())?;
+        Some((&payload.raw, path))
+    })?;
     let session_id = non_empty_str(raw, "/session_id").unwrap_or("");
     let subagent_transcript_path = match (agent, non_empty_str(raw, "/agent_id")) {
         (Agent::Claude, Some(agent_id)) if !session_id.is_empty() => Some(
@@ -152,6 +171,9 @@ fn job(payloads: &[Payload], secrets: &[Secret]) -> Option<Vec<u8>> {
         values: Vec::new(),
         blocked_call: first.event_type == EventType::PreToolUse,
     };
+    if !session_paths::redactable(agent, &job.transcript_path, &job.session_id) {
+        return None;
+    }
     for value in secrets.iter().filter_map(most_sensitive) {
         job.values.push(value.into());
         if serde_json::to_vec(&job).ok()?.len() > MAX_JOB_SIZE {
@@ -210,6 +232,10 @@ fn spawn(mut command: Command, job: &[u8]) -> io::Result<()> {
         }
     }
     // The child is reparented when the hook exits a moment later.
+    #[cfg(windows)]
+    #[allow(clippy::zombie_processes)]
+    let mut child = windows::spawn_detached(&mut command)?;
+    #[cfg(not(windows))]
     #[allow(clippy::zombie_processes)]
     let mut child = command.spawn()?;
     // Dropped once written, so the helper reads EOF.
@@ -237,9 +263,19 @@ fn redact_job(job: &Job, watch: &Watch) {
     let Some(agent) = AGENTS.into_iter().find(|agent| agent.name() == job.agent) else {
         return;
     };
-    let Some(root) = session_root(agent) else {
+    let root = match agent {
+        Agent::VsCode => session_paths::vscode_root(&job.transcript_path),
+        _ => session_root(agent),
+    };
+    let Some(root) = root else {
         return;
     };
+    #[cfg(unix)]
+    let codex_home = (agent == Agent::Codex)
+        .then(super::codex_sqlite::home)
+        .flatten();
+    #[cfg(not(unix))]
+    let codex_home = None::<PathBuf>;
     match agent {
         Agent::Vibe if job.blocked_call => vibe_store::redact(
             &job.transcript_path,
@@ -253,32 +289,95 @@ fn redact_job(job: &Job, watch: &Watch) {
             &needles(&job.values),
             &vibe_session::WAIT,
         ),
-        _ => redact_under(agent, job, &root, watch),
+        _ => redact_under(agent, job, &root, codex_home.as_deref(), watch),
     }
 }
 
-fn redact_under(agent: Agent, job: &Job, root: &Path, watch: &Watch) {
+/// `codex_home` holds Codex's databases, whose copies of the thread are
+/// redacted along with its rollout.
+fn redact_under(agent: Agent, job: &Job, root: &Path, codex_home: Option<&Path>, watch: &Watch) {
     let needles = needles(&job.values);
     if needles.is_empty() {
         return;
     }
+    let start = Instant::now();
     for path in &job.extra_files {
-        if let Some(file) = open_inside(path, root) {
+        if let Ok(file) = open_inside(path, root) {
             let _ = redact_range(&file, 0, &needles, Format::Text);
         }
     }
     if !is_session_file_name(agent, job) {
         return;
     }
-    let files: Vec<File> = std::iter::once(&job.transcript_path)
-        .chain(&job.subagent_transcript_path)
-        .filter_map(|path| open_inside(path, root))
-        .collect();
+    #[cfg(unix)]
+    let mut codex = codex_home.map(|home| super::codex_sqlite::Thread::new(home, &job.session_id));
+    #[cfg(unix)]
+    let mut after_pass = || {
+        if let Some(thread) = codex.as_mut() {
+            thread.redact(&needles);
+        }
+    };
+    #[cfg(not(unix))]
+    let (_, mut after_pass) = (codex_home, || {});
+    let whole_files = session_copies::whole_files(agent, &job.transcript_path);
+    redact_whole_files(&whole_files, root, &needles);
     std::thread::scope(|scope| {
-        for file in &files {
-            scope.spawn(|| watch_file(file, &needles, watch));
+        let needles = &needles;
+        if let Some(path) = &job.subagent_transcript_path {
+            scope.spawn(move || {
+                if let Some(file) = open_session_file(path, root, watch, start) {
+                    watch_file(&file, needles, watch, start, &mut || {});
+                }
+            });
+        }
+        if let Some(file) = open_session_file(&job.transcript_path, root, watch, start) {
+            watch_file(&file, needles, watch, start, &mut after_pass);
         }
     });
+    // Codex copies a flushed line a moment after writing it.
+    #[cfg(unix)]
+    if let Some(mut thread) = codex {
+        thread.redact(&needles);
+        thread.finish();
+    }
+    // Again once the watch ends, in case the agent wrote them meanwhile.
+    redact_whole_files(&whole_files, root, &needles);
+}
+
+/// `open_inside`, tried again at each poll of the watch while the agent holds
+/// the file without write sharing (Windows), or has not created it yet: Copilot
+/// CLI creates the log of a new session after the hook on its first prompt.
+fn open_session_file(path: &Path, root: &Path, watch: &Watch, start: Instant) -> Option<File> {
+    loop {
+        match open_inside(path, root) {
+            Err(err) if is_sharing_violation(&err) && start.elapsed() < watch.total => {}
+            Err(err) if err.kind() == io::ErrorKind::NotFound && start.elapsed() < watch.idle => {}
+            result => return result.ok(),
+        }
+        std::thread::sleep(watch.poll);
+    }
+}
+
+fn redact_whole_files(paths: &[PathBuf], root: &Path, needles: &[String]) {
+    let read = |mut file: &File| -> io::Result<Vec<u8>> {
+        let mut bytes = Vec::new();
+        file.seek(SeekFrom::Start(0))?;
+        file.read_to_end(&mut bytes)?;
+        Ok(bytes)
+    };
+    for path in paths {
+        let Ok(file) = open_inside(path, root) else {
+            continue;
+        };
+        let Ok(original) = read(&file) else {
+            continue;
+        };
+        if let Some(redacted) = redact_line(&original, needles, Format::Yaml)
+            && read(&file).is_ok_and(|now| now == original)
+        {
+            let _ = write_changes(&file, 0, &original, redacted.as_bytes());
+        }
+    }
 }
 
 /// The folder an agent keeps its sessions in; the helper writes nowhere else.
@@ -293,12 +392,16 @@ fn session_root(agent: Agent) -> Option<PathBuf> {
         Agent::Claude => Some(config_dir("CLAUDE_CONFIG_DIR", ".claude")?.join("projects")),
         Agent::Codex => Some(config_dir("CODEX_HOME", ".codex")?.join("sessions")),
         Agent::Vibe => Some(vibe::config_folder()?.join("logs/session/unified")),
+        Agent::Copilot => Some(config_dir("COPILOT_HOME", ".copilot")?.join("session-state")),
+        Agent::Junie => Some(config_dir("JUNIE_HOME", ".junie")?.join("sessions")),
+        Agent::Kiro => Some(config_dir("KIRO_HOME", ".kiro")?.join("sessions")),
         _ => None,
     }
 }
 
-/// Codex names a rollout `rollout-<timestamp>-<session_id>.jsonl`, and the
-/// sessions folder holds nothing else of the event's.
+/// Whether the transcript is the event's session file. Codex names a rollout
+/// `rollout-<timestamp>-<session_id>.jsonl`, and the sessions folder holds
+/// nothing else of the event's.
 fn is_session_file_name(agent: Agent, job: &Job) -> bool {
     match agent {
         Agent::Codex => {
@@ -309,22 +412,22 @@ fn is_session_file_name(agent: Agent, job: &Job) -> bool {
                     .and_then(|name| name.to_str())
                     .is_some_and(|name| name.ends_with(&format!("-{}.jsonl", job.session_id)))
         }
+        Agent::Copilot | Agent::Junie | Agent::Kiro | Agent::VsCode => {
+            session_paths::is_session_file(agent, &job.transcript_path, &job.session_id)
+        }
         _ => true,
     }
 }
 
 /// `path` opened for reading and writing, if it is a regular file, not a
 /// symlink, under `root`.
-pub(super) fn open_inside(path: &Path, root: &Path) -> Option<File> {
-    if !std::fs::symlink_metadata(path).ok()?.file_type().is_file() {
-        return None;
+pub(super) fn open_inside(path: &Path, root: &Path) -> io::Result<File> {
+    let refused = || io::Error::from(io::ErrorKind::PermissionDenied);
+    if !std::fs::symlink_metadata(path)?.file_type().is_file() {
+        return Err(refused());
     }
-    if !path
-        .canonicalize()
-        .ok()?
-        .starts_with(root.canonicalize().ok()?)
-    {
-        return None;
+    if !path.canonicalize()?.starts_with(root.canonicalize()?) {
+        return Err(refused());
     }
     let mut options = OpenOptions::new();
     options.read(true).write(true);
@@ -333,12 +436,24 @@ pub(super) fn open_inside(path: &Path, root: &Path) -> Option<File> {
         use std::os::unix::fs::OpenOptionsExt;
         options.custom_flags(libc::O_NOFOLLOW);
     }
-    let file = options.open(path).ok()?;
-    file.metadata().ok()?.is_file().then_some(file)
+    #[cfg(windows)]
+    windows::share_and_no_follow(&mut options);
+    let file = options.open(path)?;
+    if file.metadata()?.is_file() {
+        Ok(file)
+    } else {
+        Err(refused())
+    }
+}
+
+#[cfg(not(windows))]
+fn is_sharing_violation(_err: &io::Error) -> bool {
+    false
 }
 
 /// Each value as it can appear on disk: raw, JSON-escaped once, and twice (a
-/// tool input kept as a JSON string inside a JSON record). Longest first, so a
+/// tool input kept as a JSON string inside a JSON record), YAML-quoted, and as
+/// a YAML block scalar indents each line after the first. Longest first, so a
 /// whole escaped value goes before the raw value it contains.
 pub(super) fn needles(values: &[String]) -> Vec<String> {
     let mut needles: Vec<String> = values
@@ -346,7 +461,21 @@ pub(super) fn needles(values: &[String]) -> Vec<String> {
         .flat_map(|value| {
             let once = json_escaped(value);
             let twice = json_escaped(&once);
-            [value.clone(), once, twice]
+            // As a single-quoted YAML scalar writes it.
+            let yaml = value.replace('\'', "''");
+            // As a YAML block scalar indents each line after the first, but
+            // writes an empty line empty.
+            let block = value
+                .split('\n')
+                .enumerate()
+                .map(|(index, line)| match line {
+                    "" => String::new(),
+                    line if index == 0 => line.to_string(),
+                    line => format!("  {line}"),
+                })
+                .collect::<Vec<_>>()
+                .join("\n");
+            [value.clone(), once, twice, yaml, block]
         })
         .collect();
     needles.sort_by(|a, b| b.len().cmp(&a.len()).then_with(|| a.cmp(b)));
@@ -367,13 +496,20 @@ pub(super) enum Format {
     /// Written whole before the hook runs, so read up to its end and redacted as
     /// one piece: a raw value can span lines.
     Text,
+    /// Like `Text`, and redacted only if it still parses as YAML afterwards.
+    Yaml,
 }
 
-/// Redacts every complete line written since the last pass, until the file
-/// stops growing or the watch ends.
-fn watch_file(file: &File, needles: &[String], watch: &Watch) {
-    let start = Instant::now();
-    let mut grown_at = start;
+/// Redacts every complete line written since the last pass, and runs
+/// `after_pass` after each, until the file stops growing or the watch ends.
+fn watch_file(
+    file: &File,
+    needles: &[String],
+    watch: &Watch,
+    start: Instant,
+    after_pass: &mut dyn FnMut(),
+) {
+    let mut grown_at = Instant::now();
     let mut seen = 0;
     let mut done = 0;
     loop {
@@ -386,11 +522,13 @@ fn watch_file(file: &File, needles: &[String], watch: &Watch) {
         }
         if len > seen {
             seen = len;
-            grown_at = Instant::now();
             match redact_range(file, done, needles, Format::JsonLines) {
                 Ok(read) => done += read,
                 Err(_) => return,
             }
+            after_pass();
+            // After the pass: a slow one must not use up the idle time.
+            grown_at = Instant::now();
         }
         if grown_at.elapsed() >= watch.idle || start.elapsed() >= watch.total {
             return;
@@ -413,11 +551,11 @@ pub(super) fn redact_range(
     reader.read_to_end(&mut bytes)?;
     let complete = match format {
         Format::JsonLines => bytes.iter().rposition(|&b| b == b'\n').map_or(0, |i| i + 1),
-        Format::Text => bytes.len(),
+        Format::Text | Format::Yaml => bytes.len(),
     };
     let pieces: Vec<&[u8]> = match format {
         Format::JsonLines => bytes[..complete].split_inclusive(|&b| b == b'\n').collect(),
-        Format::Text => vec![&bytes[..complete]],
+        Format::Text | Format::Yaml => vec![&bytes[..complete]],
     };
     let mut line_start = 0;
     for line in pieces {
@@ -433,18 +571,43 @@ pub(super) fn redact_range(
 /// holds none or would no longer parse.
 pub(super) fn redact_line(line: &[u8], needles: &[String], format: Format) -> Option<String> {
     let text = std::str::from_utf8(line).ok()?;
-    let redacted = needles.iter().fold(text.to_string(), |text, needle| {
-        text.replace(needle.as_str(), &"*".repeat(needle.len()))
-    });
+    // YAML keeps the newlines and indentation of a block scalar.
+    let keep_whitespace = format == Format::Yaml;
+    let masked = |mask: char| {
+        needles.iter().fold(text.to_string(), |text, needle| {
+            // The mask is built only for a needle the line holds: most hold none.
+            if text.contains(needle.as_str()) {
+                text.replace(needle.as_str(), &mask_of(needle, mask, keep_whitespace))
+            } else {
+                text
+            }
+        })
+    };
+    let redacted = masked('*');
     if redacted == text {
         return None;
     }
-    if format == Format::JsonLines
-        && serde_json::from_str::<serde::de::IgnoredAny>(&redacted).is_err()
-    {
-        return None;
+    match format {
+        Format::JsonLines => serde_json::from_str::<serde::de::IgnoredAny>(&redacted)
+            .is_ok()
+            .then_some(redacted),
+        // A plain YAML scalar cannot start with `*`, which reads as an alias.
+        Format::Yaml => [redacted, masked('x')]
+            .into_iter()
+            .find(|text| session_copies::still_valid(text)),
+        Format::Text => Some(redacted),
     }
-    Some(redacted)
+}
+
+/// `needle` with each character replaced by as many `mask` bytes as it takes.
+fn mask_of(needle: &str, mask: char, keep_whitespace: bool) -> String {
+    needle
+        .chars()
+        .map(|c| match c {
+            c if keep_whitespace && c.is_whitespace() => c.to_string(),
+            c => mask.to_string().repeat(c.len_utf8()),
+        })
+        .collect()
 }
 
 /// Writes the runs of bytes where `redacted` differs from `original`, at
@@ -470,12 +633,17 @@ fn write_at(file: &File, bytes: &[u8], offset: u64) -> io::Result<()> {
     std::os::unix::fs::FileExt::write_all_at(file, bytes, offset)
 }
 
-#[cfg(not(unix))]
+#[cfg(windows)]
+fn write_at(file: &File, bytes: &[u8], offset: u64) -> io::Result<()> {
+    windows::write_all_at(file, bytes, offset)
+}
+
+#[cfg(not(any(unix, windows)))]
 fn write_at(_file: &File, _bytes: &[u8], _offset: u64) -> io::Result<()> {
     Err(io::ErrorKind::Unsupported.into())
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::subcommands::secret::scan::ai_hook::payload::EventType;
@@ -556,10 +724,11 @@ mod tests {
 
     /// GIVEN a Vibe event
     /// WHEN the hook decides whether to start the helper
-    /// THEN it does for a blocked call and a withheld output, not a prompt.
+    /// THEN it does for a withheld output, for a blocked call where it can
+    /// take Vibe's lease, and not for a prompt.
     #[test]
     fn vibe_tool_events_are_supported() {
-        assert!(supports(Agent::Vibe, EventType::PreToolUse));
+        assert_eq!(supports(Agent::Vibe, EventType::PreToolUse), cfg!(unix));
         assert!(supports(Agent::Vibe, EventType::PostToolUse));
         assert!(!supports(Agent::Vibe, EventType::UserPrompt));
     }
@@ -651,7 +820,7 @@ mod tests {
 
         let mut job = job_for(&session, "abc", &[VALUE]);
         job.extra_files.push(output.clone());
-        redact_under(Agent::Claude, &job, root.path(), &QUICK);
+        redact_under(Agent::Claude, &job, root.path(), None, &QUICK);
 
         let redacted = fs::read_to_string(&session).expect("read");
         assert_eq!(redacted.len(), original.len());
@@ -681,7 +850,7 @@ mod tests {
 
         let mut job = job_for(&session, "abc", &[VALUE]);
         job.subagent_transcript_path = Some(subagent.clone());
-        redact_under(Agent::Claude, &job, root.path(), &QUICK);
+        redact_under(Agent::Claude, &job, root.path(), None, &QUICK);
 
         for path in [&session, &subagent] {
             let text = fs::read_to_string(path).expect("read");
@@ -702,7 +871,7 @@ mod tests {
         fs::write(&output, format!("before\n{key}\nafter\n")).expect("write");
         let mut job = job_for(&root.path().join("p/missing.jsonl"), "abc", &[key]);
         job.extra_files.push(output.clone());
-        redact_under(Agent::Claude, &job, root.path(), &QUICK);
+        redact_under(Agent::Claude, &job, root.path(), None, &QUICK);
         assert_eq!(
             fs::read_to_string(&output).expect("read"),
             format!("before\n{}\nafter\n", "*".repeat(key.len()))
@@ -729,7 +898,13 @@ mod tests {
             "outside" => (Agent::Claude, outside.clone(), "abc"),
             "symlink" => {
                 let link = root.join("abc.jsonl");
+                #[cfg(unix)]
                 std::os::unix::fs::symlink(&outside, &link).expect("symlink");
+                // Needs Developer Mode or an elevated prompt.
+                #[cfg(windows)]
+                if std::os::windows::fs::symlink_file(&outside, &link).is_err() {
+                    return;
+                }
                 (Agent::Claude, link, "abc")
             }
             _ => {
@@ -741,9 +916,274 @@ mod tests {
         };
         let mut job = job_for(&path, session_id, &[VALUE]);
         job.agent = agent.name().into();
-        redact_under(agent, &job, &root, &QUICK);
+        redact_under(agent, &job, &root, None, &QUICK);
         assert_eq!(fs::read_to_string(&path).expect("read"), content);
         assert_eq!(fs::read_to_string(&outside).expect("read"), content);
+    }
+
+    /// GIVEN a Copilot CLI, Junie, Kiro (v3 or v2) or VS Code event whose session
+    /// file, at that path under the agent's sessions folder, holds the value
+    /// WHEN the hook builds the job and the helper runs it
+    /// THEN the file becomes stars of the same length and another session's
+    /// file is left alone; no job is built while the session folder is missing.
+    #[parameterized(
+        copilot = { Agent::Copilot, "s1/events.jsonl", "s2/events.jsonl" },
+        junie = { Agent::Junie, "s1/events.jsonl", "s2/events.jsonl" },
+        kiro_v3 = { Agent::Kiro, "e9671acd244849c5/s1/messages.jsonl", "e9671acd244849c5/s2/messages.jsonl" },
+        kiro_v2 = { Agent::Kiro, "cli/s1.jsonl", "cli/s2.jsonl" },
+        vscode = { Agent::VsCode, "", "" },
+    )]
+    fn redacts_the_session_file_the_event_names(agent: Agent, file: &str, other_file: &str) {
+        let _guard = crate::utils::test_utils::exclusive();
+        let base = tempfile::tempdir().expect("tempdir");
+        let saved: Vec<_> = ["COPILOT_HOME", "JUNIE_HOME", "KIRO_HOME"]
+            .map(|name| (name, std::env::var_os(name)))
+            .into();
+        // SAFETY: `exclusive()` serializes the tests that touch the environment.
+        unsafe {
+            std::env::set_var("COPILOT_HOME", base.path().join("copilot"));
+            std::env::set_var("JUNIE_HOME", base.path().join("junie"));
+            std::env::set_var("KIRO_HOME", base.path().join("kiro"));
+        }
+        let (path, other, raw) = match agent {
+            Agent::VsCode => {
+                let folder = base
+                    .path()
+                    .join("User/workspaceStorage/h/GitHub.copilot-chat/transcripts");
+                let path = folder.join("s1.jsonl");
+                let raw = json!({"session_id": "s1", "transcript_path": path});
+                (path, folder.join("s2.jsonl"), raw)
+            }
+            _ => {
+                let root = session_root(agent).expect("root");
+                (
+                    root.join(file),
+                    root.join(other_file),
+                    json!({"session_id": "s1"}),
+                )
+            }
+        };
+        let secrets = [secret(&[("apikey", VALUE)])];
+        let missing = super::job(&[payload(agent, raw.clone())], &secrets);
+
+        let content = format!("{}\n", json!({"type": "tool.result", "output": VALUE}));
+        for file in [&path, &other] {
+            fs::create_dir_all(file.parent().expect("parent")).expect("mkdir");
+            fs::write(file, &content).expect("write");
+        }
+        let bytes = super::job(&[payload(agent, raw)], &secrets);
+        if let Some(bytes) = &bytes {
+            redact_job(&serde_json::from_slice(bytes).expect("job json"), &QUICK);
+        }
+        unsafe {
+            for (name, value) in saved {
+                match value {
+                    Some(value) => std::env::set_var(name, value),
+                    None => std::env::remove_var(name),
+                }
+            }
+        }
+
+        assert!(missing.is_none());
+        assert!(bytes.is_some());
+        let redacted = fs::read_to_string(&path).expect("read");
+        assert_eq!(redacted.len(), content.len());
+        assert!(!redacted.contains("FakeValue"), "{redacted}");
+        serde_json::from_str::<Value>(redacted.trim_end()).expect("valid JSON");
+        assert_eq!(fs::read_to_string(&other).expect("read"), content);
+    }
+
+    /// GIVEN an agent holding the session file without sharing it for a moment
+    /// WHEN the helper runs
+    /// THEN it opens the file once released and redacts it.
+    #[cfg(windows)]
+    #[test]
+    fn waits_while_the_agent_holds_the_file() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let root = tempfile::tempdir().expect("tempdir");
+        let session = root.path().join("abc.jsonl");
+        fs::write(&session, format!("{}\n", json!({"v": VALUE}))).expect("write");
+        let held = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .share_mode(0)
+            .open(&session)
+            .expect("hold");
+        let release = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(300));
+            drop(held);
+        });
+        redact_under(
+            Agent::Claude,
+            &job_for(&session, "abc", &[VALUE]),
+            root.path(),
+            None,
+            &QUICK,
+        );
+        release.join().expect("release");
+        assert!(
+            !fs::read_to_string(&session)
+                .expect("read")
+                .contains("FakeValue")
+        );
+    }
+
+    /// GIVEN a new Copilot CLI session whose first prompt holds the value: its
+    /// folder and `workspace.yaml` exist, its log is created after the hook
+    /// WHEN the hook builds the job and the helper runs it
+    /// THEN the log, once written, and the name in `workspace.yaml` become stars
+    /// of the same length, and `workspace.yaml` still parses.
+    #[test]
+    fn redacts_a_copilot_session_created_after_the_hook() {
+        let _guard = crate::utils::test_utils::exclusive();
+        let base = tempfile::tempdir().expect("tempdir");
+        let saved = std::env::var_os("COPILOT_HOME");
+        // SAFETY: `exclusive()` serializes the tests that touch the environment.
+        unsafe { std::env::set_var("COPILOT_HOME", base.path()) };
+        let session = base.path().join("session-state/s1");
+        fs::create_dir_all(&session).expect("mkdir");
+        let workspace = format!("id: s1\nname: 'my key is {VALUE} ok'\nuser_named: false\n");
+        fs::write(session.join("workspace.yaml"), &workspace).expect("write");
+        let log = format!("{}\n", json!({"type": "hook.start", "prompt": VALUE}));
+
+        let secrets = [secret(&[("apikey", VALUE)])];
+        let bytes = super::job(
+            &[payload(Agent::Copilot, json!({"session_id": "s1"}))],
+            &secrets,
+        );
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                std::thread::sleep(Duration::from_millis(50));
+                fs::write(session.join("events.jsonl"), &log).expect("write");
+            });
+            if let Some(bytes) = &bytes {
+                redact_job(&serde_json::from_slice(bytes).expect("job json"), &QUICK);
+            }
+        });
+        unsafe {
+            match saved {
+                Some(value) => std::env::set_var("COPILOT_HOME", value),
+                None => std::env::remove_var("COPILOT_HOME"),
+            }
+        }
+
+        assert!(bytes.is_some());
+        let redacted_log = fs::read_to_string(session.join("events.jsonl")).expect("read");
+        assert_eq!(redacted_log.len(), log.len());
+        assert!(!redacted_log.contains("FakeValue"), "{redacted_log}");
+        let redacted = fs::read_to_string(session.join("workspace.yaml")).expect("read");
+        assert_eq!(redacted.len(), workspace.len());
+        assert!(!redacted.contains("FakeValue"), "{redacted}");
+        assert!(session_copies::still_valid(&redacted));
+    }
+
+    /// GIVEN a `workspace.yaml` name holding the value, plain or single-quoted
+    /// WHEN the helper redacts it
+    /// THEN the value is masked and the file still parses: with `x` where stars
+    /// would start a plain name and read as an alias.
+    #[parameterized(
+        plain_start = { "id: s1\nname: {v} is my key\n", "ghp_", "id: s1\nname: xxxx" },
+        quoted = { "id: s1\nname: 'pass {q} here'\n", "it''s", "id: s1\nname: 'pass ****" },
+    )]
+    fn masks_the_value_in_a_yaml_copy(template: &str, gone: &str, starts: &str) {
+        let value = VALUE.replace('"', "");
+        let quoted_value = format!("it's_{value}");
+        let root = tempfile::tempdir().expect("tempdir");
+        let path = root.path().join("workspace.yaml");
+        let content = template
+            .replace("{v}", &value)
+            .replace("{q}", &quoted_value.replace('\'', "''"));
+        fs::write(&path, &content).expect("write");
+
+        redact_whole_files(
+            std::slice::from_ref(&path),
+            root.path(),
+            &needles(&[value, quoted_value]),
+        );
+
+        let redacted = fs::read_to_string(&path).expect("read");
+        assert_eq!(redacted.len(), content.len());
+        assert!(!redacted.contains(gone), "{redacted}");
+        assert!(redacted.starts_with(starts), "{redacted}");
+        assert!(session_copies::still_valid(&redacted), "{redacted}");
+    }
+
+    /// GIVEN a `workspace.yaml` whose name holds a multi-line value, written as a
+    /// `|-` block scalar with each line indented
+    /// WHEN the helper redacts it
+    /// THEN every line of the value is masked, and the newlines, the
+    /// indentation and valid YAML are kept.
+    #[test]
+    fn masks_a_multi_line_value_in_a_yaml_block() {
+        let key = "-----BEGIN FAKE KEY-----\nMIIEfakefakefake\n-----END FAKE KEY-----";
+        let root = tempfile::tempdir().expect("tempdir");
+        let path = root.path().join("workspace.yaml");
+        let content = format!(
+            "id: s1\nname: |-\n  my key:\n  {}\nuser_named: false\n",
+            key.replace('\n', "\n  ")
+        );
+        fs::write(&path, &content).expect("write");
+
+        redact_whole_files(
+            std::slice::from_ref(&path),
+            root.path(),
+            &needles(&[key.into()]),
+        );
+
+        let redacted = fs::read_to_string(&path).expect("read");
+        assert_eq!(
+            redacted,
+            "id: s1\nname: |-\n  my key:\n  ********** **** ********\n  \
+             ****************\n  ******** **** ********\nuser_named: false\n"
+        );
+        let yaml: serde_yaml_ng::Value = serde_yaml_ng::from_str(&redacted).expect("valid YAML");
+        assert_eq!(
+            yaml["name"].as_str().map(|name| name.lines().count()),
+            Some(4)
+        );
+    }
+
+    /// GIVEN a `workspace.yaml` whose `|-` block name holds PGP armor, whose blank
+    /// line after the header a block scalar writes with no indentation
+    /// WHEN the helper redacts it
+    /// THEN every line of the armor is masked, blank lines kept, and the name
+    /// still parses to the same lines.
+    #[test]
+    fn masks_a_value_with_a_blank_line_in_a_yaml_block() {
+        let key = "-----BEGIN PGP PRIVATE KEY BLOCK-----\n\nlQOYBFakeFakeFake\n=AbCd\n\
+                   -----END PGP PRIVATE KEY BLOCK-----";
+        let root = tempfile::tempdir().expect("tempdir");
+        let path = root.path().join("workspace.yaml");
+        let block: Vec<String> = format!("my key:\n{key}")
+            .split('\n')
+            .map(|line| match line {
+                "" => String::new(),
+                line => format!("  {line}"),
+            })
+            .collect();
+        let content = format!(
+            "id: s1\nname: |-\n{}\nuser_named: false\n",
+            block.join("\n")
+        );
+        let name = |text: &str| {
+            let yaml: serde_yaml_ng::Value = serde_yaml_ng::from_str(text).expect("valid YAML");
+            yaml["name"].as_str().map(str::to_string)
+        };
+        assert_eq!(name(&content), Some(format!("my key:\n{key}")));
+        fs::write(&path, &content).expect("write");
+
+        redact_whole_files(
+            std::slice::from_ref(&path),
+            root.path(),
+            &needles(&[key.into()]),
+        );
+
+        let redacted = fs::read_to_string(&path).expect("read");
+        assert_eq!(redacted.len(), content.len());
+        assert_eq!(
+            name(&redacted),
+            Some(format!("my key:\n{}", mask_of(key, '*', true)))
+        );
     }
 
     /// GIVEN a writer appending numbered JSON lines, some holding the value, as
@@ -780,7 +1220,7 @@ mod tests {
                 }
             })
         };
-        redact_under(Agent::Codex, &job, root.path(), &QUICK);
+        redact_under(Agent::Codex, &job, root.path(), None, &QUICK);
         writer.join().expect("writer");
 
         let content = fs::read_to_string(&rollout).expect("read");
@@ -795,9 +1235,59 @@ mod tests {
         assert_eq!(numbers, (0..LINES as u64).collect::<Vec<_>>());
     }
 
+    /// GIVEN a Codex rollout line holding the value, which Codex copies into
+    /// its thread history after the line, while the rollout no longer grows
+    /// WHEN the helper runs
+    /// THEN the rollout and the copied row are both redacted.
+    #[cfg(unix)]
+    #[test]
+    fn redacts_codex_rows_copied_after_the_rollout_line() {
+        let root = tempfile::tempdir().expect("tempdir");
+        let home = tempfile::tempdir().expect("tempdir");
+        let rollout = root.path().join("rollout-2026-12-09T10-00-00-sess.jsonl");
+        let line = json!({"output": format!("ran {VALUE}")});
+        fs::write(&rollout, format!("{line}\n")).expect("write");
+        let database = home.path().join("thread_history_1.sqlite");
+        rusqlite::Connection::open(&database)
+            .expect("open")
+            .execute_batch("CREATE TABLE thread_items (thread_id TEXT, item_json TEXT);")
+            .expect("schema");
+        let mut job = job_for(&rollout, "sess", &[VALUE]);
+        job.agent = Agent::Codex.name().into();
+
+        let codex = {
+            let database = database.clone();
+            let item = line.to_string();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(50));
+                rusqlite::Connection::open(&database)
+                    .expect("open")
+                    .execute(
+                        "INSERT INTO thread_items VALUES ('sess', ?1)",
+                        rusqlite::params![item],
+                    )
+                    .expect("insert");
+            })
+        };
+        redact_under(Agent::Codex, &job, root.path(), Some(home.path()), &QUICK);
+        codex.join().expect("codex");
+
+        assert!(
+            !fs::read_to_string(&rollout)
+                .expect("read")
+                .contains("FakeValue")
+        );
+        let item: String = rusqlite::Connection::open(&database)
+            .expect("open")
+            .query_row("SELECT item_json FROM thread_items", [], |row| row.get(0))
+            .expect("item");
+        assert!(!item.contains("FakeValue"), "{item}");
+    }
+
     /// GIVEN a command standing in for the helper
     /// WHEN the hook spawns it with a job
     /// THEN it reads the job on stdin and leads a process group of its own.
+    #[cfg(unix)]
     #[test]
     fn spawn_detaches_and_pipes_the_job() {
         let dir = tempfile::tempdir().expect("tempdir");
@@ -821,5 +1311,82 @@ mod tests {
         let ids: Vec<&str> = ids.split_whitespace().collect();
         assert_eq!(ids.len(), 2, "{ids:?}");
         assert_eq!(ids[0], ids[1]);
+    }
+
+    /// What a child run of `helper_outlives_the_hook_without_its_output`
+    /// plays: the hook or the helper.
+    const ROLE: &str = "GGSHIELD_TEST_SESSION_REDACT_ROLE";
+    /// Where the helper copies the job it reads.
+    const JOB_OUT: &str = "GGSHIELD_TEST_SESSION_REDACT_JOB_OUT";
+    const HELPER_LIFETIME: Duration = Duration::from_secs(30);
+
+    /// The test binary, running only `helper_outlives_the_hook_without_its_output`.
+    fn this_test(role: &str) -> Command {
+        let module = module_path!().split_once("::").expect("crate prefix").1;
+        let mut command = Command::new(std::env::current_exe().expect("test binary"));
+        command
+            .args([
+                "--exact",
+                &format!("{module}::helper_outlives_the_hook_without_its_output"),
+                "--nocapture",
+            ])
+            .env(ROLE, role);
+        command
+    }
+
+    /// GIVEN an agent that reads a hook's stdout and stderr to their end
+    /// WHEN the hook starts a helper that outlives it, then exits
+    /// THEN the agent reads both ends at once, and the helper gets its job.
+    #[test]
+    fn helper_outlives_the_hook_without_its_output() {
+        match std::env::var(ROLE).as_deref() {
+            Ok("hook") => {
+                spawn(this_test("helper"), b"the job").expect("spawn");
+                return;
+            }
+            Ok("helper") => {
+                let mut job = Vec::new();
+                io::stdin().read_to_end(&mut job).expect("job");
+                fs::write(std::env::var_os(JOB_OUT).expect("job out"), job).expect("write");
+                std::thread::sleep(HELPER_LIFETIME);
+                return;
+            }
+            _ => {}
+        }
+        let dir = tempfile::tempdir().expect("tempdir");
+        let job_out = dir.path().join("job");
+        let start = Instant::now();
+        let mut hook = this_test("hook")
+            .env(JOB_OUT, &job_out)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("hook");
+        let mut output = Vec::new();
+        hook.stdout
+            .take()
+            .expect("stdout")
+            .read_to_end(&mut output)
+            .expect("stdout");
+        hook.stderr
+            .take()
+            .expect("stderr")
+            .read_to_end(&mut output)
+            .expect("stderr");
+        assert!(
+            start.elapsed() < HELPER_LIFETIME / 2,
+            "the hook's output stayed open for {:?}",
+            start.elapsed()
+        );
+        assert!(hook.wait().expect("wait").success());
+
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while fs::read(&job_out).ok().as_deref() != Some(b"the job".as_slice())
+            && Instant::now() < deadline
+        {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert_eq!(fs::read(&job_out).expect("job"), b"the job");
     }
 }

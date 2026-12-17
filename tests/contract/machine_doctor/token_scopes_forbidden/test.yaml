@@ -1,0 +1,7 @@
+# The token call is refused (403): authentication passes, the scopes cannot
+# be read.
+command: ['machine', 'doctor']
+env:
+  GG_SYSTEM_DATA_DIR: '{{data}}/system'
+# api_calls.yaml is hand-written: the real API never gives this answer to a valid key.
+record_api: false

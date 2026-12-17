@@ -1,0 +1,13 @@
+# -o appends the token to an existing file, keeping its content.
+command:
+  [
+    honeytoken,
+    create,
+    --type,
+    AWS,
+    --name,
+    contract-honeytoken,
+    -o,
+    '{{work}}/honeytoken.env',
+  ]
+record_api: false

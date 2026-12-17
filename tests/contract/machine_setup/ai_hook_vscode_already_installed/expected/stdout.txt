@@ -1,0 +1,4 @@
+AI hooks
+Configuring ggshield AI hooks for 1 assistant: VSCode
+VSCode hooks already installed in {{home}}/.copilot/hooks/hooks.json
+Endpoints: skipped (disabled by GGSHIELD_NO_ENDPOINT_REGISTRATION)

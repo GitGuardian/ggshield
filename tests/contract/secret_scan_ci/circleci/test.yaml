@@ -1,0 +1,18 @@
+# CircleCI gives a range: CIRCLE_RANGE is scanned as is.
+setup:
+  - [git, init, -q]
+  - [git, init, -q, --bare, '{{tmp}}/remote.git']
+  - [git, remote, add, origin, '{{tmp}}/remote.git']
+  - [git, add, notes.txt]
+  - [git, commit, -q, -m, base]
+  - [git, push, -q, origin, main]
+  - [git, checkout, -q, -b, feature]
+  - [git, add, CHANGELOG.md]
+  - [git, commit, -q, -m, add changelog]
+  - [git, add, config.env]
+  - [git, commit, -q, -m, add config]
+env:
+  CIRCLECI: 'true'
+  CIRCLE_RANGE: 6eaad3d9b1268c8baa4ae402594ddd467d48f700..db1f1e9e5106a08503f66ee9b5e1fd179cee0d9c
+  CIRCLE_SHA1: db1f1e9e5106a08503f66ee9b5e1fd179cee0d9c
+command: [secret, scan, ci]

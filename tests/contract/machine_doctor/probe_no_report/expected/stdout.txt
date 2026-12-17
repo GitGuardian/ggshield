@@ -1,0 +1,5 @@
+Probing the Claude Code hook: {{work}}/bin/ggshield secret scan ai-hook
+
+  ✗ Hook started: the hook ran but reported no step: a ggshield without --probe support. Run `ggshield machine setup` to repoint it.
+
+This proves the hook can scan from this shell, not that Claude Code runs it, and Claude Code may run it with another PATH or proxy.

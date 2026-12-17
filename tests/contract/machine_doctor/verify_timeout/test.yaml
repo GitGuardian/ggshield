@@ -1,0 +1,3 @@
+# --verify prints a one-time code, waits one second for the hook to scan it,
+# then fails with the likely causes. The code is random: stdout is matched.
+command: ['machine', 'doctor', '--verify', 'claude-code', '--timeout', '1']

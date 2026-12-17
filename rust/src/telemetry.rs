@@ -117,25 +117,57 @@ impl Telemetry {
     }
 }
 
-/// Returns the hostname of the machine, which hook commands send with their scan
-/// requests so that GitGuardian registers their users. `None` if the
-/// `endpoint_registration` setting is false, if `GGSHIELD_NO_ENDPOINT_REGISTRATION`
-/// is set, or on a CI runner. The error is an invalid setting.
-pub fn machine_hostname(sources: &Sources) -> Result<Option<String>, Error> {
+/// Whether endpoint registration is on, or why it is off.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RegistrationOptOut {
+    /// Nothing turns it off.
+    None,
+    /// A setting turned it off: `GGSHIELD_NO_ENDPOINT_REGISTRATION`, or
+    /// `endpoint_registration: false` in a config file. Holds the name shown to
+    /// the user.
+    DisabledBy(&'static str),
+    /// ggshield runs on a CI runner, which is not an endpoint.
+    Ci,
+}
+
+/// Returns why endpoint registration is off, if it is. The
+/// variable `GGSHIELD_NO_ENDPOINT_REGISTRATION`, when it is not empty, wins over
+/// the config key, which wins over the CI detection. The error is an invalid
+/// setting.
+pub fn registration_opt_out(sources: &Sources) -> Result<RegistrationOptOut, Error> {
+    let is_set = |name: &'static str| -> Result<bool, Error> {
+        let value = sources.setting::<String, _>(Setting::new().variable(name))?;
+        Ok(value.value().is_some_and(|value| !value.is_empty()))
+    };
+    if is_set("GGSHIELD_NO_ENDPOINT_REGISTRATION")? {
+        return Ok(RegistrationOptOut::DisabledBy(
+            "GGSHIELD_NO_ENDPOINT_REGISTRATION",
+        ));
+    }
     let registration = sources.flag(
         Setting::new()
             .key("endpoint_registration")
             .default_value(true),
     );
-    let is_set = |name: &'static str| -> Result<bool, Error> {
-        let value = sources.setting::<String, _>(Setting::new().variable(name))?;
-        Ok(value.value().is_some_and(|value| !value.is_empty()))
-    };
-    let mut on_ci = false;
-    for name in CI_VARIABLES {
-        on_ci = on_ci || is_set(name)?;
+    if !*registration.value() {
+        return Ok(RegistrationOptOut::DisabledBy(
+            "endpoint_registration: false",
+        ));
     }
-    if !*registration.value() || is_set("GGSHIELD_NO_ENDPOINT_REGISTRATION")? || on_ci {
+    for name in CI_VARIABLES {
+        if is_set(name)? {
+            return Ok(RegistrationOptOut::Ci);
+        }
+    }
+    Ok(RegistrationOptOut::None)
+}
+
+/// Returns the hostname of the machine, which hook commands send with their scan
+/// requests so that GitGuardian registers their users. `None` if
+/// `GGSHIELD_NO_ENDPOINT_REGISTRATION` is set, if the `endpoint_registration`
+/// setting is false, or on a CI runner. The error is an invalid setting.
+pub fn machine_hostname(sources: &Sources) -> Result<Option<String>, Error> {
+    if registration_opt_out(sources)? != RegistrationOptOut::None {
         return Ok(None);
     }
     let hostname = Hostname::current().map_or_else(|| UNKNOWN.to_owned(), |name| name.to_string());

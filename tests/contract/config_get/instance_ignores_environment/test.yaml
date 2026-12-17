@@ -1,0 +1,4 @@
+# GITGUARDIAN_INSTANCE is not read for the instance key: the value of the global user config is printed.
+command: [config, get, instance]
+env:
+  GITGUARDIAN_INSTANCE: 'https://other.example.com'

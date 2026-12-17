@@ -1,0 +1,5 @@
+# Global hooks current, Claude Code hook configured, token with every scope
+# the configured protections need: every check passes, exit code 0.
+command: ['machine', 'doctor']
+env:
+  GG_SYSTEM_DATA_DIR: '{{data}}/system'

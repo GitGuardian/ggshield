@@ -1,0 +1,2 @@
+# An instance that is not a string in the user config fails the command.
+command: [config, get, instance]

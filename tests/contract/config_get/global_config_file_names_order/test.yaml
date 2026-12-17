@@ -1,0 +1,2 @@
+# The global user config is read from .gitguardian when it exists, not from .gitguardian.yaml.
+command: [config, get, instance]

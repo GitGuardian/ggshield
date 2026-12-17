@@ -1,0 +1,7 @@
+exit_code: 0
+stdout: full
+stderr: full
+files:
+  home/.copilot/hooks/hooks.json: data
+file_modes:
+  home/.copilot/hooks/hooks.json: '0644'

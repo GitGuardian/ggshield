@@ -1,0 +1,5 @@
+# In a subfolder of a git repository, a config in the current folder is not read: only the root of the repository is searched.
+command: [config, get, instance]
+setup:
+  - [git, init]
+cwd: sub

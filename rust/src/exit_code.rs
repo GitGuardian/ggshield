@@ -1,6 +1,9 @@
 //! The exit codes of ggshield, and how the configuration of a command changes them.
+use crate::ai_agent::AgentSettingsError;
 use crate::config::{Boolish, Setting, Sources};
 use crate::error::{Cause, Error};
+use crate::git::GitError;
+use crate::git_hooks::GitHookError;
 
 /// The exit codes of the ggshield command
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -17,13 +20,22 @@ pub enum ExitCode {
     NoUsableMachineToken,
     GenericFailure,
     Aborted,
+    /// A git hook could not be installed because its directory or its script
+    /// could not be read or written, or git failed.
+    GitHookFailure,
+    /// A step of `machine setup` failed, or a file it changes cannot be read.
+    SetupFailure,
 }
 
 impl From<ExitCode> for i32 {
     fn from(code: ExitCode) -> Self {
         match code {
             ExitCode::Success => 0,
-            ExitCode::ScanFoundProblems | ExitCode::HookInputFailure | ExitCode::Aborted => 1,
+            ExitCode::ScanFoundProblems
+            | ExitCode::HookInputFailure
+            | ExitCode::Aborted
+            | ExitCode::GitHookFailure
+            | ExitCode::SetupFailure => 1,
             ExitCode::UsageFailure | ExitCode::HookBlock => 2,
             ExitCode::AuthenticationFailure => 3,
             ExitCode::ServerUnavailable => 4,
@@ -126,6 +138,20 @@ impl ExitCodePolicy {
                 }
             }
             Cause::HookInput(_) => ExitCode::HookInputFailure,
+            Cause::SetupStepFailures(_)
+            | Cause::AgentSettings(
+                AgentSettingsError::File(_) | AgentSettingsError::Folder { .. },
+            ) => ExitCode::SetupFailure,
+            Cause::AgentSettings(
+                AgentSettingsError::Parse { .. } | AgentSettingsError::Update { .. },
+            ) => ExitCode::GenericFailure,
+            Cause::GitHook(GitHookError::IsDirectory(_)) => ExitCode::UsageFailure,
+            Cause::GitHook(
+                GitHookError::AlreadyExists(_) | GitHookError::Git(GitError::NotFound(_)),
+            ) => ExitCode::GenericFailure,
+            Cause::GitHook(
+                GitHookError::Git(_) | GitHookError::FileSystem(_) | GitHookError::Write { .. },
+            ) => ExitCode::GitHookFailure,
             Cause::Unauthorized
             | Cause::MissingApiKey
             | Cause::AuthenticationExpired(_)

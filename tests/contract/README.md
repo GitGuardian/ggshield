@@ -36,7 +36,7 @@ the run (the cache folder is left out). In a `.git` folder, only `config` and
 `expected.yaml` under `deleted_files`. Only text files are supported: a command
 that writes a binary file fails the test (no ported command does).
 For text files, `expected.yaml` lists a compare mode per file under `files:`,
-set by `--record`: `data` for `.yaml`, `.yml` and `.json` (parsed and compared
+set by `--record`: `data` for `.yaml`, `.yml`, `.json` and `.toml` (parsed and compared
 as data, so formatting, key order and comments don't matter), `full` for the
 others (exact text, after placeholders). Change a mode by hand when needed (e.g.
 `full` to check a rewritten config keeps its comments); re-recording keeps it. The permissions of each written
@@ -252,7 +252,11 @@ as a self-hosted instance. The mock removes the prefix, and `api_calls.yaml`
 stores paths without it. They must match `api_calls.yaml` (method, path, query,
 JSON body), in any order; an unexpected or missing call fails the test. Two
 forms that the API reads alike are equal: `True` and `true` in a query parameter,
-and a null member and a missing member in a JSON body. The headers a call
+and a null member and a missing member in a JSON body. For a value the command
+generates, such as a random name, a JSON body string written
+`"{{match:<regex>}}"` in `api_calls.yaml` matches any string the regex fully
+matches (`"{{match:ggshield-[A-Za-z0-9]{8}}}"`); `--record-api` saves the value
+sent, so the pattern is written by hand. The headers a call
 lists are checked too: a value is compared exactly (`Token {{api_key}}`
 for the fake key), `'*'` only requires the header to be present, `null` requires it to be absent
 (`--record-api` writes `null` for the `absence_recorded` headers of

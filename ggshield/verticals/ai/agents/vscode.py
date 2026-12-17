@@ -83,6 +83,10 @@ class VSCode(Agent):
         # (extensions/copilot/.../hookResultProcessor.ts).
         return event_type in (EventType.PRE_TOOL_USE, EventType.POST_TOOL_USE)
 
+    def only_the_user_reads_the_message(self, event_type: EventType) -> bool:
+        # `continue: false` stops the run before any model turn.
+        return event_type == EventType.USER_PROMPT
+
     def output_result(self, result: HookResult) -> int:
         response = {}
         if result.block:

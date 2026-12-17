@@ -1,0 +1,13 @@
+# -o writes the token to a file that does not exist yet.
+command:
+  [
+    honeytoken,
+    create,
+    --type,
+    AWS,
+    --name,
+    contract-honeytoken,
+    -o,
+    '{{work}}/honeytoken.env',
+  ]
+record_api: false

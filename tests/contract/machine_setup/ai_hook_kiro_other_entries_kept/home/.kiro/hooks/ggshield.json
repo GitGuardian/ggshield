@@ -1,0 +1,13 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "lint",
+      "trigger": "Stop",
+      "action": {
+        "type": "command",
+        "command": "./lint.sh"
+      }
+    }
+  ]
+}

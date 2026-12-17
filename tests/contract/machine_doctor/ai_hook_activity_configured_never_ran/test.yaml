@@ -1,0 +1,6 @@
+# Setup configured Claude Code's hook, which has not run since: the activity
+# check passes with "configured, never ran".
+command: ['machine', 'doctor']
+env:
+  GG_SYSTEM_DATA_DIR: '{{data}}/system'
+  GG_CACHE_DIR: '{{data}}/cache'

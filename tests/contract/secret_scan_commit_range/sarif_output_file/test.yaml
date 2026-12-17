@@ -1,0 +1,9 @@
+# --format sarif -o: the report is written to the file, nothing on stdout.
+setup:
+  - [git, init, -q]
+  - [git, add, notes.txt]
+  - [git, commit, -q, -m, base]
+  - [git, add, config.env]
+  - [git, commit, -q, -m, add config]
+command:
+  [secret, scan, commit-range, --format, sarif, -o, report.sarif, HEAD~1..HEAD]

@@ -70,3 +70,53 @@ def test_requests_the_api_reads_alike_are_the_same_request() -> None:
 
     assert same.key() == recorded.key()
     assert other.key() != recorded.key()
+
+
+def test_a_match_pattern_accepts_the_values_its_regex_matches() -> None:
+    """
+    GIVEN a recorded call whose JSON body has a `{{match:...}}` pattern
+    WHEN requests are compared with it
+    THEN one whose value the regex fully matches is the call, and one with another
+    value, or with another member that differs, is not
+    """
+    recorded = Request(
+        method="POST",
+        uri="/v1/honeytokens",
+        body='{"name": "{{match:ggshield-[A-Za-z0-9]{8}}}", "type": "AWS"}',
+    )
+
+    def request(name: str, type_: str = "AWS") -> Request:
+        return Request(
+            method="POST",
+            uri="/v1/honeytokens",
+            body=f'{{"name": "{name}", "type": "{type_}"}}',
+        )
+
+    assert recorded.matches(request("ggshield-aB3dE6gH"))
+    assert not recorded.matches(request("ggshield-aB3dE6gH9"))
+    assert not recorded.matches(request("other-aB3dE6gH"))
+    assert not recorded.matches(request("ggshield-aB3dE6gH", "GCP"))
+
+
+def test_a_mismatch_next_to_a_match_pattern_shows_only_the_real_difference() -> None:
+    """
+    GIVEN a recorded call with a `{{match:...}}` pattern, and a request whose
+    value the pattern accepts but whose other member differs
+    WHEN the mismatch is explained
+    THEN the diff shows the differing member, not the accepted value
+    """
+    recorded = Request(
+        method="POST",
+        uri="/v1/honeytokens",
+        body='{"name": "{{match:ggshield-.*}}", "type": "AWS"}',
+    )
+    actual = Request(
+        method="POST",
+        uri="/v1/honeytokens",
+        body='{"name": "ggshield-xyz", "type": "GCP"}',
+    )
+
+    explanation = api_calls.explain_mismatch(actual, recorded)
+
+    assert "GCP" in explanation
+    assert "ggshield-xyz" not in explanation

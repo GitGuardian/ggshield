@@ -10,6 +10,7 @@ use std::sync::LazyLock;
 use std::thread::{JoinHandle, spawn};
 use std::time::Duration;
 
+use gg_fs::paths::canonicalize;
 use gg_fs::{FindOptions, ReadOptions, find_executable, find_executable_with, read_with};
 use regex::Regex;
 use tracing::debug;
@@ -29,10 +30,11 @@ static REMOTE_FETCH_LINE: LazyLock<Regex> =
 
 /// The options and environment every git command runs with.
 ///
-/// Every command runs with `core.quotePath=false` and `safe.directory=*`, with
-/// messages in English, and without the global and system git config. The
-/// global config is replaced with the file of `GitOptions::global_config`, if it
-/// is set.
+/// Every command runs with `core.quotePath=false` and `safe.directory=*` and
+/// with messages in English. The commands of a `Repository` run without the
+/// global and system git config: the global config is replaced with the file of
+/// `GitOptions::global_config`, if it is set. The commands of a `UserConfig` read
+/// the git config that git finds itself.
 #[derive(Debug)]
 pub struct Git {
     options: GitOptions,
@@ -93,9 +95,24 @@ pub enum Tree<'reference> {
 /// A git repository, the git executable, and the directory its git commands run
 /// in.
 pub struct Repository<'git> {
+    runner: Runner<'git>,
+}
+
+/// Runs the git executable in a directory, with the options of a `Git`.
+pub(super) struct Runner<'git> {
     git: &'git Git,
     executable: PathBuf,
     directory: PathBuf,
+    config: ConfigFiles,
+}
+
+/// The git config files that the commands of a `Runner` read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum ConfigFiles {
+    /// The config of the repository, and the global config of `GitOptions`.
+    Isolated,
+    /// The files that git finds itself, as for the person who runs it.
+    User,
 }
 
 impl Git {
@@ -118,14 +135,10 @@ impl Git {
     /// used. Fails if no git is found, or if the git found is in the current
     /// directory and the current directory is not on the PATH.
     pub fn repository(&self, directory: &Path) -> Result<Repository<'_>, GitError> {
-        let executable = look_up_git()?;
-        debug!(executable = %executable.display(), "found git");
         let repository = Repository {
-            git: self,
-            executable,
-            directory: directory.to_path_buf(),
+            runner: Runner::new(self, directory.to_path_buf(), ConfigFiles::Isolated)?,
         };
-        match repository.run(["rev-parse", "--git-dir"]) {
+        match repository.runner.run(["rev-parse", "--git-dir"]) {
             Ok(_) => Ok(repository),
             Err(GitError::Failed { .. }) => Err(GitError::NotARepository),
             Err(error) => Err(error),
@@ -134,9 +147,30 @@ impl Git {
 }
 
 impl Repository<'_> {
+    /// The value of `key` in the config of the repository only, or `None` if it
+    /// is unset.
+    pub fn local_config_value(&self, key: &str) -> Result<Option<String>, GitError> {
+        config_value(self.runner.run(["config", "--local", "--get", key]))
+    }
+
+    /// The root of the working tree, or the git directory of a bare repository.
+    pub fn root(&self) -> Result<PathBuf, GitError> {
+        match self.runner.run(["rev-parse", "--show-toplevel"]) {
+            Ok(top_level) => Ok(PathBuf::from(top_level)),
+            Err(GitError::Failed { .. }) => {
+                let git_dir = self
+                    .runner
+                    .directory
+                    .join(self.runner.run(["rev-parse", "--git-dir"])?);
+                canonicalize(git_dir).map_err(|error| GitError::Io(io::Error::other(error)))
+            }
+            Err(error) => Err(error),
+        }
+    }
+
     /// Whether `reference` names an object, such as `MERGE_HEAD` during a merge.
     pub fn has_reference(&self, reference: &str) -> Result<bool, GitError> {
-        match self.run(["rev-parse", "--verify", "-q", reference]) {
+        match self.runner.run(["rev-parse", "--verify", "-q", reference]) {
             Ok(_) => Ok(true),
             Err(GitError::Failed { .. }) => Ok(false),
             Err(error) => Err(error),
@@ -146,7 +180,7 @@ impl Repository<'_> {
     /// The paths of the staged changes, relative to the root of the working
     /// tree.
     pub fn staged_paths(&self) -> Result<Vec<String>, GitError> {
-        let output = self.run(["diff", "--name-only", "--staged", "-z"])?;
+        let output = self.runner.run(["diff", "--name-only", "--staged", "-z"])?;
         Ok(nul_terminated(&output).map(str::to_string).collect())
     }
 
@@ -166,7 +200,7 @@ impl Repository<'_> {
                 }
             };
             arguments.extend(batch.iter().map(String::as_str));
-            let output = self.run(&arguments)?;
+            let output = self.runner.run(&arguments)?;
             for line in nul_terminated(&output) {
                 let Some((path, sha)) = path_and_field(line, sha_field) else {
                     return Err(GitError::UnexpectedOutput(arguments.join(" ")));
@@ -186,12 +220,14 @@ impl Repository<'_> {
     pub fn staged_patch(&self, paths: &[String]) -> Result<String, GitError> {
         let mut arguments = vec!["diff", "--staged", "--raw", "-z", "--patch", "--"];
         arguments.extend(paths.iter().map(String::as_str));
-        self.run(&arguments)
+        self.runner.run(&arguments)
     }
 
     /// The author, date and changed files of `commit`, from `git show --raw -z`.
     pub fn commit_information(&self, commit: &str) -> Result<CommitInformation, GitError> {
-        let output = self.run(["show", "--raw", "-z", "--end-of-options", commit])?;
+        let output = self
+            .runner
+            .run(["show", "--raw", "-z", "--end-of-options", commit])?;
         parse_commit_information(&output).map_err(|source| GitError::InvalidPatch {
             revision: commit.to_string(),
             source,
@@ -211,7 +247,7 @@ impl Repository<'_> {
             }
             arguments.push(&file.path);
         }
-        self.run(&arguments)
+        self.runner.run(&arguments)
     }
 
     /// The commits of `revisions`, oldest first, as `git rev-list` lists them.
@@ -232,7 +268,7 @@ impl Repository<'_> {
         // Without paths after `--`, git names an unknown revision instead of an
         // ambiguous argument.
         arguments.push("--");
-        let output = self.output(&arguments)?;
+        let output = self.runner.output(&arguments)?;
         if !output.status.success() && output.stderr.contains("bad revision") {
             return Err(GitError::BadRevision(output.command_line));
         }
@@ -247,7 +283,7 @@ impl Repository<'_> {
         remote: &str,
     ) -> Result<Vec<String>, GitError> {
         let remotes = format!("--remotes={remote}");
-        let output = self.run([
+        let output = self.runner.run([
             "rev-list",
             commit,
             "--topo-order",
@@ -261,7 +297,7 @@ impl Repository<'_> {
     /// The fetch URL of the `origin` remote, or else of the last remote. `None`
     /// without a remote.
     pub fn remote_url(&self) -> Result<Option<String>, GitError> {
-        let output = self.run(["remote", "-v"])?;
+        let output = self.runner.run(["remote", "-v"])?;
         let mut url = None;
         for line in output.lines() {
             if let Some(captures) = REMOTE_FETCH_LINE.captures(line) {
@@ -273,11 +309,30 @@ impl Repository<'_> {
         }
         Ok(url.filter(|url| !url.is_empty()))
     }
+}
 
-    /// Runs git with `arguments` in the directory of the repository and returns
+impl Runner<'_> {
+    /// Looks git up on `PATH` and returns a runner in `directory` that reads
+    /// `config`. Fails if no git is found.
+    pub(super) fn new<'git>(
+        git: &'git Git,
+        directory: PathBuf,
+        config: ConfigFiles,
+    ) -> Result<Runner<'git>, GitError> {
+        let executable = look_up_git()?;
+        debug!(executable = %executable.display(), "found git");
+        Ok(Runner {
+            git,
+            executable,
+            directory,
+            config,
+        })
+    }
+
+    /// Runs git with `arguments` in the directory of the runner and returns
     /// its output, without the trailing whitespace. Bytes that are not UTF-8 are
     /// left out.
-    fn run<I, S>(&self, arguments: I) -> Result<String, GitError>
+    pub(super) fn run<I, S>(&self, arguments: I) -> Result<String, GitError>
     where
         I: IntoIterator<Item = S>,
         S: AsRef<OsStr>,
@@ -285,7 +340,7 @@ impl Repository<'_> {
         self.output(arguments)?.into_stdout()
     }
 
-    /// Runs git with `arguments` in the directory of the repository and returns
+    /// Runs git with `arguments` in the directory of the runner and returns
     /// what it printed, whether it succeeded or not. Fails if git cannot run or
     /// times out.
     fn output<I, S>(&self, arguments: I) -> Result<GitOutput, GitError>
@@ -313,11 +368,14 @@ impl Repository<'_> {
             .args(&arguments)
             .current_dir(&self.directory)
             .env("LANG", "C")
-            .env("GIT_CONFIG_GLOBAL", &self.git.options.global_config)
-            .env("GIT_CONFIG_SYSTEM", "")
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
+        if self.config == ConfigFiles::Isolated {
+            command
+                .env("GIT_CONFIG_GLOBAL", &self.git.options.global_config)
+                .env("GIT_CONFIG_SYSTEM", "");
+        }
         let mut child = command.spawn().map_err(GitError::Io)?;
         let stdout = read_in_background(child.stdout.take());
         let stderr = read_in_background(child.stderr.take());
@@ -397,6 +455,18 @@ fn read_in_background(pipe: Option<impl Read + Send + 'static>) -> JoinHandle<Ve
 /// Returns `bytes` as text, without the bytes that are not UTF-8.
 fn decode(bytes: &[u8]) -> String {
     bytes.utf8_chunks().map(|chunk| chunk.valid()).collect()
+}
+
+/// Returns the value that `git config --get` printed, or `None` if the command
+/// failed, as it does for a key that is unset.
+// The result is nested: `None` is an unset key, which the caller replaces with a
+// default, and an error is a git that could not run, which fails the command.
+pub(super) fn config_value(output: Result<String, GitError>) -> Result<Option<String>, GitError> {
+    match output {
+        Ok(value) => Ok(Some(value)),
+        Err(GitError::Failed { .. }) => Ok(None),
+        Err(error) => Err(error),
+    }
 }
 
 /// Returns the lines of `output` that are not empty.

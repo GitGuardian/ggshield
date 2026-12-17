@@ -1,0 +1,5 @@
+# No API key: authentication fails, the scopes cannot be read, exit code 1.
+command: ['machine', 'doctor']
+env:
+  GG_SYSTEM_DATA_DIR: '{{data}}/system'
+  GITGUARDIAN_API_KEY: null
