@@ -248,3 +248,66 @@ def test_create_files_from_paths(
     assert file.content == expected_content
 
     assert len(files) == 1
+
+
+@pytest.mark.parametrize(
+    ["filename", "content"],
+    [
+        pytest.param("python3.12", b"\x7fELF\x02\x01\x01" + bytes(57), id="elf"),
+        pytest.param("libfoo.so.1", b"\x7fELF\x02\x01\x01" + bytes(57), id="elf-lib"),
+        pytest.param(
+            "ls",
+            b"\xcf\xfa\xed\xfe\x0c\0\0\x01\0\0\0\0\x02\0\0\0" + bytes(16),
+            id="macho",
+        ),
+    ],
+)
+def test_create_files_from_paths_skips_executables(
+    tmp_path, filename: str, content: bytes
+):
+    """
+    GIVEN an executable whose name does not have a binary extension
+    WHEN calling create_files_from_paths() on it
+    THEN it is not returned as a File
+    AND it is listed in the binary paths
+    """
+    path = tmp_path / filename
+    path.write_bytes(content)
+
+    files, binary_paths = create_files_from_paths([path], exclusion_regexes=set())
+
+    assert files == []
+    assert binary_paths == [path]
+
+
+def test_create_files_from_paths_keeps_text_starting_like_an_executable(tmp_path):
+    """
+    GIVEN a GBK text file whose first characters are the bytes of a Mach-O magic number
+    WHEN calling create_files_from_paths() on it
+    THEN it is returned as a File
+    AND its content can be read
+    """
+    path = tmp_path / "test.conf"
+    path.write_bytes(b"\xcf\xfa\xed\xfe\npassword = 1\n")
+
+    files, binary_paths = create_files_from_paths([path], exclusion_regexes=set())
+
+    assert [x.path for x in files] == [path]
+    assert binary_paths == []
+    assert "password = 1" in files[0].content
+
+
+@pytest.mark.parametrize("encoding", ["utf-16", "utf-16-be", "utf-32"])
+def test_create_files_from_paths_keeps_utf16_and_utf32_files(tmp_path, encoding: str):
+    """
+    GIVEN a text file using an encoding which produces zero bytes
+    WHEN calling create_files_from_paths() on it
+    THEN it is returned as a File
+    """
+    path = tmp_path / "test.conf"
+    path.write_bytes(UNICODE_TEST_CONTENT.encode(encoding))
+
+    files, binary_paths = create_files_from_paths([path], exclusion_regexes=set())
+
+    assert [x.path for x in files] == [path]
+    assert binary_paths == []
