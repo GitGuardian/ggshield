@@ -56,6 +56,7 @@ pub fn register_endpoint(
     let Ok(client) = services
         .api_client(config, telemetry)
         .without_retries()
+        .without_redirects()
         .build()
     else {
         return FAILED.to_owned();

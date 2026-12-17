@@ -100,6 +100,7 @@ impl Services {
             token: None,
             required_scopes: &[],
             retry_policy: retry_policy(),
+            follow_redirects: true,
         }
     }
 
@@ -167,6 +168,7 @@ pub struct ApiClientBuilder<'a> {
     token: Option<&'a str>,
     required_scopes: &'a [ApiTokenScope],
     retry_policy: RetryPolicy,
+    follow_redirects: bool,
 }
 
 impl<'a> ApiClientBuilder<'a> {
@@ -195,6 +197,12 @@ impl<'a> ApiClientBuilder<'a> {
     /// twice. The check of the token still retries.
     pub fn without_retries(mut self) -> Self {
         self.retry_policy = RetryPolicy::new(0);
+        self
+    }
+
+    /// Returns a redirect as a response instead of following it.
+    pub fn without_redirects(mut self) -> Self {
+        self.follow_redirects = false;
         self
     }
 
@@ -327,8 +335,15 @@ impl<'a> ApiClientBuilder<'a> {
         let mut api_config = ApiConfig::with_api_url(&token, &api_url)
             .map_err(|error| Error::from(Cause::InvalidSetting(Box::new(error))))?;
         api_config.headers_mut().extend(telemetry.headers());
-        let client = Client::with_agent(api_config, self.services.agent.clone())
-            .with_retry_policy(retry_policy());
+        let agent = match self.follow_redirects {
+            true => self.services.agent.clone(),
+            false => tls::agent_without_redirects(
+                *self.config.insecure.value(),
+                self.config.ca_bundle.value().map(PathBuf::as_path),
+                self.config.api_timeout.value().duration(),
+            )?,
+        };
+        let client = Client::with_agent(api_config, agent).with_retry_policy(retry_policy());
         Ok((client, token))
     }
 }
