@@ -53,10 +53,10 @@ The Linux packages run on glibc 2.17 (RHEL 7) or newer, although they are built 
 
 - `uv sync` gets `--python-platform <arch>-manylinux_2_17`, so the bundle gets manylinux2014 wheels.
 - The Rust dispatcher is built with `cargo zigbuild --target <triple>.2.17`. `cargo-zigbuild` and `ziglang` come from the `standalone` dependency group.
-- The `build` step fails if a file in the bundle needs a newer glibc, or a newer libstdc++ than RHEL 7's. It uses `objdump`, from binutils.
+- The `build` step fails if a file in the bundle needs a newer glibc, libstdc++ or libgcc_s than RHEL 7's. It uses `objdump`, from binutils.
 - The `rhel7_package_smoke_test` job installs the rpm in CentOS 7.
 
-On RHEL 7, the system git (1.8.3) is too old for the commands that read git history: they pass `--end-of-options` (git 2.24) or `ls-files --recurse-submodules` (git 2.11). `secret scan repo`, `commit-range` and `path --use-gitignore` fail, and `pre-push` scans nothing. `secret scan path`, `pre-commit` and `machine scan` work.
+On RHEL 7, the system git (1.8.3) is too old for the commands that read git history or refs: they pass `--end-of-options` (git 2.24) or `ls-files --recurse-submodules` (git 2.11). Only `secret scan path` without `--use-gitignore`, `secret scan pre-commit` outside a merge, and `machine scan` work. `pre-push` exits without scanning.
 
 ## Signing
 

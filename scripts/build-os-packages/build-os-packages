@@ -238,8 +238,8 @@ step_build() {
     smoke_check_bundle
 }
 
-# Fail if any ELF file in the bundle needs a glibc or libstdc++ newer than RHEL
-# 7's. A dependency bump can silently pull in a wheel built for a newer glibc,
+# Fail if any ELF file in the bundle needs a glibc, libstdc++ or libgcc_s newer
+# than RHEL 7's. A dependency bump can silently pull in a wheel built for a newer glibc,
 # which only breaks on the oldest distros we support.
 check_glibc_floor() {
     info "Checking that the bundle runs with glibc $GLIBC_FLOOR"
@@ -255,11 +255,12 @@ check_glibc_floor() {
         # including ones no symbol uses (e.g. GLIBC_ABI_DT_RELR)
         for ref in $(printf '%s\n' "$refs" \
                 | sed -n '/^Version References:/,/^$/p' \
-                | grep -oE '(GLIBC|GLIBCXX|CXXABI)_[A-Z0-9_.]+' | sort -u) ; do
+                | grep -oE '(GLIBC|GLIBCXX|CXXABI|GCC)_[A-Z0-9_.]+' | sort -u) ; do
             case "$ref" in
             GLIBC_2.*) max=GLIBC_$GLIBC_FLOOR ;;
             GLIBCXX_3.4*) max=GLIBCXX_3.4.19 ;;
             CXXABI_1.3*) max=CXXABI_1.3.7 ;;
+            GCC_[0-9]*) max=GCC_4.8.0 ;;
             *) max="" ;;
             esac
             if [ -n "$max" ] && [ "$(printf '%s\n%s\n' "$ref" "$max" | sort -V | tail -1)" = "$max" ] ; then
@@ -270,7 +271,7 @@ check_glibc_floor() {
         done
     done < <(find "$PYINSTALLER_OUTPUT_DIR" -type f -print0)
     if [ $fail -ne 0 ] ; then
-        die "Some files need a newer glibc or libstdc++ than RHEL 7 has. Check \
+        die "Some files need a newer glibc, libstdc++ or libgcc_s than RHEL 7 has. Check \
 that dependencies were installed with --python-platform *-manylinux_${GLIBC_FLOOR/./_}."
     fi
 }
