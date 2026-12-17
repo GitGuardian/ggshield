@@ -1,0 +1,69 @@
+{
+  "$schema": "https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json",
+  "runs": [
+    {
+      "results": [
+        {
+          "level": "error",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "file://{{work}}/my%20dir/config.env"
+                },
+                "region": {
+                  "endColumn": 62,
+                  "endLine": 1,
+                  "startColumn": 22,
+                  "startLine": 1
+                }
+              }
+            }
+          ],
+          "message": {
+            "markdown": "Secret detected: [Generic High Entropy Secret](https://docs.gitguardian.com/secrets-detection/secrets-detection-engine/detectors/generics/generic_high_entropy_secret)\nSecret found in vault: No\nMatches:\n- [apikey](0)",
+            "text": "Secret detected: Generic High Entropy Secret.\nMatches: [apikey](0)"
+          },
+          "partialFingerprints": {
+            "secret/v1": "00a48f033f342801618d08ab70903e7a44872edb27ef643acce698ddc6b7d4fe"
+          },
+          "relatedLocations": [
+            {
+              "id": 0,
+              "message": {
+                "text": "apikey"
+              },
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "file://{{work}}/my%20dir/config.env"
+                },
+                "region": {
+                  "endColumn": 62,
+                  "endLine": 1,
+                  "startColumn": 22,
+                  "startLine": 1
+                }
+              }
+            }
+          ],
+          "ruleId": "Generic High Entropy Secret"
+        }
+      ],
+      "tool": {
+        "driver": {
+          "informationUri": "https://github.com/GitGuardian/ggshield",
+          "name": "ggshield",
+          "organization": "GitGuardian",
+          "version": "{{ggshield_version}}"
+        },
+        "extensions": [
+          {
+            "name": "secret",
+            "version": "0.0.0-test"
+          }
+        ]
+      }
+    }
+  ],
+  "version": "2.1.0"
+}

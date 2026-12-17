@@ -1,0 +1,2 @@
+# The same, set with secret.ignored_detectors in the local config.
+command: [secret, scan, path, config.env]

@@ -1,0 +1,4 @@
+# --json with two paths: the id joins the absolute paths with a space. The
+# second file is empty, so it is not sent: the report lists every scanned
+# file, in the order the scans end.
+command: [secret, scan, path, --json, -y, config.env, empty.txt]

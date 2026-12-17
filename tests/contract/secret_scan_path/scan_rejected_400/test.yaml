@@ -1,0 +1,5 @@
+# The API rejects the document: the error names the file.
+command: [secret, scan, path, config.env]
+# api_calls.yaml is hand-written: no known document makes the API reject
+# a scan with a 400.
+record_api: false

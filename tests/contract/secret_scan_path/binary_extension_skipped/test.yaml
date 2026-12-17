@@ -1,0 +1,2 @@
+# A file with a binary extension is not scanned. Verbose mode lists it.
+command: [secret, scan, path, -v, -r, -y, src]

@@ -1,0 +1,2 @@
+# The same with --recursive.
+command: [secret, scan, path, -r, missing]

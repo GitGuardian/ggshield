@@ -1,0 +1,4 @@
+# --instance names the instance, without GITGUARDIAN_API_URL.
+env:
+  GITGUARDIAN_API_URL: null
+command: [secret, scan, path, config.env, --instance, '{{mock_url}}']

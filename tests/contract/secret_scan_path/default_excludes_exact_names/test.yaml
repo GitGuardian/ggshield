@@ -1,0 +1,4 @@
+# The default exclusions *.mdx*, *.storyboard* and top-1000.txt* need a
+# character after the name: page.mdx, Main.storyboard and top-1000.txt are
+# scanned.
+command: [secret, scan, path, -r, -y, .]

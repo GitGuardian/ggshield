@@ -27,6 +27,7 @@ from .api_calls import (
     check_headers,
     closest_entry,
     explain_mismatch,
+    reordered_answer,
 )
 
 
@@ -186,10 +187,11 @@ class ReplayMockServer(MockServer):
                         self.errors.append(
                             f"{request.method.upper()} {request.uri}: {error}"
                         )
+                    body = reordered_answer(call.request, request, call.response.body)
                     return Response(
                         status=call.response.status,
                         headers=call.response.headers,
-                        body=_expanded(call.response.body, self.expand),
+                        body=_expanded(body, self.expand),
                     )
             message = f"Request not in api_calls.yaml:\n  {request.describe()}"
             closest = closest_entry(request, [c.request for c in self._remaining])

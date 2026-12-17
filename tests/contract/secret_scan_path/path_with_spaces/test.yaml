@@ -1,0 +1,2 @@
+# A path with spaces, in a folder with spaces.
+command: [secret, scan, path, my dir/my file.env]

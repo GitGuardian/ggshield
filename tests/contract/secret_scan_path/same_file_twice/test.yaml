@@ -1,0 +1,2 @@
+# The same file given twice is scanned once.
+command: [secret, scan, path, config.env, ./config.env]

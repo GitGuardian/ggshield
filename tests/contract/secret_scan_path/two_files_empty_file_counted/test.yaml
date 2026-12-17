@@ -1,0 +1,5 @@
+# The confirmation counts the empty file too, which is then not sent.
+stdin: 'y
+
+  '
+command: [secret, scan, path, config.env, empty.txt]

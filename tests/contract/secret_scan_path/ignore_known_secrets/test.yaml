@@ -1,0 +1,5 @@
+# --ignore-known-secrets with a known secret: exit code 0.
+command: [secret, scan, path, --ignore-known-secrets, config.env]
+# api_calls.yaml is hand-written: a recording needs a workspace that
+# knows the test secret.
+record_api: false

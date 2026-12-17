@@ -3,8 +3,10 @@
 import json
 from pathlib import Path
 
+import pytest
 import requests
 
+from tests.contract.harness import text
 from tests.contract.harness.api_calls import Call, Request, Response
 from tests.contract.harness.mock_server import (
     MockServer,
@@ -268,3 +270,101 @@ def test_replayed_answer_gets_real_values() -> None:
         response = requests.get(f"{mock.url}/exposed/v1/health", timeout=10)
 
     assert response.json() == {"project": f"{work}\\proj"}
+
+
+def _two_documents_call(status: int, answer: str) -> Call:
+    documents = [
+        {"filename": "a", "document": "one"},
+        {"filename": "b", "document": "two"},
+    ]
+    return Call(
+        request=Request(method="POST", uri="/v1/multiscan", body=json.dumps(documents)),
+        response=Response(status=status, body=answer),
+    )
+
+
+def test_replayed_scan_answer_follows_the_order_of_the_request() -> None:
+    """
+    GIVEN a recorded scan of the documents a and b, with one result for each
+    WHEN the command sends b, then a
+    THEN the request matches, and the command gets the result of b, then of a
+    """
+    answer = json.dumps([{"policy_break_count": 1}, {"policy_break_count": 0}])
+    with ReplayMockServer([_two_documents_call(200, answer)]) as mock:
+        body = json.dumps(
+            [
+                {"filename": "b", "document": "two"},
+                {"filename": "a", "document": "one"},
+            ]
+        )
+        response = requests.post(
+            f"{mock.url}/exposed/v1/multiscan", data=body, timeout=10
+        )
+
+    assert mock.errors == []
+    assert mock.unused() == []
+    assert response.json() == [{"policy_break_count": 0}, {"policy_break_count": 1}]
+
+
+def test_replayed_scan_error_is_kept() -> None:
+    """
+    GIVEN a recorded scan of the documents a and b, answered with an error
+    WHEN the command sends b, then a
+    THEN the command gets the recorded error
+    """
+    answer = json.dumps({"detail": "Quota limit reached."})
+    with ReplayMockServer([_two_documents_call(403, answer)]) as mock:
+        body = json.dumps(
+            [
+                {"filename": "b", "document": "two"},
+                {"filename": "a", "document": "one"},
+            ]
+        )
+        response = requests.post(
+            f"{mock.url}/exposed/v1/multiscan", data=body, timeout=10
+        )
+
+    assert mock.errors == []
+    assert response.status_code == 403
+    assert response.json() == {"detail": "Quota limit reached."}
+
+
+@pytest.mark.parametrize("is_windows", [True, False])
+def test_scan_paths_with_backslashes_match_on_windows_only(
+    monkeypatch: pytest.MonkeyPatch, is_windows: bool
+) -> None:
+    """
+    GIVEN a recorded scan of {{work}}/a and {{work}}/b (on Linux or macOS)
+    WHEN the command sends {{work}}\\b, then {{work}}\\a, as Windows does
+    THEN on Windows the request matches and the results follow its order, and
+    elsewhere it is reported
+    """
+    monkeypatch.setattr(text, "IS_WINDOWS", is_windows)
+    recorded = [
+        {"filename": "{{work}}/a", "document": "one"},
+        {"filename": "{{work}}/b", "document": "two"},
+    ]
+    answer = json.dumps([{"policy_break_count": 1}, {"policy_break_count": 0}])
+    call = Call(
+        request=Request(method="POST", uri="/v1/multiscan", body=json.dumps(recorded)),
+        response=Response(status=200, body=answer),
+    )
+    with ReplayMockServer([call]) as mock:
+        body = json.dumps(
+            [
+                {"filename": "{{work}}\\b", "document": "two"},
+                {"filename": "{{work}}\\a", "document": "one"},
+            ]
+        )
+        response = requests.post(
+            f"{mock.url}/exposed/v1/multiscan", data=body, timeout=10
+        )
+
+    if is_windows:
+        assert mock.errors == []
+        assert response.json() == [
+            {"policy_break_count": 0},
+            {"policy_break_count": 1},
+        ]
+    else:
+        assert len(mock.errors) == 1

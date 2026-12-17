@@ -1,0 +1,3 @@
+# A file whose encoding cannot be detected is skipped with the reason.
+command: [secret, scan, path, data.dat]
+skip_on_windows: a file URL on Windows starts with file:///C:/, not file://{{work}}

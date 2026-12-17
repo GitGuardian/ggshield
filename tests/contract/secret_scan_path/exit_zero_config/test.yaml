@@ -1,0 +1,2 @@
+# The same, set with exit_zero in the local config.
+command: [secret, scan, path, config.env]

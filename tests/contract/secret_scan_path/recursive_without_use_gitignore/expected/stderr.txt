@@ -1,0 +1,5 @@
+Files to scan
+-------------
+- {{work}}/src/ignored.env
+Starting scan
+-------------

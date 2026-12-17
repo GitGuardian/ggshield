@@ -1,0 +1,2 @@
+# No path: usage error.
+command: [secret, scan, path]

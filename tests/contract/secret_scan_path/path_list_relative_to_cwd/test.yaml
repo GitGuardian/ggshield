@@ -1,0 +1,3 @@
+# The paths of a list are read from the current folder, not from the folder
+# of the list.
+command: [secret, scan, path, '@lists/paths.txt']

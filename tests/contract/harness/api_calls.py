@@ -33,7 +33,7 @@ from urllib.parse import parse_qsl, urlsplit
 import yaml
 
 from .files import read_utf8, write_utf8
-from .text import canonical_json, diff, indent
+from .text import canonical_json, comparable_data, diff, indent
 
 
 # Request header value meaning "must be present, any value"
@@ -42,6 +42,16 @@ ANY_VALUE = "*"
 # A JSON body string of a recorded call matching any string the regex fully
 # matches, for a value the command generates (a random name)
 _MATCH_PATTERN = re.compile(r"^\{\{match:(.*)\}\}$", re.DOTALL)
+
+# Scan endpoints and where their body holds the documents: None for a body that
+# is the list itself. ggshield can send the documents in any order (`secret scan
+# path` keeps the files in a set), so their order is not compared. The answer
+# holds one result per document, in the order of the documents: the replayed
+# answer follows the order of the request (reordered_answer).
+DOCUMENT_LISTS: Dict[str, Optional[str]] = {
+    "/v1/multiscan": None,
+    "/v1/scan/create-incidents": "documents",
+}
 
 
 @dataclass
@@ -103,23 +113,75 @@ class Request:
 
     def pretty_body(self) -> str:
         """The body as compared: JSON pretty-printed with sorted keys and without
-        null members, else as is."""
+        null members, with the documents of a scan endpoint sorted, else as is.
+        On Windows, \\ reads as / in the strings of a JSON body: ggshield sends
+        paths with \\ there, and recordings come from Linux or macOS."""
         if not self.body:
             return ""
         try:
-            return canonical_json(_without_null_members(json.loads(self.body)))
+            payload = comparable_data(_without_null_members(json.loads(self.body)))
         except ValueError:
             pass
+        else:
+            documents = self.documents()
+            if documents is not None:
+                payload = _with_documents(
+                    payload, self.path(), sorted(documents, key=canonical_json)
+                )
+            return canonical_json(payload)
         fields = form_fields(self.body)
         if fields is not None:
             return "".join(f"{name}={value}\n" for name, value in sorted(fields))
         return self.body if self.body.endswith("\n") else self.body + "\n"
+
+    def documents(self) -> Optional[List[Any]]:
+        """The documents of a request to a scan endpoint (DOCUMENT_LISTS), as
+        compared (pretty_body), or None for another request or body."""
+        if self.path() not in DOCUMENT_LISTS or not self.body:
+            return None
+        try:
+            payload = comparable_data(_without_null_members(json.loads(self.body)))
+        except ValueError:
+            return None
+        member = DOCUMENT_LISTS[self.path()]
+        if member is not None:
+            payload = payload.get(member) if isinstance(payload, dict) else None
+        return payload if isinstance(payload, list) else None
 
     def describe(self) -> str:
         text = f"{self.method.upper()} {self.uri}"
         if self.body:
             text += "\n  body:\n" + indent(self.pretty_body())
         return text
+
+
+def reordered_answer(entry: Request, actual: Request, body: str) -> str:
+    """`body`, the recorded answer to `entry`, with its results in the order of
+    the documents of `actual`, a request that matches `entry`. An answer that
+    is not one result per document, such as an error, is returned as is."""
+    recorded, sent = entry.documents(), actual.documents()
+    if recorded is None or sent is None or recorded == sent:
+        return body
+    try:
+        results = json.loads(body)
+    except ValueError:
+        return body
+    if not isinstance(results, list) or len(results) != len(recorded):
+        return body
+    # Equal documents get their results in the recorded order
+    positions: Dict[str, List[int]] = {}
+    for index, document in enumerate(recorded):
+        positions.setdefault(canonical_json(document), []).append(index)
+    return json.dumps(
+        [results[positions[canonical_json(document)].pop(0)] for document in sent]
+    )
+
+
+def _with_documents(payload: Any, path: str, documents: List[Any]) -> Any:
+    """`payload`, the body of a request to `path`, with `documents` in place of
+    its documents."""
+    member = DOCUMENT_LISTS[path]
+    return documents if member is None else {**payload, member: documents}
 
 
 def form_fields(body: str) -> Optional[List[Tuple[str, str]]]:

@@ -1,0 +1,4 @@
+# git is not on PATH: --use-gitignore fails.
+env:
+  PATH: '{{tmp}}/no-git'
+command: [secret, scan, path, --use-gitignore, -r, src]

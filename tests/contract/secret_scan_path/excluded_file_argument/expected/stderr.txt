@@ -1,0 +1,1 @@
+Error: An ignored file or directory cannot be scanned.

@@ -1,0 +1,5 @@
+# --with-incident-details needs the incidents:read scope: error before the scan.
+command: [secret, scan, path, --with-incident-details, --json, config.env]
+# api_calls.yaml is hand-written: a recording needs an API key without
+# the incidents:read scope.
+record_api: false

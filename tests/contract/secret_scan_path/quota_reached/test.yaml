@@ -1,0 +1,5 @@
+# The quota is reached on the scan request.
+command: [secret, scan, path, config.env]
+# api_calls.yaml is hand-written: a recording needs a workspace whose
+# quota is used up.
+record_api: false

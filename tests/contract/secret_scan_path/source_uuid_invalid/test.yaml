@@ -1,0 +1,2 @@
+# --source-uuid that is not a UUID: usage error.
+command: [secret, scan, path, --source-uuid, not-a-uuid, config.env]

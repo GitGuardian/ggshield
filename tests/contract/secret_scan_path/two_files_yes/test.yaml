@@ -1,0 +1,2 @@
+# Two files with -y: no confirmation.
+command: [secret, scan, path, -y, config.env, notes.txt]

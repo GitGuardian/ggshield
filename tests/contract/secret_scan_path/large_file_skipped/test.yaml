@@ -1,0 +1,6 @@
+# GG_MAX_DOC_SIZE=10 is smaller than the file: it is skipped with the reason,
+# and no scan request is sent.
+env:
+  GG_MAX_DOC_SIZE: '10'
+command: [secret, scan, path, config.env]
+skip_on_windows: a file URL on Windows starts with file:///C:/, not file://{{work}}

@@ -1,0 +1,6 @@
+# --with-incident-details --json: the details of the incident are fetched
+# and added to the report.
+command: [secret, scan, path, --with-incident-details, --json, config.env]
+# api_calls.yaml is hand-written: a recording needs a workspace with an
+# incident for the test secret.
+record_api: false

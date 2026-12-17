@@ -1,0 +1,4 @@
+# Outside a repository, exclusion patterns are relative to the current
+# folder: src/old.env does not match when the command runs in src.
+cwd: src
+command: [secret, scan, path, -r, -y, ., --exclude, src/old.env]
