@@ -1,0 +1,8 @@
+# --exit-zero: the secret is reported and the exit code is 0.
+setup:
+  - [git, init, -q]
+  - [git, add, notes.txt]
+  - [git, commit, -q, -m, base]
+  - [git, add, config.env]
+  - [git, commit, -q, -m, add config]
+command: [secret, scan, commit-range, --exit-zero, HEAD~1..HEAD]

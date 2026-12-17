@@ -1,0 +1,14 @@
+# A merge commit in the range, which changes no file of its own: the commits of
+# the merged branch are scanned.
+setup:
+  - [git, init, -q]
+  - [git, add, notes.txt]
+  - [git, commit, -q, -m, base]
+  - [git, checkout, -q, -b, feature]
+  - [git, add, config.env]
+  - [git, commit, -q, -m, add config]
+  - [git, checkout, -q, main]
+  - [git, add, CHANGELOG.md]
+  - [git, commit, -q, -m, add changelog]
+  - [git, merge, -q, --no-ff, -m, merge feature, feature]
+command: [secret, scan, commit-range, HEAD~1..HEAD]

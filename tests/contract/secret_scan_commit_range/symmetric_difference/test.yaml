@@ -1,0 +1,13 @@
+# main...feature: the commits of both branches since they forked are scanned,
+# the secret of feature and the clean commit of main.
+setup:
+  - [git, init, -q]
+  - [git, add, notes.txt]
+  - [git, commit, -q, -m, base]
+  - [git, checkout, -q, -b, feature]
+  - [git, add, config.env]
+  - [git, commit, -q, -m, add config]
+  - [git, checkout, -q, main]
+  - [git, add, CHANGELOG.md]
+  - [git, commit, -q, -m, add changelog]
+command: [secret, scan, commit-range, main...feature]

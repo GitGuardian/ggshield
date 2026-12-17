@@ -1,0 +1,8 @@
+# The last commit adds a file without secret: nothing is found, exit code 0.
+setup:
+  - [git, init, -q]
+  - [git, add, notes.txt]
+  - [git, commit, -q, -m, base]
+  - [git, add, CHANGELOG.md]
+  - [git, commit, -q, -m, add changelog]
+command: [secret, scan, commit-range, HEAD~1..HEAD]

@@ -1,0 +1,9 @@
+# A commit adds two binary files next to a text file: data.dat and logo.png are
+# not sent.
+setup:
+  - [git, init, -q]
+  - [git, add, notes.txt]
+  - [git, commit, -q, -m, base]
+  - [git, add, data.dat, logo.png, changes.txt]
+  - [git, commit, -q, -m, add files]
+command: [secret, scan, commit-range, HEAD~1..HEAD]
