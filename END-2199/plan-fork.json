@@ -1,0 +1,389 @@
+{
+  "schema_version": 1,
+  "policy_version": 1,
+  "policy_source": "base",
+  "event": {
+    "name": "pull_request",
+    "action": "synchronize",
+    "number": 1753
+  },
+  "base": "a1fc3c993bc6186d447ac409f895b6877f41493e",
+  "head": "d8b91518d144239d5c8c52483871b9371b3b2bb0",
+  "merge_base": "1efe2cb7c496fee2c1400d4cfc53989259a55f98",
+  "tested_merge": "6314c1be09f1e8cee9453d02a30b056fc749d2f3",
+  "trust": "fork",
+  "draft": false,
+  "mode": "narrow",
+  "full_reasons": [],
+  "files": [
+    {
+      "status": "M",
+      "path": "README.md",
+      "rule": "documentation"
+    },
+    {
+      "status": "A",
+      "path": "doc/token-and-instance-precedence.md",
+      "rule": "documentation"
+    }
+  ],
+  "checks": [
+    {
+      "id": "ci/lint",
+      "workflow": "ci.yml",
+      "candidate_saving": false,
+      "decision": "run",
+      "reason": "always runs: commit history and the ggshield secret scan hooks"
+    },
+    {
+      "id": "ci/functest_api",
+      "workflow": "ci.yml",
+      "candidate_saving": false,
+      "decision": "inapplicable",
+      "reason": "fork PR: needs secrets, which forks never get"
+    },
+    {
+      "id": "ci/ai_hook_equivalence",
+      "workflow": "ci.yml",
+      "candidate_saving": false,
+      "decision": "run",
+      "reason": "always runs: the Rust/Python equivalence check is never skipped"
+    },
+    {
+      "id": "ci/test_github_secret_scan_action",
+      "workflow": "ci.yml",
+      "candidate_saving": false,
+      "decision": "inapplicable",
+      "reason": "fork PR: needs secrets, which forks never get"
+    },
+    {
+      "id": "perfbench/benchmark",
+      "workflow": "perfbench.yml",
+      "candidate_saving": false,
+      "decision": "inapplicable",
+      "reason": "fork PR: needs secrets, which forks never get"
+    },
+    {
+      "id": "changelog-check/check-changelog",
+      "workflow": "changelog-check.yml",
+      "candidate_saving": false,
+      "decision": "run",
+      "reason": "always runs: PR labels and changelog fragments"
+    },
+    {
+      "id": "ci/build/ubuntu-22.04/py3.9",
+      "workflow": "ci.yml",
+      "candidate_saving": true,
+      "decision": "run",
+      "input_digest": "b4ccaacab6c6ba86e0e9c641c9154c3c84e4c8eb2b9f4fa7019d6b8582a87731",
+      "reason": "inputs unchanged, but no baseline result"
+    },
+    {
+      "id": "ci/build/ubuntu-22.04/py3.10",
+      "workflow": "ci.yml",
+      "candidate_saving": true,
+      "decision": "run",
+      "input_digest": "b4ccaacab6c6ba86e0e9c641c9154c3c84e4c8eb2b9f4fa7019d6b8582a87731",
+      "reason": "inputs unchanged, but no baseline result"
+    },
+    {
+      "id": "ci/build/ubuntu-22.04/py3.11",
+      "workflow": "ci.yml",
+      "candidate_saving": true,
+      "decision": "run",
+      "input_digest": "b4ccaacab6c6ba86e0e9c641c9154c3c84e4c8eb2b9f4fa7019d6b8582a87731",
+      "reason": "inputs unchanged, but no baseline result"
+    },
+    {
+      "id": "ci/build/ubuntu-22.04/py3.12",
+      "workflow": "ci.yml",
+      "candidate_saving": true,
+      "decision": "run",
+      "input_digest": "b4ccaacab6c6ba86e0e9c641c9154c3c84e4c8eb2b9f4fa7019d6b8582a87731",
+      "reason": "inputs unchanged, but no baseline result"
+    },
+    {
+      "id": "ci/build/ubuntu-22.04/py3.13",
+      "workflow": "ci.yml",
+      "candidate_saving": true,
+      "decision": "run",
+      "input_digest": "5a2f3c45f09ee8090a2006d4961431c4751f5ae668a1317de53b34a201ec9caa",
+      "reason": "inputs unchanged, but no baseline result"
+    },
+    {
+      "id": "ci/build/macos-26/py3.9",
+      "workflow": "ci.yml",
+      "candidate_saving": true,
+      "decision": "run",
+      "input_digest": "b4ccaacab6c6ba86e0e9c641c9154c3c84e4c8eb2b9f4fa7019d6b8582a87731",
+      "reason": "inputs unchanged, but no baseline result"
+    },
+    {
+      "id": "ci/build/macos-26/py3.13",
+      "workflow": "ci.yml",
+      "candidate_saving": true,
+      "decision": "run",
+      "input_digest": "5a2f3c45f09ee8090a2006d4961431c4751f5ae668a1317de53b34a201ec9caa",
+      "reason": "inputs unchanged, but no baseline result"
+    },
+    {
+      "id": "ci/build/windows-2022/py3.9",
+      "workflow": "ci.yml",
+      "candidate_saving": true,
+      "decision": "run",
+      "input_digest": "b4ccaacab6c6ba86e0e9c641c9154c3c84e4c8eb2b9f4fa7019d6b8582a87731",
+      "reason": "inputs unchanged, but no baseline result"
+    },
+    {
+      "id": "ci/build/windows-2022/py3.13",
+      "workflow": "ci.yml",
+      "candidate_saving": true,
+      "decision": "run",
+      "input_digest": "5a2f3c45f09ee8090a2006d4961431c4751f5ae668a1317de53b34a201ec9caa",
+      "reason": "inputs unchanged, but no baseline result"
+    },
+    {
+      "id": "rust/rust/ubuntu-22.04",
+      "workflow": "rust.yml",
+      "candidate_saving": true,
+      "decision": "run",
+      "input_digest": "81aae3629ed064b1143bb57135356b29d217a6a3e17d8ae6707993eb1d4db70b",
+      "reason": "inputs unchanged, but no baseline result"
+    },
+    {
+      "id": "rust/rust/macos-26",
+      "workflow": "rust.yml",
+      "candidate_saving": true,
+      "decision": "run",
+      "input_digest": "81aae3629ed064b1143bb57135356b29d217a6a3e17d8ae6707993eb1d4db70b",
+      "reason": "inputs unchanged, but no baseline result"
+    },
+    {
+      "id": "rust/rust/windows-2022",
+      "workflow": "rust.yml",
+      "candidate_saving": true,
+      "decision": "run",
+      "input_digest": "81aae3629ed064b1143bb57135356b29d217a6a3e17d8ae6707993eb1d4db70b",
+      "reason": "inputs unchanged, but no baseline result"
+    },
+    {
+      "id": "wheels/macos_windows/macos-universal2",
+      "workflow": "wheels.yml",
+      "candidate_saving": true,
+      "decision": "run",
+      "input_digest": "81aae3629ed064b1143bb57135356b29d217a6a3e17d8ae6707993eb1d4db70b",
+      "reason": "inputs unchanged, but no baseline result"
+    },
+    {
+      "id": "wheels/macos_windows/windows-amd64",
+      "workflow": "wheels.yml",
+      "candidate_saving": true,
+      "decision": "run",
+      "input_digest": "81aae3629ed064b1143bb57135356b29d217a6a3e17d8ae6707993eb1d4db70b",
+      "reason": "inputs unchanged, but no baseline result"
+    },
+    {
+      "id": "wheels/linux/manylinux2014_x86_64",
+      "workflow": "wheels.yml",
+      "candidate_saving": true,
+      "decision": "run",
+      "input_digest": "81aae3629ed064b1143bb57135356b29d217a6a3e17d8ae6707993eb1d4db70b",
+      "reason": "inputs unchanged, but no baseline result"
+    },
+    {
+      "id": "wheels/linux/manylinux2014_aarch64",
+      "workflow": "wheels.yml",
+      "candidate_saving": true,
+      "decision": "run",
+      "input_digest": "81aae3629ed064b1143bb57135356b29d217a6a3e17d8ae6707993eb1d4db70b",
+      "reason": "inputs unchanged, but no baseline result"
+    },
+    {
+      "id": "wheels/linux/musllinux_1_2_x86_64",
+      "workflow": "wheels.yml",
+      "candidate_saving": true,
+      "decision": "run",
+      "input_digest": "81aae3629ed064b1143bb57135356b29d217a6a3e17d8ae6707993eb1d4db70b",
+      "reason": "inputs unchanged, but no baseline result"
+    },
+    {
+      "id": "wheels/linux/musllinux_1_2_aarch64",
+      "workflow": "wheels.yml",
+      "candidate_saving": true,
+      "decision": "run",
+      "input_digest": "81aae3629ed064b1143bb57135356b29d217a6a3e17d8ae6707993eb1d4db70b",
+      "reason": "inputs unchanged, but no baseline result"
+    },
+    {
+      "id": "install-scripts/bats/ubuntu-22.04",
+      "workflow": "install-scripts.yml",
+      "candidate_saving": true,
+      "decision": "run",
+      "input_digest": "66746ead3cdaf0b05d12fda3e6f91bc6a40916aa3822d922144864001fa27b78",
+      "reason": "inputs unchanged, but no baseline result"
+    },
+    {
+      "id": "install-scripts/bats/macos-15-intel",
+      "workflow": "install-scripts.yml",
+      "candidate_saving": true,
+      "decision": "run",
+      "input_digest": "66746ead3cdaf0b05d12fda3e6f91bc6a40916aa3822d922144864001fa27b78",
+      "reason": "inputs unchanged, but no baseline result"
+    },
+    {
+      "id": "packages/build_os_packages/build_sdist",
+      "workflow": "packages.yml",
+      "candidate_saving": false,
+      "decision": "run",
+      "reason": "always runs: the sdist ships every tracked file"
+    },
+    {
+      "id": "packages/build_os_packages/build_os_packages/ubuntu-22.04",
+      "workflow": "packages.yml",
+      "candidate_saving": false,
+      "decision": "run",
+      "input_digest": "4db6eb35f941ed8bfdce521073fb4e58337aecb344504c1a44733736d9b0464c",
+      "reason": "needed by packages/build_os_packages/linux_package_smoke_tests/ubuntu-22.04/debian:stable-20260824"
+    },
+    {
+      "id": "packages/build_os_packages/build_os_packages/ubuntu-24.04-arm",
+      "workflow": "packages.yml",
+      "candidate_saving": false,
+      "decision": "run",
+      "input_digest": "4db6eb35f941ed8bfdce521073fb4e58337aecb344504c1a44733736d9b0464c",
+      "reason": "needed by packages/build_os_packages/linux_package_smoke_tests/ubuntu-22.04/debian:stable-20260824"
+    },
+    {
+      "id": "packages/build_os_packages/build_macos_windows_packages/windows-2022",
+      "workflow": "packages.yml",
+      "candidate_saving": false,
+      "decision": "run",
+      "input_digest": "4db6eb35f941ed8bfdce521073fb4e58337aecb344504c1a44733736d9b0464c",
+      "reason": "needed by packages/build_os_packages/scan_vulnerabilities/scan_vulnerabilities"
+    },
+    {
+      "id": "packages/build_os_packages/build_macos_windows_packages/macos-15-intel",
+      "workflow": "packages.yml",
+      "candidate_saving": false,
+      "decision": "run",
+      "input_digest": "4db6eb35f941ed8bfdce521073fb4e58337aecb344504c1a44733736d9b0464c",
+      "reason": "needed by packages/build_os_packages/scan_vulnerabilities/scan_vulnerabilities"
+    },
+    {
+      "id": "packages/build_os_packages/build_macos_windows_packages/macos-26",
+      "workflow": "packages.yml",
+      "candidate_saving": false,
+      "decision": "run",
+      "input_digest": "4db6eb35f941ed8bfdce521073fb4e58337aecb344504c1a44733736d9b0464c",
+      "reason": "needed by packages/build_os_packages/scan_vulnerabilities/scan_vulnerabilities"
+    },
+    {
+      "id": "packages/build_os_packages/linux_package_smoke_tests/ubuntu-22.04/debian:stable-20260824",
+      "workflow": "packages.yml",
+      "candidate_saving": true,
+      "decision": "run",
+      "input_digest": "4db6eb35f941ed8bfdce521073fb4e58337aecb344504c1a44733736d9b0464c",
+      "reason": "inputs unchanged, but no baseline result"
+    },
+    {
+      "id": "packages/build_os_packages/linux_package_smoke_tests/ubuntu-22.04/ubuntu:26.04",
+      "workflow": "packages.yml",
+      "candidate_saving": true,
+      "decision": "run",
+      "input_digest": "4db6eb35f941ed8bfdce521073fb4e58337aecb344504c1a44733736d9b0464c",
+      "reason": "inputs unchanged, but no baseline result"
+    },
+    {
+      "id": "packages/build_os_packages/linux_package_smoke_tests/ubuntu-22.04/rockylinux/rockylinux:8",
+      "workflow": "packages.yml",
+      "candidate_saving": true,
+      "decision": "run",
+      "input_digest": "4db6eb35f941ed8bfdce521073fb4e58337aecb344504c1a44733736d9b0464c",
+      "reason": "inputs unchanged, but no baseline result"
+    },
+    {
+      "id": "packages/build_os_packages/linux_package_smoke_tests/ubuntu-22.04/rockylinux/rockylinux:9",
+      "workflow": "packages.yml",
+      "candidate_saving": true,
+      "decision": "run",
+      "input_digest": "4db6eb35f941ed8bfdce521073fb4e58337aecb344504c1a44733736d9b0464c",
+      "reason": "inputs unchanged, but no baseline result"
+    },
+    {
+      "id": "packages/build_os_packages/linux_package_smoke_tests/ubuntu-22.04/opensuse/leap:16.0",
+      "workflow": "packages.yml",
+      "candidate_saving": true,
+      "decision": "run",
+      "input_digest": "4db6eb35f941ed8bfdce521073fb4e58337aecb344504c1a44733736d9b0464c",
+      "reason": "inputs unchanged, but no baseline result"
+    },
+    {
+      "id": "packages/build_os_packages/rhel7_package_smoke_test/ubuntu-22.04",
+      "workflow": "packages.yml",
+      "candidate_saving": true,
+      "decision": "run",
+      "input_digest": "4db6eb35f941ed8bfdce521073fb4e58337aecb344504c1a44733736d9b0464c",
+      "reason": "inputs unchanged, but no baseline result"
+    },
+    {
+      "id": "packages/build_os_packages/linux_package_smoke_tests/ubuntu-24.04-arm/debian:stable-20260824",
+      "workflow": "packages.yml",
+      "candidate_saving": true,
+      "decision": "run",
+      "input_digest": "4db6eb35f941ed8bfdce521073fb4e58337aecb344504c1a44733736d9b0464c",
+      "reason": "inputs unchanged, but no baseline result"
+    },
+    {
+      "id": "packages/build_os_packages/linux_package_smoke_tests/ubuntu-24.04-arm/ubuntu:26.04",
+      "workflow": "packages.yml",
+      "candidate_saving": true,
+      "decision": "run",
+      "input_digest": "4db6eb35f941ed8bfdce521073fb4e58337aecb344504c1a44733736d9b0464c",
+      "reason": "inputs unchanged, but no baseline result"
+    },
+    {
+      "id": "packages/build_os_packages/linux_package_smoke_tests/ubuntu-24.04-arm/rockylinux/rockylinux:8",
+      "workflow": "packages.yml",
+      "candidate_saving": true,
+      "decision": "run",
+      "input_digest": "4db6eb35f941ed8bfdce521073fb4e58337aecb344504c1a44733736d9b0464c",
+      "reason": "inputs unchanged, but no baseline result"
+    },
+    {
+      "id": "packages/build_os_packages/linux_package_smoke_tests/ubuntu-24.04-arm/rockylinux/rockylinux:9",
+      "workflow": "packages.yml",
+      "candidate_saving": true,
+      "decision": "run",
+      "input_digest": "4db6eb35f941ed8bfdce521073fb4e58337aecb344504c1a44733736d9b0464c",
+      "reason": "inputs unchanged, but no baseline result"
+    },
+    {
+      "id": "packages/build_os_packages/linux_package_smoke_tests/ubuntu-24.04-arm/opensuse/leap:16.0",
+      "workflow": "packages.yml",
+      "candidate_saving": true,
+      "decision": "run",
+      "input_digest": "4db6eb35f941ed8bfdce521073fb4e58337aecb344504c1a44733736d9b0464c",
+      "reason": "inputs unchanged, but no baseline result"
+    },
+    {
+      "id": "packages/build_os_packages/rhel7_package_smoke_test/ubuntu-24.04-arm",
+      "workflow": "packages.yml",
+      "candidate_saving": true,
+      "decision": "run",
+      "input_digest": "4db6eb35f941ed8bfdce521073fb4e58337aecb344504c1a44733736d9b0464c",
+      "reason": "inputs unchanged, but no baseline result"
+    },
+    {
+      "id": "packages/build_os_packages/scan_vulnerabilities/scan_vulnerabilities",
+      "workflow": "packages.yml",
+      "candidate_saving": false,
+      "decision": "run",
+      "reason": "always runs: current vulnerability data"
+    }
+  ],
+  "savings": {
+    "checks": 32,
+    "runner_minutes": null,
+    "unmeasured_checks": 32
+  }
+}
