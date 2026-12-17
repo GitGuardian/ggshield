@@ -1,0 +1,20 @@
+# Jenkins, found from JENKINS_URL: the range is
+# GIT_PREVIOUS_COMMIT..GIT_COMMIT. The headers: GGShield-Ci-Mode JENKINS,
+# mode ci/JENKINS HOME.
+setup:
+  - [git, init, -q]
+  - [git, init, -q, --bare, '{{tmp}}/remote.git']
+  - [git, remote, add, origin, '{{tmp}}/remote.git']
+  - [git, add, notes.txt]
+  - [git, commit, -q, -m, base]
+  - [git, push, -q, origin, main]
+  - [git, checkout, -q, -b, feature]
+  - [git, add, CHANGELOG.md]
+  - [git, commit, -q, -m, add changelog]
+  - [git, add, config.env]
+  - [git, commit, -q, -m, add config]
+env:
+  JENKINS_URL: https://jenkins.example.com/
+  GIT_PREVIOUS_COMMIT: ce908546194ff0aecb30481c8c148b378a644442
+  GIT_COMMIT: db1f1e9e5106a08503f66ee9b5e1fd179cee0d9c
+command: [secret, scan, ci]

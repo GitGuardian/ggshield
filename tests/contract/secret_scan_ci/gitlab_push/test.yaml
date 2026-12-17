@@ -1,0 +1,21 @@
+# A push on GitLab: the range is CI_COMMIT_BEFORE_SHA~1..CI_COMMIT_SHA, so the
+# commit before the push ("add changelog") is scanned again with the pushed one.
+# GITHUB_ACTIONS is set too: GitLab is looked for first. The scan request
+# names the CI in two headers: GGShield-Ci-Mode (GITLAB) and mode (ci/GITLAB).
+setup:
+  - [git, init, -q]
+  - [git, init, -q, --bare, '{{tmp}}/remote.git']
+  - [git, remote, add, origin, '{{tmp}}/remote.git']
+  - [git, add, notes.txt]
+  - [git, commit, -q, -m, base]
+  - [git, push, -q, origin, main]
+  - [git, add, CHANGELOG.md]
+  - [git, commit, -q, -m, add changelog]
+  - [git, add, config.env]
+  - [git, commit, -q, -m, add config]
+env:
+  GITLAB_CI: 'true'
+  GITHUB_ACTIONS: 'true'
+  CI_COMMIT_BEFORE_SHA: ce908546194ff0aecb30481c8c148b378a644442
+  CI_COMMIT_SHA: db1f1e9e5106a08503f66ee9b5e1fd179cee0d9c
+command: [secret, scan, ci]

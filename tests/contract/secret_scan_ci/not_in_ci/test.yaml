@@ -1,0 +1,16 @@
+# Outside a supported CI, the command stops with a usage error that lists the
+# supported CIs. CI=true is not enough, and an empty variable of a supported CI
+# (GITLAB_CI) does not count.
+setup:
+  - [git, init, -q]
+  - [git, add, notes.txt]
+  - [git, commit, -q, -m, base]
+  - [git, checkout, -q, -b, feature]
+  - [git, add, CHANGELOG.md]
+  - [git, commit, -q, -m, add changelog]
+  - [git, add, config.env]
+  - [git, commit, -q, -m, add config]
+env:
+  CI: 'true'
+  GITLAB_CI: ''
+command: [secret, scan, ci]

@@ -1,0 +1,16 @@
+exit_code: 2
+stdout:
+  matches:
+  - \A\s*\Z
+stderr:
+  contains:
+  - supported CI
+  - GITLAB
+  - GITHUB ACTIONS
+  - TRAVIS
+  - JENKINS
+  - CIRCLECI
+  - BITBUCKET
+  - HARNESS
+  - DRONE
+  - AZURE
