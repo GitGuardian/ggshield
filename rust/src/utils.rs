@@ -1,7 +1,10 @@
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use getrandom::getrandom;
 use gitguardian_api::http::HeaderValue;
+
+use crate::error::{Cause, Error};
 
 pub mod browser;
 pub mod interrupt;
@@ -23,6 +26,30 @@ pub fn expand_tilde(path: &Path, home: &Path) -> PathBuf {
         }
         _ => path.to_path_buf(),
     }
+}
+
+/// Returns `length` characters drawn at random from `characters`, each with the
+/// same chance. `characters` holds ASCII characters only, at most 256 of them.
+///
+/// # Panics
+///
+/// Panics if `characters` is empty.
+pub fn random_string(characters: &[u8], length: usize) -> Result<String, Error> {
+    // Bytes at or above the limit are dropped, so that each character has the same
+    // chance.
+    let limit = 256 - 256 % characters.len();
+    let mut text = String::with_capacity(length);
+    let mut bytes = [0u8; 64];
+    while text.len() < length {
+        getrandom(&mut bytes).map_err(|_| Error::from(Cause::Internal))?;
+        for byte in bytes {
+            let byte = usize::from(byte);
+            if byte < limit && text.len() < length {
+                text.push(char::from(characters[byte % characters.len()]));
+            }
+        }
+    }
+    Ok(text)
 }
 
 /// Returns the current time in seconds since the Unix epoch.
