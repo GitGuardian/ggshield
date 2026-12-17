@@ -1,0 +1,3 @@
+# 403 mentioning the allowlist: its detail is printed as is.
+command: [honeytoken, create, --type, AWS, --name, contract-honeytoken]
+record_api: false

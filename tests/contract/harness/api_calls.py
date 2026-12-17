@@ -11,7 +11,9 @@ Format:
             Authorization: Token {{api_key}}   # compared exactly
             User-Agent: '*'                    # must be present, any value
           body: null                 # text, or null; JSON and form bodies
-                                     # (a=1&b=2) are compared as data
+                                     # (a=1&b=2) are compared as data. In a
+                                     # JSON body, a string "{{match:<regex>}}"
+                                     # matches any string the regex fully matches
         response:
           status: 200
           headers: {Content-Type: application/json, X-App-Version: v0.0.0-test}
@@ -22,6 +24,7 @@ from __future__ import annotations
 
 import difflib
 import json
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -35,6 +38,10 @@ from .text import canonical_json, diff, indent
 
 # Request header value meaning "must be present, any value"
 ANY_VALUE = "*"
+
+# A JSON body string of a recorded call matching any string the regex fully
+# matches, for a value the command generates (a random name)
+_MATCH_PATTERN = re.compile(r"^\{\{match:(.*)\}\}$", re.DOTALL)
 
 
 @dataclass
@@ -61,6 +68,29 @@ class Request:
             )
         )
         return (self.method.upper(), parts.path, query, self.pretty_body())
+
+    def matches(self, request: Request) -> bool:
+        """Whether `request` is this recorded call: the same key, once the
+        values its `{{match:...}}` patterns accept are read as the patterns."""
+        return self.key() == request.resolved_against(self).key()
+
+    def resolved_against(self, entry: Request) -> Request:
+        """A copy whose JSON body has each value that a `{{match:...}}` pattern
+        of `entry` accepts replaced by that pattern."""
+        try:
+            pattern_data = json.loads(entry.body or "")
+            data = json.loads(self.body or "")
+        except ValueError:
+            return self
+        resolved = _resolve_patterns(pattern_data, data)
+        if resolved == data:
+            return self
+        return Request(
+            method=self.method,
+            uri=self.uri,
+            body=json.dumps(resolved),
+            headers=self.headers,
+        )
 
     def path(self) -> str:
         return urlsplit(self.uri).path
@@ -104,6 +134,35 @@ def form_fields(body: str) -> Optional[List[Tuple[str, str]]]:
     return fields if fields and all(name for name, _ in fields) else None
 
 
+def _resolve_patterns(pattern_data: Any, data: Any) -> Any:
+    """`data` with each string that the `{{match:...}}` pattern at the same
+    place in `pattern_data` fully matches replaced by the pattern."""
+    if isinstance(pattern_data, str) and isinstance(data, str):
+        found = _MATCH_PATTERN.match(pattern_data)
+        if found and re.fullmatch(found.group(1), data, re.DOTALL):
+            return pattern_data
+        return data
+    if isinstance(pattern_data, dict) and isinstance(data, dict):
+        return {
+            name: (
+                _resolve_patterns(pattern_data[name], value)
+                if name in pattern_data
+                else value
+            )
+            for name, value in data.items()
+        }
+    if isinstance(pattern_data, list) and isinstance(data, list):
+        return [
+            (
+                _resolve_patterns(pattern_data[index], value)
+                if index < len(pattern_data)
+                else value
+            )
+            for index, value in enumerate(data)
+        ]
+    return data
+
+
 def _comparable_query_value(value: str) -> str:
     """`value` as compared: a boolean in lower case, any other value as is."""
     return value.lower() if value.lower() in ("true", "false") else value
@@ -126,6 +185,7 @@ def explain_mismatch(actual: Request, entry: Request) -> str:
     """What differs between a request and a recorded call with the same method
     and path: query parameters, then a diff of the bodies."""
     parts = []
+    actual = actual.resolved_against(entry)
     actual_query, entry_query = actual.query(), entry.query()
     for name in sorted(set(actual_query) | set(entry_query)):
         actual_values = [_comparable_query_value(i) for i in actual_query.get(name, [])]
@@ -171,11 +231,10 @@ def closest_entry(request: Request, entries: List[Request]) -> Optional[Request]
     ]
     if not candidates:
         return None
-    body = request.pretty_body()
     return max(
         candidates,
         key=lambda entry: difflib.SequenceMatcher(
-            None, entry.pretty_body(), body
+            None, entry.pretty_body(), request.resolved_against(entry).pretty_body()
         ).ratio(),
     )
 

@@ -1,0 +1,3 @@
+# Without --name, a name ggshield-<8 alphanumerics> is generated.
+command: [honeytoken, create, --type, AWS]
+record_api: false

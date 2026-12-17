@@ -1,0 +1,13 @@
+# A relative -o path: written in the current folder, printed as given.
+command:
+  [
+    honeytoken,
+    create,
+    --type,
+    AWS,
+    --name,
+    contract-honeytoken,
+    -o,
+    honeytoken.env,
+  ]
+record_api: false

@@ -174,12 +174,11 @@ class ReplayMockServer(MockServer):
         headers: Dict[str, str],
         raw_body: bytes,
     ) -> Response:
-        key = request.key()
         with self._lock:
             # Any unused call with the same content: calls may come in any
             # order (some run in parallel threads).
             for index, call in enumerate(self._remaining):
-                if call.request.key() == key:
+                if call.request.matches(request):
                     del self._remaining[index]
                     # Reported, but still answered: one wrong header should not
                     # cascade into unrelated failures
