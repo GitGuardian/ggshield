@@ -81,14 +81,15 @@ yaml-edit = { version = "0.3.6", default-features = false }
 toml_edit = "0.23"
 # Quotes and splits the AI hook command as Python's shlex does.
 shlex = "1.3"
+# `ai discover` reads the databases of Cursor and Codex, and the AI hook's
+# session helper rewrites Codex's SQLite copies of a thread. `bundled` compiles
+# SQLite in: the static musl build has none to link.
+rusqlite = { version = "0.44", features = ["bundled"] }
 
 # O_NOFOLLOW and getuid for the cache files' ownership checks. Already in the
 # tree transitively; std exposes none of them.
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
-# The AI hook's session helper rewrites Codex's SQLite copies of a thread.
-# `bundled` compiles SQLite in: the static musl build has none to link.
-rusqlite = { version = "0.44", features = ["bundled"] }
 
 # Ctrl-C has to be handed to the child, which needs SetConsoleCtrlHandler. The
 # machine identity reads the hostname and username as Python does
