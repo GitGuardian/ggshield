@@ -33,6 +33,7 @@ from ggshield.verticals.ai.agents import (
     Codex,
     Copilot,
     Cursor,
+    Junie,
     Vibe,
     VSCode,
 )
@@ -1713,6 +1714,41 @@ class TestMatchLocation:
         )
         assert "e1a2f38  \n    line 2\n" in message
         assert "resume token" not in message
+
+    def test_an_edit_output_gives_no_line(self):
+        output = {
+            "filePath": "/repo/db.py",
+            "oldString": "def f():\n    key = None",
+            "newString": f"def f():\n    key = '{_TOKEN}'",
+            "originalFile": "import os\n\ndef f():\n    key = None\n",
+        }
+        payload = HookPayload(
+            event_type=EventType.POST_TOOL_USE,
+            tool=Tool.OTHER,
+            content=json.dumps(output),
+            identifier="Edit",
+            agent=Claude(),
+            raw={},
+        )
+        message = AIHookScanner._message_from_secrets(
+            [_located(payload.content, _TOKEN)], payload, escape_markdown=True
+        )
+        assert "    line " not in message
+
+    def test_a_prompt_the_model_may_read_shows_the_line_only(self):
+        payload = HookPayload(
+            event_type=EventType.USER_PROMPT,
+            tool=None,
+            content=f"hi\ntoken: {_TOKEN}",
+            identifier="prompt",
+            agent=Junie(),
+            raw={},
+        )
+        message = AIHookScanner._message_from_secrets(
+            [_located(payload.content, _TOKEN)], payload, escape_markdown=True
+        )
+        assert "    line 2" in message
+        assert "token: local" not in message
 
     def test_a_match_without_a_usable_position_is_not_located(self):
         document = f"token: {_TOKEN}"

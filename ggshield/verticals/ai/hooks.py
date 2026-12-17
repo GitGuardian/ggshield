@@ -852,11 +852,11 @@ def _json_strings(document: str) -> Optional[List[str]]:
 
 
 def _json_location(
-    match: Any, strings: List[str], values: List[str], quote: bool
+    match: Any, strings: List[str], values: List[str], quote: bool, value_lines: bool
 ) -> Optional[str]:
     """Where the first occurrence of `match` is in the string values of a JSON
-    dump: the snippet around it, or without `quote` its line in a multi-line
-    value, such as a command's stdout."""
+    dump: the snippet around it, or without `quote` and with `value_lines` its
+    line in a multi-line value, such as a command's stdout."""
     if not match.match:
         return None
     for text in strings:
@@ -865,7 +865,7 @@ def _json_location(
             end = start + len(match.match) - 1
             if quote:
                 return f"    {_snippet(text, start, end, values)}"
-            if "\n" not in text:
+            if not value_lines or "\n" not in text:
                 return None
             line = text.count("\n", 0, start) + 1
             return f"    line {line}"
@@ -915,6 +915,7 @@ def _secret_lines(
     document: str = "",
     line_offset: int = 0,
     quote: bool = True,
+    value_lines: bool = False,
 ) -> List[str]:
     """One line per secret, then why a generic one was reported, where each
     match is in `document`, and its incident URL when it is a known secret:
@@ -925,7 +926,8 @@ def _secret_lines(
       Incident URL: https://dashboard.gitguardian.com/workspace/1/incidents/9
 
     `line_offset` is the number of file lines before a ranged read's slice;
-    `quote` shows the text around each match.
+    `quote` shows the text around each match; `value_lines` gives a match's line
+    inside a JSON string value.
     """
     values = [m.match for secret in secrets for m in secret.matches]
     strings = _json_strings(document)
@@ -945,7 +947,7 @@ def _secret_lines(
             if strings is None:
                 location = _match_location(m, document, values, line_offset, quote)
             else:
-                location = _json_location(m, strings, values, quote)
+                location = _json_location(m, strings, values, quote, value_lines)
             if location is not None:
                 lines.append(
                     location.replace("*", "•") if escape_markdown else location
@@ -1447,10 +1449,15 @@ class AIHookScanner:
                     escape_markdown,
                     _content_or_empty(payload.scannable),
                     max(0, payload.read_range[0] - 2) if payload.read_range else 0,
-                    # Only what the user or the agent wrote: a file or a tool output
-                    # can reach the model through this message before it reads it.
-                    payload.tool != Tool.READ
+                    # Only what the user or the agent wrote, and only where the
+                    # model cannot read this message: the text around a match can
+                    # hold a secret the scan did not report.
+                    payload.agent.only_the_user_reads_the_message(payload.event_type)
+                    and payload.tool != Tool.READ
                     and payload.event_type != EventType.POST_TOOL_USE,
+                    # A line inside a command's output is a line the user saw;
+                    # inside an edit's `newString` it is not a line of the file.
+                    payload.tool == Tool.BASH,
                 )
             ),
             post_remediation_steps=_post_remediation_steps(secrets),

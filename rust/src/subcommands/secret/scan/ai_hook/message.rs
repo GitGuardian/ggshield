@@ -124,9 +124,16 @@ fn ignore_shas(secrets: &[&Secret]) -> String {
 /// One bullet per secret, then why a generic one was reported, where each match
 /// is in `document`, and its incident URL when we know one. `line_offset` is the
 /// number of file lines before a ranged read's slice; `quote` shows the text
-/// around each match. The censoring asterisks become bullets, which markdown
-/// would otherwise read as emphasis.
-fn secret_lines(secrets: &[Secret], document: &str, line_offset: u64, quote: bool) -> String {
+/// around each match; `value_lines` gives a match's line inside a JSON string
+/// value. The censoring asterisks become bullets, which markdown would
+/// otherwise read as emphasis.
+fn secret_lines(
+    secrets: &[Secret],
+    document: &str,
+    line_offset: u64,
+    quote: bool,
+    value_lines: bool,
+) -> String {
     let strings = json_strings(document);
     let document: Vec<char> = document.chars().collect();
     let values: Vec<&str> = secrets
@@ -163,7 +170,7 @@ fn secret_lines(secrets: &[Secret], document: &str, line_offset: u64, quote: boo
             lines.push(GENERIC_REASON_LINE_TEMPLATE.to_string());
         }
         lines.extend(secret.matches.iter().filter_map(|m| match &strings {
-            Some(strings) => json_location(m, strings, &values, quote),
+            Some(strings) => json_location(m, strings, &values, quote, value_lines),
             None => match_location(m, &document, &values, line_offset, quote),
         }));
         if secret.known_secret
@@ -229,9 +236,15 @@ fn json_strings(document: &str) -> Option<Vec<Vec<char>>> {
 }
 
 /// `_json_location()`: where the first occurrence of `m` is in the string values
-/// of a JSON dump: the snippet around it, or without `quote` its line in a
-/// multi-line value, such as a command's stdout.
-fn json_location(m: &Match, strings: &[Vec<char>], values: &[&str], quote: bool) -> Option<String> {
+/// of a JSON dump: the snippet around it, or without `quote` and with
+/// `value_lines` its line in a multi-line value, such as a command's stdout.
+fn json_location(
+    m: &Match,
+    strings: &[Vec<char>],
+    values: &[&str],
+    quote: bool,
+    value_lines: bool,
+) -> Option<String> {
     let value: Vec<char> = m.value.chars().collect();
     if value.is_empty() {
         return None;
@@ -246,7 +259,7 @@ fn json_location(m: &Match, strings: &[Vec<char>], values: &[&str], quote: bool)
         let snippet = snippet(text, start, start + value.len() - 1, values);
         return Some(render(MATCH_SNIPPET_LINE_TEMPLATE, &[("snippet", snippet)]));
     }
-    if !text.contains(&'\n') {
+    if !value_lines || !text.contains(&'\n') {
         return None;
     }
     let line = text[..start].iter().filter(|c| **c == '\n').count() + 1;
@@ -443,9 +456,15 @@ fn template_and_fields(
                 payload
                     .read_range
                     .map_or(0, |(first, _)| first.saturating_sub(2)),
-                // Only what the user or the agent wrote: a file or a tool output
-                // can reach the model through this message before it reads it.
-                payload.tool != Some(Tool::Read) && payload.event_type != EventType::PostToolUse,
+                // Only what the user or the agent wrote, and only where the model
+                // cannot read this message: the text around a match can hold a
+                // secret the scan did not report.
+                output::only_the_user_reads_the_message(payload)
+                    && payload.tool != Some(Tool::Read)
+                    && payload.event_type != EventType::PostToolUse,
+                // A line inside a command's output is a line the user saw; inside
+                // an edit's `newString` it is not a line of the file.
+                payload.tool == Some(Tool::Bash),
             ),
         ),
     ];
@@ -1307,7 +1326,13 @@ mod tests {
     }
 
     fn locations(secret: &Secret, document: &str, line_offset: u64) -> Vec<String> {
-        let rendered = secret_lines(std::slice::from_ref(secret), document, line_offset, true);
+        let rendered = secret_lines(
+            std::slice::from_ref(secret),
+            document,
+            line_offset,
+            true,
+            false,
+        );
         rendered
             .split(HARD_BREAK)
             .skip(1)
@@ -1327,7 +1352,7 @@ mod tests {
         );
         let secret = located(&document, &[TOKEN]);
         let other = located(&document, &["AKIAsomething"]);
-        let lines = secret_lines(&[secret, other], &document, 0, true);
+        let lines = secret_lines(&[secret, other], &document, 0, true, false);
         let lines: Vec<&str> = lines.split(HARD_BREAK).collect();
         assert_eq!(
             lines[1],
@@ -1390,6 +1415,33 @@ mod tests {
         assert!(!msg.contains("resume token"), "{msg}");
     }
 
+    /// GIVEN a Claude Code Edit output, whose `newString` holds only the edited text
+    /// WHEN the block message locates a match in it
+    /// THEN it gives no line, since a line of `newString` is not a line of the file.
+    #[test]
+    fn an_edit_output_gives_no_line() {
+        let document = format!(
+            r#"{{"filePath":"/repo/db.py","oldString":"def f():\n    key = None","newString":"def f():\n    key = '{TOKEN}'","originalFile":"import os\n\ndef f():\n    key = None\n"}}"#
+        );
+        let mut p = payload(EventType::PostToolUse, Some(Tool::Other), "Edit");
+        p.content = document.clone();
+        let msg = from_secrets(&[located(&document, &[TOKEN])], &p, false);
+        assert!(!msg.contains("    line "), "{msg}");
+    }
+
+    /// GIVEN a prompt blocked on Junie, which repeats the message to the model
+    /// WHEN the block message locates a match
+    /// THEN it gives the line and none of the text around it.
+    #[test]
+    fn a_prompt_the_model_may_read_shows_the_line_only() {
+        let document = format!("hi\ntoken: {TOKEN}");
+        let mut p = payload_for(Agent::Junie, EventType::UserPrompt, None, "prompt");
+        p.content = document.clone();
+        let msg = from_secrets(&[located(&document, &[TOKEN])], &p, false);
+        assert!(msg.contains("    line 2"), "{msg}");
+        assert!(!msg.contains("token: local"), "{msg}");
+    }
+
     /// GIVEN a generic high entropy secret with a position
     /// WHEN the secret lines are built
     /// THEN the reason line comes first, then the location.
@@ -1398,7 +1450,7 @@ mod tests {
         let document = format!("hi\ntoken: {TOKEN}");
         let mut secret = located(&document, &[TOKEN]);
         secret.detector_display_name = GENERIC_HIGH_ENTROPY_DETECTOR.into();
-        let lines = secret_lines(&[secret], &document, 0, true);
+        let lines = secret_lines(&[secret], &document, 0, true, false);
         let lines: Vec<&str> = lines.split(HARD_BREAK).skip(1).collect();
         assert_eq!(
             lines,
