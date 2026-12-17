@@ -215,6 +215,7 @@ def test_list_files_tests_patterns_relative_to_root(tmp_path: Path) -> None:
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="Unix sockets and FIFOs")
+@pytest.mark.enable_socket
 def test_list_files_skips_non_regular_files() -> None:
     """
     GIVEN a directory holding a regular file, a Unix socket and a FIFO
