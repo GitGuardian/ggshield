@@ -2,10 +2,12 @@
 
 pub mod set;
 
-use clap::{ArgMatches, Args};
+use clap::{ArgMatches, Args, ValueEnum};
+use gg_credential_store::CredentialStore;
+use gg_url::DashboardUrl;
 
 use crate::config::Sources;
-use crate::error::Error;
+use crate::error::{Cause, Error};
 use crate::exit_code::{ExitCode, ExitCodePolicy, Failure};
 use crate::subcommands::build_config_and_services;
 use crate::subcommands::config::set::SetArgs;
@@ -34,6 +36,16 @@ pub enum ConfigSubcommand {
     Set(SetArgs),
 }
 
+/// A setting that the config commands read or change.
+#[derive(Debug, Clone, Copy, ValueEnum)]
+#[value(rename_all = "snake_case")]
+pub enum ConfigKey {
+    /// The lifetime in days of new tokens, in `auth_config.yaml`.
+    DefaultTokenLifetime,
+    /// The default instance, in the global config file.
+    Instance,
+}
+
 /// Runs a `ggshield config` command and applies the default exit code policy.
 pub fn run(command: ConfigCommand, matches: ArgMatches) -> Result<ExitCode, Failure> {
     let sources = match Sources::load(matches) {
@@ -52,4 +64,12 @@ fn run_command(command: ConfigCommand, sources: Sources) -> Result<ExitCode, Err
     match command.command {
         ConfigSubcommand::Set(args) => set::run(&args, &sources, &services),
     }
+}
+
+/// Returns the URL of the stored instance whose name or URL is `name_or_url`, or
+/// `Cause::UnknownInstance`.
+pub fn find_instance(store: &CredentialStore, name_or_url: &str) -> Result<DashboardUrl, Error> {
+    store
+        .find_instance(name_or_url)?
+        .ok_or_else(|| Cause::UnknownInstance(name_or_url.to_owned()).into())
 }

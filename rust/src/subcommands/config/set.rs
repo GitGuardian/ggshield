@@ -1,15 +1,16 @@
 //! `ggshield config set`: changes a setting of the user.
 
-use clap::{ArgAction, Args, ValueEnum};
+use clap::{ArgAction, Args};
 use gg_credential_store::CredentialStore;
 use gg_url::{DashboardUrl, HttpUrl};
 use serde_yaml_ng::Value;
 
 use crate::cli::{InstanceArgs, usage_error};
 use crate::config::{ConfigFile, Setting, Sources};
-use crate::error::{Cause, Error};
+use crate::error::Error;
 use crate::exit_code::ExitCode;
 use crate::services::Services;
+use crate::subcommands::config::{ConfigKey, find_instance};
 
 /// The subcommand path of `ggshield config set`, for its usage errors.
 const SET_PATH: &[&str] = &["config", "set"];
@@ -27,16 +28,6 @@ pub struct SetArgs {
     /// Print help
     #[arg(short, long, action = ArgAction::Help)]
     help: Option<bool>,
-}
-
-/// A setting that `ggshield config set` changes.
-#[derive(Debug, Clone, Copy, ValueEnum)]
-#[value(rename_all = "snake_case")]
-enum ConfigKey {
-    /// The lifetime in days of new tokens, in `auth_config.yaml`.
-    DefaultTokenLifetime,
-    /// The default instance, in the global config file.
-    Instance,
 }
 
 /// Runs `ggshield config set`. `default_token_lifetime` goes to `auth_config.yaml`,
@@ -102,13 +93,6 @@ fn set_instance(value: &str, instance: Option<&str>) -> Result<(), Error> {
     let mut file = ConfigFile::global_to_write()?;
     file.set("instance", Value::String(value.to_owned()));
     file.save()
-}
-
-/// Returns the URL of the stored instance whose name or URL is `name_or_url`, or `Cause::UnknownInstance`.
-fn find_instance(store: &CredentialStore, name_or_url: &str) -> Result<DashboardUrl, Error> {
-    store
-        .find_instance(name_or_url)?
-        .ok_or_else(|| Cause::UnknownInstance(name_or_url.to_owned()).into())
 }
 
 /// Parses a lifetime in days: ASCII digits with single `_` between them, an optional
