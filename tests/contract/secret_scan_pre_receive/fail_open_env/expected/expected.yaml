@@ -1,0 +1,7 @@
+exit_code: 0
+stdout:
+  matches:
+  - \A\s*\Z
+stderr:
+  contains:
+  - GitGuardian did not scan the pushed commits. Skipping checks.

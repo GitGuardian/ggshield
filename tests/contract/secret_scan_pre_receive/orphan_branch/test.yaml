@@ -1,0 +1,20 @@
+# A new branch without a common history with main: its two commits are
+# scanned, from the root commit, which adds a secret.
+# GITGUARDIAN_TIMEOUT=0: the scan must not depend on the speed of the machine.
+setup:
+  - [git, init, -q]
+  - [git, add, notes.txt]
+  - [git, commit, -q, -m, base]
+  - [git, checkout, -q, --orphan, orphan]
+  - [git, rm, -q, --cached, notes.txt]
+  - [git, add, config.env]
+  - [git, commit, -q, -m, add config]
+  - [git, add, CHANGELOG.md]
+  - [git, commit, -q, -m, add changelog]
+  - [git, checkout, -q, --detach]
+  - [git, branch, -q, -D, orphan]
+env:
+  GITGUARDIAN_TIMEOUT: '0'
+command: [secret, scan, pre-receive]
+stdin: |
+  0000000000000000000000000000000000000000 26edd24d3c3e55175a9f914bcb97964bb5f90396 refs/heads/orphan

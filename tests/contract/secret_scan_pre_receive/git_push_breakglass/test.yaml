@@ -1,0 +1,29 @@
+# git push -o breakglass to a server that accepts push options: the scan is
+# skipped and the push with a secret is accepted.
+# GITGUARDIAN_TIMEOUT=0: the scan must not depend on the speed of the machine.
+setup:
+  - [git, init, -q]
+  - [git, init, -q, --bare, '{{tmp}}/remote.git']
+  - [git, remote, add, origin, '{{tmp}}/remote.git']
+  - [git, add, notes.txt]
+  - [git, commit, -q, -m, base]
+  - [git, push, -q, origin, main]
+  - - git
+    - -C
+    - '{{tmp}}/remote.git'
+    - config
+    - core.hooksPath
+    - '{{work}}/server-hooks'
+  - - git
+    - -C
+    - '{{tmp}}/remote.git'
+    - config
+    - receive.advertisePushOptions
+    - 'true'
+  - [git, add, config.env]
+  - [git, commit, -q, -m, add config]
+env:
+  GITGUARDIAN_TIMEOUT: '0'
+program: git
+command: [push, -o, breakglass, origin, main]
+skip_on_windows: git shows each carriage return of the hook output as an empty "remote:" line

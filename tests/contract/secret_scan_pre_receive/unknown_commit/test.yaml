@@ -1,0 +1,16 @@
+# The new commit of the line is not in the repository: the command fails.
+# GITGUARDIAN_TIMEOUT=0: the scan must not depend on the speed of the machine.
+# Python crashes with a traceback and exit code 1: stderr is checked with
+# contains on the error.
+setup:
+  - [git, init, -q]
+  - [git, add, notes.txt]
+  - [git, commit, -q, -m, base]
+  - [git, checkout, -q, --detach]
+  - [git, add, config.env]
+  - [git, commit, -q, -m, add config]
+env:
+  GITGUARDIAN_TIMEOUT: '0'
+command: [secret, scan, pre-receive]
+stdin: |
+  6eaad3d9b1268c8baa4ae402594ddd467d48f700 1234567890123456789012345678901234567890 refs/heads/main

@@ -1,0 +1,37 @@
+remote: 
+remote: commit 709b41ba2f0920c7f9d151374521416502ec104f        
+remote: Author: Contract Test <contract-test@example.com>        
+remote: Date: Thu Jan 1 00:00:00 2026 +0000        
+remote: 
+remote: > commit://709b41ba2f0920c7f9d151374521416502ec104f/config.env: 1 secret detected        
+remote: 
+remote: >> Secret detected: Generic High Entropy Secret        
+remote:    Validity: No Checker        
+remote:    Occurrences: 1        
+remote:    Known by GitGuardian dashboard: NO        
+remote:    Incident URL: N/A        
+remote:    Secret SHA: 00a48f033f342801618d08ab70903e7a44872edb27ef643acce698ddc6b7d4fe        
+remote:    Secret found in vault: No        
+remote:    Detector documentation: https://docs.gitguardian.com/secrets-detection/secrets-detection-engine/detectors/generics/generic_high_entropy_secret        
+remote: 
+remote:     | @@ -0,0 +1 @@        
+remote:   1 | +GITHUB_CLIENT_SECRET=7dfc7a8**************************99def9a        
+remote:                             |________________apikey________________|        
+remote: 
+remote: > How to remediate        
+remote: 
+remote:   A pre-receive hook set server side prevented you from pushing secrets.        
+remote: 
+remote:   Since the secret was detected during the push BUT after the commit, you need to:        
+remote:   1. rewrite the git history making sure to replace the secret with its reference (e.g. environment variable).        
+remote:   2. push again.        
+remote: 
+remote:   To prevent having to rewrite git history in the future, setup ggshield as a pre-commit hook:        
+remote:     https://docs.gitguardian.com/ggshield-docs/integrations/git-hooks/pre-commit        
+remote: 
+remote: > [Apply with caution] If you want to bypass ggshield (false positive or other reason), run:        
+remote: 
+remote:     git push -o breakglass        
+To {{tmp}}/remote.git
+ ! [remote rejected] main -> main (pre-receive hook declined)
+error: failed to push some refs to '{{tmp}}/remote.git'

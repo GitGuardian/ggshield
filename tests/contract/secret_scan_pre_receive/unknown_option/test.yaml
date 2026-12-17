@@ -1,0 +1,5 @@
+# An unknown option: usage error.
+# GITGUARDIAN_TIMEOUT=0: the scan must not depend on the speed of the machine.
+env:
+  GITGUARDIAN_TIMEOUT: '0'
+command: [secret, scan, pre-receive, --bogus-option]

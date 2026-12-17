@@ -1,0 +1,18 @@
+# Two new commits with GITGUARDIAN_MAX_COMMITS_FOR_HOOK=1: only the last one is
+# scanned, so the secret of the first one is not found.
+# GITGUARDIAN_TIMEOUT=0: the scan must not depend on the speed of the machine.
+setup:
+  - [git, init, -q]
+  - [git, add, notes.txt]
+  - [git, commit, -q, -m, base]
+  - [git, checkout, -q, --detach]
+  - [git, add, config.env]
+  - [git, commit, -q, -m, add config]
+  - [git, add, CHANGELOG.md]
+  - [git, commit, -q, -m, add changelog]
+env:
+  GITGUARDIAN_MAX_COMMITS_FOR_HOOK: '1'
+  GITGUARDIAN_TIMEOUT: '0'
+command: [secret, scan, pre-receive]
+stdin: |
+  6eaad3d9b1268c8baa4ae402594ddd467d48f700 e9e465739f892f3fc071b9754335c4ebe1ccf6a0 refs/heads/main
