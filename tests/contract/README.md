@@ -36,12 +36,16 @@ the run (the cache folder is left out). In a `.git` folder, only `config` and
 `expected.yaml` under `deleted_files`.
 Symbolic links are left out of the comparison: a file written through a link is
 reported at its target. Only text files are supported: a command
-that writes a binary file fails the test (no ported command does).
+that writes a binary file fails the test (no ported command does), unless the
+file is set to `bytes` (see below).
 For text files, `expected.yaml` lists a compare mode per file under `files:`,
 set by `--record`: `data` for `.yaml`, `.yml`, `.json` and `.toml` (parsed and compared
 as data, so formatting, key order and comments don't matter), `full` for the
 others (exact text, after placeholders). Change a mode by hand when needed (e.g.
-`full` to check a rewritten config keeps its comments); re-recording keeps it. The permissions of each written
+`full` to check a rewritten config keeps its comments); re-recording keeps it.
+`bytes`, set by hand before recording, compares the exact bytes written: line
+endings and encoding included (CRLF, cp1252), with no placeholders, so the file
+must not hold a sandbox path. The permissions of each written
 file are recorded under `file_modes` (`auth_config.yaml` must stay `'0600'`,
 it holds tokens); input files are copied as 0644 (0755 if executable) and the
 command runs with umask 022, so modes are the same on every machine. Modes are not checked on Windows.
