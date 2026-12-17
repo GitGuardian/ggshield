@@ -755,8 +755,8 @@ dependencies = [
 
 [[package]]
 name = "gg_credential_store"
-version = "0.2.7"
-source = "git+https://github.com/GitGuardian/rust-libraries?tag=gg_credential_store-v0.2.7#c15918f6c89ca7e3fd6bb6824ae97cabba73853b"
+version = "0.2.8"
+source = "git+https://github.com/GitGuardian/rust-libraries?tag=gg_credential_store-v0.2.8#217e8f537cabb5ef3a0e9151946a17d757cc06f0"
 dependencies = [
  "chrono",
  "core-foundation",
