@@ -107,10 +107,9 @@ fn extension_configurations(home: &Path) -> Vec<Configuration> {
     configurations
 }
 
-/// The projects of the workspace records in `~/.config/Cursor/User`, on every
-/// operating system.
+/// The projects of the workspace records in the user data folder of Cursor.
 pub fn project_directories(home: &Path) -> Vec<PathBuf> {
-    workspace_project_directories(&home.join(".config").join("Cursor").join("User"))
+    workspace_project_directories(&editor_user_data_dir(home, "Cursor"))
 }
 
 /// The state database of Cursor, in its user data folder.

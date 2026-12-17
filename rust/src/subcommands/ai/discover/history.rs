@@ -22,6 +22,7 @@ use crate::ai_discovery::claude_code::resolve_server_name;
 use crate::ai_discovery::configuration::{
     Order, for_each_jsonl_object, for_each_line, load_file, matching_files,
 };
+use crate::ai_discovery::cursor::state_database;
 use crate::ai_discovery::kiro::{is_mcp_tool_name, split_mcp_tool_name};
 use crate::subcommands::ai::discover::timestamp::parse_timestamp;
 
@@ -539,16 +540,11 @@ fn strip_vscode_prefix<'tool_id>(tool_id: &'tool_id str, server: &str) -> &'tool
 }
 
 /// Cursor: the bubbles of its chat database that call an MCP tool. The
-/// database is in `~/.config/Cursor/User/globalStorage/state.vscdb`, on every
-/// operating system. The cwd of a chat comes from the composer headers, else
-/// from a user bubble of the chat, and its model from the chat data.
+/// database is `globalStorage/state.vscdb` in the user data folder of Cursor.
+/// The cwd of a chat comes from the composer headers, else from a user bubble
+/// of the chat, and its model from the chat data.
 fn cursor_events(home: &Path, context: &Context, emit: &mut Emit) -> ControlFlow<()> {
-    let database = home
-        .join(".config")
-        .join("Cursor")
-        .join("User")
-        .join("globalStorage")
-        .join("state.vscdb");
+    let database = state_database(home);
     if !database.is_file() {
         return ControlFlow::Continue(());
     }
