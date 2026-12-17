@@ -29,6 +29,7 @@ mod notify;
 mod output;
 mod payload;
 mod probe;
+mod quoted_command;
 mod secure_file;
 mod session_paths;
 mod session_redact;
@@ -333,7 +334,7 @@ fn scan(
         Some(_) => status::Outcome::Scanned,
         None => status::Outcome::Skipped,
     };
-    let (index, secrets, valid_elsewhere) = scanned.unwrap_or_default();
+    let (index, secrets, valid_elsewhere, command_matches) = scanned.unwrap_or_default();
     let payload = &payloads[index];
 
     let result = if secrets.is_empty() {
@@ -352,6 +353,7 @@ fn scan(
         result.matches = secrets
             .iter()
             .flat_map(|secret| secret.matches.iter().map(|m| m.value.clone()))
+            .chain(command_matches.iter().flatten().cloned())
             .collect();
         // `has_secret_already_leaked()`: on PostToolUse the secret is already in
         // the agent's context, so tell the user out-of-band. An agent that lets
@@ -364,7 +366,7 @@ fn scan(
             && !output::can_redact_tool_output(payload);
         let hint = message::notification_hint(&secrets, payload, valid_elsewhere);
         if leaked || !hint.is_empty() {
-            let (title, body) = notification(&result, leaked, &hint);
+            let (title, body) = notification(&result, leaked, &hint, command_matches.is_some());
             notify::send(&title, &body);
         }
         result
@@ -389,15 +391,22 @@ struct Pending {
     key: Option<String>,
     /// `api::encoded_size()`: what batching counts against the payload ceiling.
     size: usize,
+    /// `quoted_command::document()`: scanned for the notification's censoring,
+    /// never for the verdict.
+    censor_only: bool,
 }
+
+/// What `scan_payloads` returns, in its order.
+type Scanned = (usize, Vec<api::Secret>, bool, Option<Vec<String>>);
 
 /// `_scan_payloads()` plus `_scan_contents()`: scan everything the event still
 /// needs scanned, in as few requests as possible.
 ///
 /// Returns the index of the first payload holding secrets (0 when none does, as
-/// the caller only reads that payload for its output contract), its secrets, and
-/// whether another payload holds a valid secret. `None` when neither the API nor
-/// the verdict cache had anything to answer for.
+/// the caller only reads that payload for its output contract), its secrets,
+/// whether another payload holds a valid secret, and the matches in the command
+/// the leak notification quotes (`None` when that command was not scanned). `None` when neither the API nor the verdict
+/// cache had anything to answer for.
 ///
 /// KNOWN LIMITATION — `send_mcp_activity()` is not implemented, so Python can
 /// block an MCP tool call on policy grounds with no secret involved and the native
@@ -406,7 +415,7 @@ struct Pending {
 fn scan_payloads(
     config: &config::Config,
     payloads: &mut [Payload],
-) -> Result<Option<(usize, Vec<api::Secret>, bool)>, Error> {
+) -> Result<Option<Scanned>, Error> {
     if payloads.is_empty() {
         return Err(HookInputError::NoPayload.into());
     }
@@ -473,10 +482,30 @@ fn scan_payloads(
             document,
             key,
             size,
+            censor_only: false,
         });
     }
     if pending.is_empty() {
-        return Ok(cached.then_some((0, Vec::new(), false)));
+        return Ok(cached.then_some(Default::default()));
+    }
+    let max_documents = api::max_documents_per_scan(config);
+    // Only when it fits the one request already going out: it must never cost
+    // a request of its own.
+    let last = payloads.len() - 1;
+    if let Some(document) = quoted_command::document(&payloads[last]) {
+        let size = api::encoded_size(config, &document);
+        if pending.len() < max_documents
+            && document.content.len() <= api::max_document_size(config)
+            && pending.iter().map(|item| item.size).sum::<usize>() + size <= max_payload_size
+        {
+            pending.push(Pending {
+                index: last,
+                document,
+                key: None,
+                size,
+                censor_only: true,
+            });
+        }
     }
     // The only cost of `machine doctor --verify` on a normal run: one lookup.
     let verification = verify::pending();
@@ -493,8 +522,8 @@ fn scan_payloads(
 
     let mut found: Option<(usize, Vec<api::Secret>)> = None;
     let mut valid_elsewhere = false;
+    let mut command_matches = None;
     let mut failure: Option<Error> = None;
-    let max_documents = api::max_documents_per_scan(config);
     for chunk in chunks(&pending, max_documents, max_payload_size) {
         // `_collect_results()` reports a failed chunk and carries on with the
         // rest. Propagating here instead discarded every secret the earlier
@@ -516,6 +545,20 @@ fn scan_payloads(
         // count is a degraded answer that cannot be attributed to a document.
         let unambiguous = results.len() == chunk.len();
         for (item, result) in chunk.iter().zip(results) {
+            if item.censor_only {
+                // A break this config ignores is not in `secrets`, so its value
+                // could not be censored: the command is then not quoted at all.
+                if unambiguous && result.filtered_out == 0 {
+                    command_matches = Some(
+                        result
+                            .secrets
+                            .iter()
+                            .flat_map(|secret| secret.matches.iter().map(|m| m.value.clone()))
+                            .collect(),
+                    );
+                }
+                continue;
+            }
             if unambiguous && let Some(check) = &verification {
                 check.record(
                     agent,
@@ -546,9 +589,9 @@ fn scan_payloads(
     match (found, failure) {
         // A secret beats a partial failure: blocking on what was found is never
         // worse than failing the whole event open.
-        (Some((index, secrets)), _) => Ok(Some((index, secrets, valid_elsewhere))),
+        (Some((index, secrets)), _) => Ok(Some((index, secrets, valid_elsewhere, command_matches))),
         (None, Some(failure)) => Err(failure),
-        (None, None) => Ok(Some((0, Vec::new(), false))),
+        (None, None) => Ok(Some(Default::default())),
     }
 }
 
@@ -691,8 +734,14 @@ fn is_path_binary(path: &Path) -> bool {
 /// The banner of `_send_secret_notification()`, as (title, body): what reached
 /// the agent when the secret leaked, otherwise what was blocked, in the title so
 /// the body is the hint alone. Banners truncate long bodies. `notify` owns the
-/// per-OS delivery.
-fn notification(result: &HookResult, leaked: bool, hint: &str) -> (String, String) {
+/// per-OS delivery. A Bash command is quoted only once `command_scanned`, so
+/// that none of its secrets can go out uncensored.
+fn notification(
+    result: &HookResult,
+    leaked: bool,
+    hint: &str,
+    command_scanned: bool,
+) -> (String, String) {
     let agent = result.payload.agent.display_name();
     let secrets = message::pluralize("secret", result.nbr_secrets, None);
     if !leaked {
@@ -707,7 +756,7 @@ fn notification(result: &HookResult, leaked: bool, hint: &str) -> (String, Strin
     let what = format!(
         "{agent} got access to {} {secrets} by {}",
         result.nbr_secrets,
-        notification_source(result)
+        notification_source(result, command_scanned)
     );
     let body = if hint.is_empty() {
         what
@@ -717,18 +766,12 @@ fn notification(result: &HookResult, leaked: bool, hint: &str) -> (String, Strin
     ("ggshield - Secrets Detected".to_string(), body)
 }
 
-fn notification_source(result: &HookResult) -> String {
+fn notification_source(result: &HookResult, command_scanned: bool) -> String {
     match result.payload.tool {
         Some(Tool::Read) => "reading a file".to_string(),
         Some(Tool::Bash) => {
-            let command = result
-                .payload
-                .raw
-                .get("tool_input")
-                .and_then(|i| i.get("command"))
-                .and_then(|c| c.as_str())
-                .unwrap_or_default();
-            if command.is_empty() {
+            let command = quoted_command::command(result.payload);
+            if command.is_empty() || !command_scanned {
                 "running a command".to_string()
             } else {
                 format!(
@@ -1067,21 +1110,21 @@ mod tests {
         let hint = "If this is a false positive, run: ggshield secret ignore --last-found";
         let leak_title = "ggshield - Secrets Detected".to_string();
         assert_eq!(
-            notification(&result, false, hint),
+            notification(&result, false, hint, true),
             (
                 "ggshield blocked 1 secret in Codex".to_string(),
                 hint.to_string()
             )
         );
         assert_eq!(
-            notification(&result, true, hint),
+            notification(&result, true, hint, true),
             (
                 leak_title.clone(),
                 format!("Codex got access to 1 secret by reading a file. {hint}")
             )
         );
         assert_eq!(
-            notification(&result, true, ""),
+            notification(&result, true, "", true),
             (
                 leak_title,
                 "Codex got access to 1 secret by reading a file".to_string()
@@ -1116,12 +1159,107 @@ mod tests {
         let mut result = HookResult::block(&p, "nope".into(), 1);
         result.matches = vec![matched.into()];
         assert_eq!(
-            notification(&result, true, ""),
+            notification(&result, true, "", true),
             (
                 "ggshield - Secrets Detected".to_string(),
                 format!("Claude Code got access to 1 secret by running the command `{quoted}`")
             )
         );
+    }
+
+    /// GIVEN a PostToolUse Bash event whose command and output hold different
+    /// secrets, on an agent that can or cannot replace the output, with room for
+    /// one or two documents per request
+    /// WHEN it is scanned and the leak banner is built
+    /// THEN the command rides in the output's request only when the banner quotes
+    /// it and it fits, its secret never counts toward the verdict, the banner
+    /// quotes it only once scanned, and shows neither secret.
+    #[yare::parameterized(
+        quoted = { payload::Agent::Cursor, config::DEFAULT_MAX_DOCUMENTS_PER_SCAN, 2 },
+        output_replaced = { payload::Agent::Claude, config::DEFAULT_MAX_DOCUMENTS_PER_SCAN, 1 },
+        no_room = { payload::Agent::Cursor, 1, 1 },
+    )]
+    fn a_secret_only_in_the_command_is_censored_in_the_notification(
+        agent: payload::Agent,
+        max_documents_per_scan: usize,
+        documents: usize,
+    ) {
+        let (_guard, _dir) = verdict_cache::with_cache_dir();
+        let (url, recorded) = mock_api(MockLimits {
+            max_documents_per_scan,
+            ..MockLimits::default()
+        });
+        let command = format!("AWS_KEY={VALID_SECRET} ./deploy.sh");
+        let mut p = text_payload("output", &format!("aws_key = {SECRET}"));
+        p.event_type = EventType::PostToolUse;
+        p.tool = Some(Tool::Bash);
+        p.agent = agent;
+        p.raw = serde_json::json!({"tool_input": {"command": command}});
+        let mut payloads = [p];
+
+        let (index, secrets, _, command_matches) = scan_payloads(&test_config(url), &mut payloads)
+            .expect("scan")
+            .unwrap_or_default();
+
+        let batches = recorded.batches.lock().expect("lock").clone();
+        assert_eq!(batches.len(), 1, "{batches:?}");
+        assert_eq!(batches[0].len(), documents, "{batches:?}");
+        assert_eq!((index, secrets.len()), (0, 1));
+        let quoted = documents == 2;
+        assert_eq!(
+            command_matches,
+            quoted.then(|| vec![VALID_SECRET.to_string()])
+        );
+
+        let mut result = HookResult::block(&payloads[0], "nope".into(), secrets.len());
+        result.matches = secrets[0]
+            .matches
+            .iter()
+            .map(|m| m.value.clone())
+            .chain(command_matches.iter().flatten().cloned())
+            .collect();
+        let (_, body) = notification(&result, true, "", command_matches.is_some());
+        let source = if quoted {
+            "running the command `AWS_KEY="
+        } else {
+            "running a command"
+        };
+        assert!(body.contains(source), "{body}");
+        assert!(!body.contains(SECRET), "{body}");
+        assert!(!body.contains(VALID_SECRET), "{body}");
+    }
+
+    /// GIVEN a PostToolUse Bash event on Cursor whose output holds a secret and
+    /// whose command holds only a secret this config ignores
+    /// WHEN it is scanned and the leak banner is built
+    /// THEN the banner does not quote the command, so the ignored secret stays out.
+    #[test]
+    fn a_command_holding_an_ignored_secret_is_not_quoted_in_the_notification() {
+        let (_guard, _dir) = verdict_cache::with_cache_dir();
+        let (url, recorded) = mock_api(MockLimits::default());
+        let mut config = test_config(url);
+        config.user.secret.ignored_matches = vec![VALID_SECRET.into()];
+        let command = format!("AWS_KEY={VALID_SECRET} ./deploy.sh");
+        let mut p = text_payload("output", &format!("aws_key = {SECRET}"));
+        p.event_type = EventType::PostToolUse;
+        p.tool = Some(Tool::Bash);
+        p.agent = payload::Agent::Cursor;
+        p.raw = serde_json::json!({"tool_input": {"command": command}});
+        let mut payloads = [p];
+
+        let (_, secrets, _, command_matches) = scan_payloads(&config, &mut payloads)
+            .expect("scan")
+            .unwrap_or_default();
+
+        assert_eq!(recorded.batches.lock().expect("lock")[0].len(), 2);
+        assert_eq!((secrets.len(), command_matches.is_some()), (1, false));
+        let mut result = HookResult::block(&payloads[0], "nope".into(), secrets.len());
+        result.matches = secrets[0].matches.iter().map(|m| m.value.clone()).collect();
+        let (_, body) = notification(&result, true, "", command_matches.is_some());
+        assert!(body.contains("running a command"), "{body}");
+        assert!(!body.contains("./deploy.sh"), "{body}");
+        assert!(!body.contains(VALID_SECRET), "{body}");
+        assert!(!body.contains(SECRET), "{body}");
     }
 
     /// GIVEN one event carrying an empty, a clean, a leaky and another clean payload
@@ -1139,7 +1277,7 @@ mod tests {
             text_payload("also-clean.txt", "nothing here either"),
         ];
 
-        let (index, secrets, _) = scan_payloads(&test_config(url), &mut payloads)
+        let (index, secrets, _, _) = scan_payloads(&test_config(url), &mut payloads)
             .expect("scan")
             .unwrap_or_default();
 
@@ -1165,7 +1303,7 @@ mod tests {
             text_payload("mentioned.txt", &format!("key = {VALID_SECRET}")),
         ];
 
-        let (index, secrets, valid_elsewhere) =
+        let (index, secrets, valid_elsewhere, _) =
             scan_payloads(&test_config(url.clone()), &mut payloads)
                 .expect("scan")
                 .unwrap_or_default();
@@ -1174,7 +1312,7 @@ mod tests {
         assert!(valid_elsewhere);
 
         let mut alone = [text_payload("prompt.txt", &format!("key = {SECRET}"))];
-        let (_, _, valid_elsewhere) = scan_payloads(&test_config(url), &mut alone)
+        let (_, _, valid_elsewhere, _) = scan_payloads(&test_config(url), &mut alone)
             .expect("scan")
             .unwrap_or_default();
         assert!(!valid_elsewhere);
@@ -1194,7 +1332,7 @@ mod tests {
             .map(|i| text_payload(&format!("file{i}.txt"), &format!("content {i}")))
             .collect();
 
-        let (_, secrets, _) = scan_payloads(&test_config(url), &mut payloads)
+        let (_, secrets, _, _) = scan_payloads(&test_config(url), &mut payloads)
             .expect("scan")
             .unwrap_or_default();
 
@@ -1218,7 +1356,7 @@ mod tests {
             .map(|i| text_payload(&format!("file{i}.txt"), &format!("content {i}")))
             .collect();
 
-        let (_, secrets, _) = scan_payloads(&test_config(url), &mut payloads)
+        let (_, secrets, _, _) = scan_payloads(&test_config(url), &mut payloads)
             .expect("scan")
             .unwrap_or_default();
 
@@ -1246,7 +1384,7 @@ mod tests {
         assert!(big.len() > config::MAXIMUM_DOCUMENT_SIZE);
         let mut payloads = [text_payload("big.txt", &big)];
 
-        let (index, secrets, _) = scan_payloads(&test_config(url), &mut payloads)
+        let (index, secrets, _, _) = scan_payloads(&test_config(url), &mut payloads)
             .expect("scan")
             .unwrap_or_default();
 
@@ -1276,7 +1414,7 @@ mod tests {
             text_payload("small.txt", &format!("aws_key = {SECRET}")),
         ];
 
-        let (index, secrets, _) = scan_payloads(&test_config(url), &mut payloads)
+        let (index, secrets, _, _) = scan_payloads(&test_config(url), &mut payloads)
             .expect("scan")
             .unwrap_or_default();
 
@@ -1314,7 +1452,7 @@ mod tests {
                 })
                 .collect();
 
-            let (index, secrets, _) = scan_payloads(&test_config(url), &mut payloads)
+            let (index, secrets, _, _) = scan_payloads(&test_config(url), &mut payloads)
                 .unwrap_or_else(|e| panic!("fail_scan={fail_scan}: {e:?}"))
                 .unwrap_or_default();
 
@@ -1352,7 +1490,7 @@ mod tests {
                 )
             ),
             "{:?}",
-            outcome.map(|scanned| scanned.map(|(index, secrets, _)| (index, secrets.len())))
+            outcome.map(|scanned| scanned.map(|(index, secrets, _, _)| (index, secrets.len())))
         );
     }
 
@@ -1383,6 +1521,7 @@ mod tests {
                     document,
                     key: None,
                     size,
+                    censor_only: false,
                 }
             })
             .collect()
@@ -1429,7 +1568,7 @@ mod tests {
             text_payload("quotes.txt", &quotes),
         ];
 
-        let (_, secrets, _) = scan_payloads(&test_config(url), &mut payloads)
+        let (_, secrets, _, _) = scan_payloads(&test_config(url), &mut payloads)
             .expect("scan")
             .unwrap_or_default();
 
