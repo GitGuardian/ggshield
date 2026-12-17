@@ -17,6 +17,7 @@ def test_valid_spec_has_no_error() -> None:
         "record_api": False,
         "cwd": "src/app",
         "program": "git",
+        "only_on_windows": "wildcards are expanded on Windows only",
     }
 
     assert spec.validate(data) == []
@@ -87,6 +88,18 @@ def test_cwd_naming_work_itself_is_valid(cwd) -> None:
         (
             {"command": ["push"], "program": ["git"]},
             "`program` must be one of ['git'], got ['git']",
+        ),
+        (
+            {"command": ["quota"], "only_on_windows": True},
+            "`only_on_windows` must be the reason, a non-empty string",
+        ),
+        (
+            {"command": ["quota"], "skip_on_windows": ""},
+            "`skip_on_windows` must be the reason, a non-empty string",
+        ),
+        (
+            {"command": ["quota"], "skip_on_windows": "a", "only_on_windows": "b"},
+            "`skip_on_windows` and `only_on_windows` exclude each other",
         ),
         (
             {"command": ["quota"], "cwd": "{{work}}/src"},

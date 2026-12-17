@@ -1,0 +1,2 @@
+# An empty file is not sent.
+command: [secret, scan, path, empty.txt]

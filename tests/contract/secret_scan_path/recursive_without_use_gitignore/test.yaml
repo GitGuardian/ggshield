@@ -1,0 +1,6 @@
+# Without --use-gitignore, a file that .gitignore ignores in a repository is
+# scanned too. The scan covers src, not the repository root, which would
+# send the files of .git that depend on the git version.
+setup:
+  - [git, init]
+command: [secret, scan, path, -r, -y, -v, src]

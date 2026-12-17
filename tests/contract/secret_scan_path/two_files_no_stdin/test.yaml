@@ -1,0 +1,2 @@
+# Two files without -y and nothing on stdin: nothing is scanned.
+command: [secret, scan, path, config.env, notes.txt]

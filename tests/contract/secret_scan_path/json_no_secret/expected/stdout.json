@@ -1,0 +1,16 @@
+{
+  "entities_with_incidents": [
+    {
+      "filename": "{{work}}/notes.txt",
+      "incidents": [],
+      "mode": "FILE",
+      "total_incidents": 0,
+      "total_occurrences": 0
+    }
+  ],
+  "id": "{{work}}/notes.txt",
+  "secrets_engine_version": "0.0.0-test",
+  "total_incidents": 0,
+  "total_occurrences": 0,
+  "type": "path_scan"
+}

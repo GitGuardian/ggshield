@@ -1,0 +1,2 @@
+# A list can name a folder, scanned with --recursive.
+command: [secret, scan, path, -r, '@paths.txt']

@@ -1,0 +1,10 @@
+exit_code: 0
+stdout:
+  contains:
+  - --recursive
+  - --yes
+  - --use-gitignore
+  - --exclude
+  - --source-uuid
+  - '@file'
+stderr: full

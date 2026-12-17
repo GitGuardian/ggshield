@@ -1,0 +1,3 @@
+# One file with a secret: reported in text, exit code 1, the ignore SHA saved
+# in .cache_ggshield. One file needs no confirmation.
+command: [secret, scan, path, config.env]

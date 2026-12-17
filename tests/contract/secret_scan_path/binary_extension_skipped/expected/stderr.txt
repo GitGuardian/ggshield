@@ -1,0 +1,8 @@
+Ignored binary files
+--------------------
+- {{work}}/src/logo.png
+Files to scan
+-------------
+- {{work}}/src/config.env
+Starting scan
+-------------

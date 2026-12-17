@@ -1,0 +1,2 @@
+# The byte order mark of a UTF-8 file is not sent.
+command: [secret, scan, path, config.env]

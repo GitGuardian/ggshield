@@ -1,0 +1,2 @@
+# A recursive scan of a folder whose name and file name are not ASCII.
+command: [secret, scan, path, -r, répertoire]

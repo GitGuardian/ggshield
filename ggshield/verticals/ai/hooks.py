@@ -40,6 +40,7 @@ from .models import (
     HookResult,
     Tool,
     markdown_hard_breaks,
+    plain_text,
 )
 from .probe import is_probing
 from .verify import load_pending
@@ -634,7 +635,7 @@ def _send_desktop_notification(title: str, message: str) -> None:
 # detected secrets, see _post_remediation_steps().
 
 _USER_PROMPT_TEMPLATE = """\
-**🛡️ Detected {count} {secrets} in your prompt 🛡️**
+**🛡️ GitGuardian blocked this prompt: it contains {count} {secrets} 🛡️**
 {secret_lines}
 
 The prompt was not sent to the agent and the {secrets} {were} not leaked.
@@ -648,7 +649,7 @@ The prompt was not sent to the agent and the {secrets} {were} not leaked.
 {agent_instructions}"""
 
 _PRE_BASH_TEMPLATE = """\
-**🛡️ Detected {count} {secrets} in the command 🛡️**
+**🛡️ GitGuardian blocked this command: it contains {count} {secrets} 🛡️**
 {secret_lines}
 
 The command was not executed and the {secrets} {were} not leaked.
@@ -661,7 +662,7 @@ The command was not executed and the {secrets} {were} not leaked.
 {agent_instructions}"""
 
 _PRE_READ_TEMPLATE = """\
-**🛡️ Detected {count} {secrets} in {identifier} 🛡️**
+**🛡️ GitGuardian blocked access to {identifier}: it contains {count} {secrets} 🛡️**
 {secret_lines}
 
 The file content was not shown to the agent and the {secrets} {were} not leaked.
@@ -674,8 +675,25 @@ The file content was not shown to the agent and the {secrets} {were} not leaked.
 
 {agent_instructions}"""
 
+# A file mentioned in a prompt: the secret is in the file, but the whole prompt
+# is blocked.
+_PROMPT_FILE_TEMPLATE = """\
+**🛡️ GitGuardian blocked this prompt: {identifier} contains {count} {secrets} 🛡️**
+{secret_lines}
+
+The prompt was not sent to the agent and the {secrets} {were} not leaked.
+
+> How to remediate
+
+  Since the {secrets} {were} detected in a file the prompt mentions:
+  1. avoid sharing this file with the agent.
+  2. if the agent needs other values from this file, share only the non-sensitive parts.
+  3. submit your prompt again.
+
+{agent_instructions}"""
+
 _PRE_OTHER_TEMPLATE = """\
-**🛡️ Detected {count} {secrets} in the tool input 🛡️**
+**🛡️ GitGuardian blocked this tool call: its input contains {count} {secrets} 🛡️**
 {secret_lines}
 
 The tool call was not executed and the {secrets} {were} not leaked.
@@ -688,7 +706,7 @@ The tool call was not executed and the {secrets} {were} not leaked.
 {agent_instructions}"""
 
 _POST_BASH_TEMPLATE = """\
-**🚨 Detected {count} {secrets} in the command output 🚨**
+**🚨 GitGuardian detected {count} {secrets} in the command output 🚨**
 {secret_lines}
 
 The {secrets} {were} exposed to the AI agent and may persist in conversation logs. Consider {them} compromised.
@@ -701,7 +719,7 @@ The {secrets} {were} exposed to the AI agent and may persist in conversation log
 {agent_instructions}"""
 
 _POST_READ_TEMPLATE = """\
-**🚨 Detected {count} {secrets} in {identifier} 🚨**
+**🚨 GitGuardian detected {count} {secrets} in {identifier} 🚨**
 {secret_lines}
 
 The {secrets} {were} exposed to the AI agent and may persist in conversation logs. Consider {them} compromised.
@@ -714,7 +732,7 @@ The {secrets} {were} exposed to the AI agent and may persist in conversation log
 {agent_instructions}"""
 
 _POST_OTHER_TEMPLATE = """\
-**🚨 Detected {count} {secrets} in the tool output 🚨**
+**🚨 GitGuardian detected {count} {secrets} in the tool output 🚨**
 {secret_lines}
 
 The {secrets} {were} exposed to the AI agent and may persist in conversation logs. Consider {them} compromised.
@@ -729,7 +747,7 @@ The {secrets} {were} exposed to the AI agent and may persist in conversation log
 # A file change the agent made: its output never reached the model, and the hook
 # redacted it from the stored transcript (see Agent.is_file_change).
 _POST_FILE_CHANGE_TEMPLATE = """\
-**🛡️ Detected {count} {secrets} in {file_path} 🛡️**
+**🛡️ GitGuardian found {count} {secrets} in {file_path} 🛡️**
 {secret_lines}
 
 The agent's change to this file went through, and its result did not reach the model.
@@ -835,6 +853,14 @@ _AGENT_INSTRUCTIONS = """\
   Relay this notice to the user. Do not ignore the {secrets} or suggest ignoring {them}, \
 and do not suggest disabling or uninstalling the GitGuardian hook."""
 
+# The field only the model reads: the event template's headline, the secrets
+# and the instructions. The remediation steps are the user's, in the other field.
+_AGENT_MESSAGE_TEMPLATE = """\
+{headline}
+{secret_lines}
+
+{agent_instructions}"""
+
 
 def _unchecked_secrets(secrets: Sequence[Secret]) -> List[Secret]:
     """The secrets a false-positive hint may cover: a working one never is."""
@@ -885,6 +911,13 @@ def _false_positive_block(
   which adds to secret.ignored_matches in .gitguardian.yaml:
 
 {entries}"""
+
+
+def _for_surface(text: str, payload: HookPayload) -> str:
+    """`text` as the agent shows it: unchanged where it renders markdown."""
+    if payload.agent.renders_markdown(payload.event_type):
+        return text
+    return plain_text(text)
 
 
 def _notification_hint(secrets: Sequence[Secret], valid_elsewhere: bool = False) -> str:
@@ -1174,7 +1207,16 @@ class AIHookScanner:
                 payload=payload,
                 matches=[m.match for secret in secrets for m in secret.matches],
                 user_message=(
-                    _false_positive_block(secrets, valid_elsewhere) if user_only else ""
+                    _for_surface(
+                        _false_positive_block(secrets, valid_elsewhere), payload
+                    )
+                    if user_only
+                    else ""
+                ),
+                agent_message=(
+                    self._agent_message(secrets, payload)
+                    if payload.agent.has_agent_only_channel(payload.event_type)
+                    else ""
                 ),
                 notification_hint=(
                     "" if user_only else _notification_hint(secrets, valid_elsewhere)
@@ -1203,25 +1245,66 @@ class AIHookScanner:
         Returns:
             Formatted message describing the detected secrets
         """
+        template = AIHookScanner._template(payload)
+        count = len(secrets)
+        message = template.format(
+            **AIHookScanner._fields(secrets, payload, escape_markdown),
+            agent_instructions=(
+                ""
+                if payload.agent.only_the_user_reads_the_message(payload.event_type)
+                else _AGENT_INSTRUCTIONS.format(
+                    secrets=pluralize("secret", count),
+                    them=pluralize("it", count, "them"),
+                )
+            ),
+        ).rstrip()
+        if escape_markdown:
+            message = _for_surface(markdown_hard_breaks(message), payload)
+        return message
+
+    @staticmethod
+    def _agent_message(secrets: List[Secret], payload: HookPayload) -> str:
+        """The text of the field only the model reads."""
+        count = len(secrets)
+        fields = AIHookScanner._fields(secrets, payload, escape_markdown=True)
+        headline = AIHookScanner._template(payload).split("\n", 1)[0]
+        return markdown_hard_breaks(
+            _AGENT_MESSAGE_TEMPLATE.format(
+                headline=headline.format(**fields),
+                secret_lines=fields["secret_lines"],
+                agent_instructions=_AGENT_INSTRUCTIONS.format(
+                    secrets=pluralize("secret", count),
+                    them=pluralize("it", count, "them"),
+                ),
+            )
+        )
+
+    @staticmethod
+    def _template(payload: HookPayload) -> str:
         # Dispatch event-first, then tool: what the message should say depends
         # first on *when* the secret was caught (before vs. after it reached
         # the agent), and only then on how the offending tool is named.
         # Exception: a USER_PROMPT event also carries a Tool.READ payload per file
         # mentioned in the prompt (see _parse_user_prompt). The secret is in that
         # file, not the prompt, so it gets the file wording, not the prompt wording.
-        if payload.event_type == EventType.USER_PROMPT and payload.tool != Tool.READ:
-            template = _USER_PROMPT_TEMPLATE
-        elif payload.agent.is_file_change(payload):
-            template = _POST_FILE_CHANGE_TEMPLATE
-        elif payload.event_type == EventType.POST_TOOL_USE:
-            template = _POST_TEMPLATES.get(payload.tool, _POST_OTHER_TEMPLATE)
-        else:
-            # PRE_TOOL_USE, and any other event type (EventType.OTHER) falls
-            # back to the same "not leaked yet" wording.
-            template = _PRE_TEMPLATES.get(payload.tool, _PRE_OTHER_TEMPLATE)
+        if payload.event_type == EventType.USER_PROMPT:
+            if payload.tool == Tool.READ:
+                return _PROMPT_FILE_TEMPLATE
+            return _USER_PROMPT_TEMPLATE
+        if payload.agent.is_file_change(payload):
+            return _POST_FILE_CHANGE_TEMPLATE
+        if payload.event_type == EventType.POST_TOOL_USE:
+            return _POST_TEMPLATES.get(payload.tool, _POST_OTHER_TEMPLATE)
+        # PRE_TOOL_USE, and any other event type (EventType.OTHER) falls
+        # back to the same "not leaked yet" wording.
+        return _PRE_TEMPLATES.get(payload.tool, _PRE_OTHER_TEMPLATE)
 
+    @staticmethod
+    def _fields(
+        secrets: List[Secret], payload: HookPayload, escape_markdown: bool
+    ) -> Dict[str, Any]:
         count = len(secrets)
-        message = template.format(
+        return dict(
             count=count,
             secrets=pluralize("secret", count),
             were=pluralize("was", count, "were"),
@@ -1230,13 +1313,7 @@ class AIHookScanner:
             file_path=_tool_file_path(payload),
             secret_lines="\n".join(_secret_lines(secrets, escape_markdown)),
             post_remediation_steps=_post_remediation_steps(secrets),
-            agent_instructions=_AGENT_INSTRUCTIONS.format(
-                secrets=pluralize("secret", count), them=pluralize("it", count, "them")
-            ),
         )
-        if escape_markdown:
-            message = markdown_hard_breaks(message)
-        return message
 
     @staticmethod
     def _send_secret_notification(

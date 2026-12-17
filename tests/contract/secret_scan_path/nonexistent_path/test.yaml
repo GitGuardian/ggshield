@@ -1,0 +1,2 @@
+# A path that does not exist: usage error, no API call.
+command: [secret, scan, path, config.env, missing.env]

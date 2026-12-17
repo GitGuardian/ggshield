@@ -1,0 +1,2 @@
+# A Latin-1 file is decoded and sent as text.
+command: [secret, scan, path, config.env]

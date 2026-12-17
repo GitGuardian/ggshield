@@ -1,0 +1,2 @@
+# A file and a folder without --recursive: the folder is named in the error.
+command: [secret, scan, path, -y, config.env, src]

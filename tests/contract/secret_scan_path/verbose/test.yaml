@@ -1,0 +1,2 @@
+# Verbose mode: the files to scan and the scan heading.
+command: [secret, scan, path, -v, config.env]

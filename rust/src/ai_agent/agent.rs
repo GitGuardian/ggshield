@@ -164,8 +164,7 @@ impl Agent {
             ),
             Agent::Kiro => Some(
                 "Kiro loads hooks when a session starts: restart Kiro, or open a new chat, for \
-                 these to take effect. The Kiro CLI reads this file in v3 mode only (kiro-cli \
-                 --v3); older sessions take their hooks from the agent configuration instead.",
+                 these to take effect.",
             ),
             _ => None,
         }

@@ -1,0 +1,2 @@
+# An absolute path is scanned as given.
+command: [secret, scan, path, '{{work}}/config.env']

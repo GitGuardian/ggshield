@@ -1,0 +1,3 @@
+# @paths.txt reads one path per line. Blank lines are skipped, spaces around
+# a path are removed.
+command: [secret, scan, path, -y, '@paths.txt']
