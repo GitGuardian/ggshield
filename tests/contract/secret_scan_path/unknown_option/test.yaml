@@ -1,0 +1,2 @@
+# An unknown option: usage error.
+command: [secret, scan, path, config.env, --no-such-option]

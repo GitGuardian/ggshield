@@ -1,0 +1,2 @@
+# --output writes the report to a file, nothing on stdout.
+command: [secret, scan, path, --json, -o, report.json, config.env]

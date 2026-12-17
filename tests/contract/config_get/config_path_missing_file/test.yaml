@@ -1,0 +1,2 @@
+# --config-path names a file that does not exist: usage error.
+command: [--config-path, '{{work}}/missing.yaml', config, get, instance]

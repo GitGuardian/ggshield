@@ -1,0 +1,2 @@
+Error: invalid setting: invalid URL: relative URL without a base
+  GITGUARDIAN_API_URL in the process environment

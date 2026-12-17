@@ -1,0 +1,14 @@
+exit_code: 1
+stdout: full
+stderr:
+  contains:
+  - '{{work}}/tracked.env'
+  - '{{work}}/untracked.txt'
+  - '{{work}}/.gitignore'
+  absent:
+  - ignored.env
+  - .git/
+files:
+  work/.cache_ggshield: data
+file_modes:
+  work/.cache_ggshield: '0600'

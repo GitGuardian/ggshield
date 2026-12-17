@@ -1,0 +1,2 @@
+# A UTF-16 file with a byte order mark is decoded and sent as text.
+command: [secret, scan, path, config.env]

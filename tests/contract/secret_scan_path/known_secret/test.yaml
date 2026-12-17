@@ -1,0 +1,5 @@
+# The API knows the secret: reported with its incident URL.
+command: [secret, scan, path, config.env]
+# api_calls.yaml is hand-written: a recording needs a workspace that
+# knows the test secret.
+record_api: false

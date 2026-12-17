@@ -6,12 +6,14 @@
 //! VS Code (Copilot Chat) names its transcript,
 //! `<workspace storage>/GitHub.copilot-chat/transcripts/<session_id>.jsonl`,
 //! under a user data folder that differs by build and platform, so that
-//! `transcripts` folder is the only one the helper writes in.
+//! `transcripts` folder is the only one the helper writes in. Kiro sends only a
+//! `session_id`, which `kiro_session` finds among its buckets.
 
 use std::path::{Component, Path, PathBuf};
 
 use serde_json::Value;
 
+use crate::subcommands::secret::scan::ai_hook::kiro_session;
 use crate::subcommands::secret::scan::ai_hook::payload::Agent;
 
 /// The session log of Copilot CLI and Junie, in the folder of its session.
@@ -24,6 +26,7 @@ pub(super) fn transcript_path(agent: Agent, raw: &Value, root: Option<&Path>) ->
             let id = session_id(raw)?;
             Some(root?.join(id).join(EVENT_LOG))
         }
+        Agent::Kiro => kiro_session::session_log(root?, session_id(raw)?),
         _ => non_empty_str(raw, "/transcript_path").map(PathBuf::from),
     }
 }
@@ -48,7 +51,12 @@ pub(super) fn vscode_root(transcript: &Path) -> Option<PathBuf> {
 pub(super) fn redactable(agent: Agent, path: &Path, session_id: &str) -> bool {
     match agent {
         // The path is built from the session id; the agent may keep it elsewhere.
-        Agent::Copilot | Agent::Junie => {
+        // Copilot CLI creates the log after the hook on a new session's first
+        // prompt, so its session folder is enough.
+        Agent::Copilot => path.parent().is_some_and(|session| {
+            std::fs::symlink_metadata(session).is_ok_and(|meta| meta.is_dir())
+        }),
+        Agent::Junie | Agent::Kiro => {
             std::fs::symlink_metadata(path).is_ok_and(|meta| meta.is_file())
         }
         Agent::VsCode => vscode_root(path).is_some() && is_session_file(agent, path, session_id),
@@ -64,6 +72,7 @@ pub(super) fn is_session_file(agent: Agent, path: &Path, session_id: &str) -> bo
                 && path.parent().and_then(file_name) == Some(session_id)
         }
         Agent::VsCode => file_name(path) == Some(&format!("{session_id}.jsonl")),
+        Agent::Kiro => kiro_session::is_session_log(path, session_id),
         _ => false,
     }
 }
@@ -155,7 +164,9 @@ mod tests {
         junie_other_file = { Agent::Junie, "/r/s1/state.json", false },
         vscode = { Agent::VsCode, "/t/s1.jsonl", true },
         vscode_other_session = { Agent::VsCode, "/t/s2.jsonl", false },
-        kiro = { Agent::Kiro, "/r/s1/events.jsonl", false },
+        kiro = { Agent::Kiro, "/r/b/s1/messages.jsonl", true },
+        kiro_events_log = { Agent::Kiro, "/r/s1/events.jsonl", false },
+        cursor = { Agent::Cursor, "/r/s1/events.jsonl", false },
     )]
     fn checks_the_session_file_name(agent: Agent, path: &str, expected: bool) {
         assert_eq!(is_session_file(agent, Path::new(path), "s1"), expected);

@@ -1,0 +1,8 @@
+# Windows only: click expands the wildcards of the arguments there, so the
+# --exclude glob turns into the file it matches, src/generated\a.env. The
+# pattern then names a backslash, which no path holds: nothing is excluded.
+only_on_windows: click expands the wildcards of the arguments on Windows only
+command: [secret, scan, path, -r, -y, src, --exclude, src/generated/*]
+# api_calls.yaml and expected/ are hand-written: recording refuses to run on
+# Windows.
+record_api: false

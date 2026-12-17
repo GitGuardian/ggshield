@@ -1,0 +1,4 @@
+# git is not on PATH: a folder is scanned.
+env:
+  PATH: '{{tmp}}/no-git'
+command: [secret, scan, path, -r, src]

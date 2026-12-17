@@ -1,0 +1,11 @@
+# The scan request gets a 403 quota error: the command fails.
+# stdout is blank: Python prints a blank line before the error.
+setup:
+  - [git, init, -q]
+  - [git, add, notes.txt]
+  - [git, commit, -q, -m, base]
+  - [git, add, config.env]
+  - [git, commit, -q, -m, add config]
+# api_calls.yaml is hand-written: the real API never gives this answer to a valid key.
+record_api: false
+command: [secret, scan, commit-range, HEAD~1..HEAD]

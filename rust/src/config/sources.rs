@@ -151,6 +151,15 @@ impl Sources {
         }
     }
 
+    /// Returns the sources without the root keys `keys` of the global config file,
+    /// or of the file of `--config-path`.
+    pub fn without_global_keys(self, keys: &[&str]) -> Self {
+        Self {
+            global: self.global.map(|file| file.without_keys(keys)),
+            ..self
+        }
+    }
+
     pub fn setting<T, D: DefaultState>(
         &self,
         setting: Setting<T, D>,

@@ -1,0 +1,2 @@
+# --timeout must be at least 1: usage error.
+command: ['machine', 'doctor', '--verify', 'claude-code', '--timeout', '0']

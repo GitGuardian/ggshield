@@ -1,0 +1,4 @@
+# The API rejects the key: exit code 3.
+command: [secret, scan, path, config.env]
+# api_calls.yaml is hand-written: the real API never gives this answer to a valid key.
+record_api: false

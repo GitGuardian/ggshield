@@ -1,0 +1,5 @@
+# Without --use-gitignore, an ignored file on the command line is scanned.
+setup:
+  - [git, init]
+  - [git, add, tracked.env]
+command: [secret, scan, path, ignored.env]

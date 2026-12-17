@@ -203,6 +203,48 @@ jobs:
           ggshield --version
           ggshield --help
 
+  # RHEL 7 (glibc 2.17) is the oldest distro the Linux packages run on. The
+  # Actions runner cannot run its JavaScript actions in a glibc 2.17 container,
+  # so the test uses `docker run` instead of `container:`.
+  rhel7_package_smoke_test:
+    needs: build_os_packages
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        runner:
+          - ubuntu-22.04
+          - ubuntu-24.04-arm
+    steps:
+      - name: Download OS packages
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: os-packages-${{ matrix.runner }}
+          path: dist
+          merge-multiple: true
+
+      - name: Smoke test
+        run: |
+          docker run --rm -v "$PWD/dist:/dist:ro" \
+            centos:7@sha256:be65f488b7764ad3638f236b7b515b3678369a5124c47b8d32916d6487418ea4 \
+            bash -euo pipefail -c '
+              # --nodeps skips git-core: CentOS 7 mirrors are gone, and these
+              # checks do not need git
+              rpm -i --nodeps /dist/*.rpm
+              export GGSHIELD_NO_KEYRING=1 GITGUARDIAN_API_KEY=
+              ggshield --version
+              ggshield --help > /dev/null
+              # Loads cryptography native code
+              cd "$(mktemp -d)"
+              echo "smoke-test-not-a-real-secret-1234567890" > secret.txt
+              ggshield hmsl fingerprint secret.txt
+              # Answered by the Rust dispatcher, must print a JSON verdict
+              echo "{\"session_id\": \"smoke\", \"transcript_path\": \"/tmp/t.jsonl\", \"hook_event_name\": \"PreToolUse\", \"tool_name\": \"Bash\", \"tool_input\": {\"command\": \"echo smoke\"}}" \
+                | ggshield secret scan ai-hook | python -c "import json, sys; json.load(sys.stdin)"
+            '
+
   scan_vulnerabilities:
     needs: [build_os_packages, build_macos_windows_packages]
     if: ${{ !inputs.skip_macos_windows }}

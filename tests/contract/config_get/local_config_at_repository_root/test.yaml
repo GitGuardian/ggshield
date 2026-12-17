@@ -1,0 +1,5 @@
+# In a subfolder of a git repository, the local config is read from the root of the repository.
+command: [config, get, instance]
+setup:
+  - [git, init]
+cwd: sub

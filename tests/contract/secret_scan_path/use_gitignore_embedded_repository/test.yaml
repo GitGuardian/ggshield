@@ -1,0 +1,6 @@
+# --use-gitignore: the files of a repository inside the repository are not
+# scanned.
+setup:
+  - [git, init]
+  - [git, init, sub]
+command: [secret, scan, path, -r, -y, --use-gitignore, .]

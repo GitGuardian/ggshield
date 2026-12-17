@@ -15,6 +15,7 @@
                               # URL is added, unless given (null: not sent). A
                               # list of such mappings: one call each, in order
     skip_on_windows: '...'    # optional; the reason, shown when skipped
+    only_on_windows: '...'    # optional; the reason, shown when skipped elsewhere
 
 Command, env and stdin values must be strings: YAML turns `5` into an int and `true` into a bool, and
 converting them back (`True`) is a trap.
@@ -39,6 +40,7 @@ _ALLOWED_KEYS = {
     "record_api",
     "browser",
     "skip_on_windows",
+    "only_on_windows",
     "cwd",
     "program",
 }
@@ -69,6 +71,9 @@ class Spec:
     # Why the test cannot run on Windows (hidden prompts read the console
     # there, not stdin); None: it runs there too
     skip_on_windows: Optional[str] = None
+    # Why the test runs on Windows only (behaviour that exists only there);
+    # None: it runs everywhere
+    only_on_windows: Optional[str] = None
     # Folder of {{work}} the command runs in, relative to it. Setup steps run in
     # {{work}}.
     cwd: Optional[str] = None
@@ -99,6 +104,7 @@ def load(path: Path) -> Spec:
         record_api=data.get("record_api", True),
         browser=data.get("browser"),
         skip_on_windows=data.get("skip_on_windows"),
+        only_on_windows=data.get("only_on_windows"),
         cwd=data.get("cwd"),
         program=data.get("program"),
     )
@@ -156,9 +162,12 @@ def validate(spec: Any) -> List[str]:
         for index, callback in enumerate(callbacks):
             errors.extend(_validate_callback(index, callback))
 
-    skip = spec.get("skip_on_windows")
-    if skip is not None and (not isinstance(skip, str) or not skip):
-        errors.append("`skip_on_windows` must be the reason, a non-empty string")
+    for key in ("skip_on_windows", "only_on_windows"):
+        reason = spec.get(key)
+        if reason is not None and (not isinstance(reason, str) or not reason):
+            errors.append(f"`{key}` must be the reason, a non-empty string")
+    if spec.get("skip_on_windows") and spec.get("only_on_windows"):
+        errors.append("`skip_on_windows` and `only_on_windows` exclude each other")
 
     cwd = spec.get("cwd")
     if cwd is not None:

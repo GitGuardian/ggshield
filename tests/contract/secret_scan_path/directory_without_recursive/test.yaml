@@ -1,0 +1,2 @@
+# A folder without --recursive: usage error, no API call.
+command: [secret, scan, path, src]

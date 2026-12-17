@@ -1,0 +1,5 @@
+# --use-gitignore with an untracked file that is not ignored: it is scanned.
+setup:
+  - [git, init]
+  - [git, add, tracked.env]
+command: [secret, scan, path, --use-gitignore, new.env]

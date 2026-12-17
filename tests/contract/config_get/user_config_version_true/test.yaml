@@ -1,0 +1,2 @@
+# Records current behavior that is not intended: `version: true` in the local config is read as the legacy format (version 1), and a warning names the legacy format.
+command: [config, get, instance]

@@ -272,6 +272,20 @@ wheels = [
 ]
 
 [[package]]
+name = "cargo-zigbuild"
+version = "0.24.1"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "ziglang", marker = "python_full_version < '3.12' or sys_platform != 'emscripten'" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/23/a0/0e3383827f9e4dba0a73217e126b8bba9dd5a0572604d8cbd14d99ccd833/cargo_zigbuild-0.24.1-py3-none-manylinux1_i686.manylinux_2_5_i686.whl", hash = "sha256:ae4a1f921d29f59c90202c416d62db227b445ee89649873d6e6b700855235147", size = 1684526, upload-time = "2026-11-04T13:37:21.625Z" },
+    { url = "https://files.pythonhosted.org/packages/19/bd/5476661915fd4fb8bc6eb439ac2c3682a6454cfd3efb0365832e02897556/cargo_zigbuild-0.24.1-py3-none-manylinux1_x86_64.manylinux_2_5_x86_64.whl", hash = "sha256:238a1ab54a95053a4eadc34775c81f795a8ad75f80bfed63f3f445f518102375", size = 1656264, upload-time = "2026-11-04T13:37:23.121Z" },
+    { url = "https://files.pythonhosted.org/packages/98/74/69f6f26cb6ba003c3946940afe69828354a8c78781b74651b550851f58e3/cargo_zigbuild-0.24.1-py3-none-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:07c5e3dcddf208500462ec927c556bb306cca2b533b0abe29446bffb63767b85", size = 1534635, upload-time = "2026-11-04T13:37:24.261Z" },
+    { url = "https://files.pythonhosted.org/packages/54/4d/0aae1bb3499d68b29cea985cdb2fbb9072ebf25640c7456924978d196ff1/cargo_zigbuild-0.24.1-py3-none-manylinux2014_armv7l.manylinux_2_17_armv7l.whl", hash = "sha256:dce10004b98abc8813369be8359eda17e707bab5245bdc4427823594795f7399", size = 1474726, upload-time = "2026-11-04T13:37:25.58Z" },
+]
+
+[[package]]
 name = "certifi"
 version = "2026.11.20"
 source = { registry = "https://pypi.org/simple" }
@@ -1643,7 +1657,9 @@ dev = [
     { name = "ty" },
 ]
 standalone = [
+    { name = "cargo-zigbuild", marker = "sys_platform == 'linux'" },
     { name = "pyinstaller" },
+    { name = "ziglang", marker = "sys_platform == 'linux'" },
 ]
 tests = [
     { name = "factory-boy" },
@@ -1716,7 +1732,11 @@ dev = [
     { name = "tomli", specifier = ">=2.4.0" },
     { name = "ty", specifier = ">=0.0.32" },
 ]
-standalone = [{ name = "pyinstaller", specifier = "==6.22.3" }]
+standalone = [
+    { name = "cargo-zigbuild", marker = "sys_platform == 'linux'", specifier = "==0.24.1" },
+    { name = "pyinstaller", specifier = "==6.22.3" },
+    { name = "ziglang", marker = "sys_platform == 'linux'", specifier = "==0.17.1" },
+]
 tests = [
     { name = "factory-boy", specifier = ">=3.3.1" },
     { name = "jsonschema" },
@@ -6243,6 +6263,20 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/fd/58/d00f7cad9eba20c4eefac2682f34661d1d1b3a942fc0092eb60e78cfb733/yarl-1.22.0-cp39-cp39-win_amd64.whl", hash = "sha256:10619d9fdee46d20edc49d3479e2f8269d0779f1b031e6f7c2aa1c76be04b7ed", size = 87145, upload-time = "2025-10-06T14:12:50.241Z" },
     { url = "https://files.pythonhosted.org/packages/c2/a3/70904f365080780d38b919edd42d224b8c4ce224a86950d2eaa2a24366ad/yarl-1.22.0-cp39-cp39-win_arm64.whl", hash = "sha256:dd7afd3f8b0bfb4e0d9fc3c31bfe8a4ec7debe124cfd90619305def3c8ca8cd2", size = 82173, upload-time = "2025-10-06T14:12:51.869Z" },
     { url = "https://files.pythonhosted.org/packages/73/ae/b48f95715333080afb75a4504487cbe142cae1268afc482d06692d605ae6/yarl-1.22.0-py3-none-any.whl", hash = "sha256:1380560bdba02b6b6c90de54133c81c9f2a453dee9912fe58c1dcced1edb7cff", size = 46814, upload-time = "2025-10-06T14:12:53.872Z" },
+]
+
+[[package]]
+name = "ziglang"
+version = "0.17.1"
+source = { registry = "https://pypi.org/simple" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/cb/db/1f9ae88f9399801f49e2ca297998a9e8602c23c724616e5d770b4f808b8e/ziglang-0.17.1-py3-none-manylinux_2_12_i686.manylinux2010_i686.musllinux_1_1_i686.whl", hash = "sha256:d0549d5db63961ad9ed83ef628a45e3309542410dbcb6010116f4f2a3274d966", size = 104647428, upload-time = "2026-11-05T12:12:13.784Z" },
+    { url = "https://files.pythonhosted.org/packages/59/e3/2a34676370a11c36b7cd04ffb2439c1089c0530cf4b01408c77cf7f8d9c3/ziglang-0.17.1-py3-none-manylinux_2_12_x86_64.manylinux2010_x86_64.musllinux_1_1_x86_64.whl", hash = "sha256:ea6cc5d87b033cf0aedfbc8f9549a908cae6c50ac31f1698188fa48a74524b54", size = 101083562, upload-time = "2026-11-05T12:12:21.302Z" },
+    { url = "https://files.pythonhosted.org/packages/91/72/bb7c4f098ba3e535fa2ebefd9f26327ba63fb0672562959255cb5dd37aff/ziglang-0.17.1-py3-none-manylinux_2_17_aarch64.manylinux2014_aarch64.musllinux_1_1_aarch64.whl", hash = "sha256:b7c5f02fccd40f89b999ee16a1f5ddced56e6182370f8affe494bcf8a28cf07e", size = 98063064, upload-time = "2026-11-05T12:12:28.786Z" },
+    { url = "https://files.pythonhosted.org/packages/7c/c8/c7c2cc2da982743373a87ea115b9a5c8509396766fe1e29e49cbc19fd6b1/ziglang-0.17.1-py3-none-manylinux_2_17_armv7l.manylinux2014_armv7l.musllinux_1_1_armv7l.whl", hash = "sha256:7ec229ead4a08f3bc537ed33fa8c0f811739b81a0d05afbea89db30afb4df1cc", size = 99097266, upload-time = "2026-11-05T12:12:43.789Z" },
+    { url = "https://files.pythonhosted.org/packages/04/af/b1fdcbe505ebbdc49dcc0ccd119d09d224694bdfdf112abd09a1b7d2b703/ziglang-0.17.1-py3-none-manylinux_2_17_ppc64le.manylinux2014_ppc64le.musllinux_1_1_ppc64le.whl", hash = "sha256:d3bf27478d4593f2df7daf5c59b616a543b8f9e2cc9235bef84d8e54862a4334", size = 107462392, upload-time = "2026-11-05T12:12:54.4Z" },
+    { url = "https://files.pythonhosted.org/packages/de/da/c3e542f85d324cf7b785bbbd5c0c7b955d0e3fb6e78a0b1a33a0590b611f/ziglang-0.17.1-py3-none-manylinux_2_17_s390x.manylinux2014_s390x.musllinux_1_1_s390x.whl", hash = "sha256:87f24e5cdca55f5d47c1e20570eebb61a53957fafe4c35c69740e13affe407ba", size = 107081281, upload-time = "2026-11-05T12:13:04.825Z" },
+    { url = "https://files.pythonhosted.org/packages/ed/47/03065971cc3300b6b470bda327e4871f4751cdc593c36b12d6bf367b2749/ziglang-0.17.1-py3-none-manylinux_2_31_riscv64.musllinux_1_1_riscv64.whl", hash = "sha256:d65ae4223b0c351cb3b4596262b8d9773acc9ca94ef8ea9b5fe3ddfa07dd204f", size = 101457615, upload-time = "2026-11-05T12:13:14.73Z" },
 ]
 
 [[package]]

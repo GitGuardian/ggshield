@@ -1,0 +1,2 @@
+# A path and a list together.
+command: [secret, scan, path, -y, notes.txt, '@paths.txt']

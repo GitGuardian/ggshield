@@ -1,0 +1,4 @@
+# --probe: the hook exits 0 without reporting a step, as a ggshield without
+# probe support does: the first step fails with that explanation.
+command: ['machine', 'doctor', '--probe', 'claude-code']
+skip_on_windows: the hook is a sh script, which cmd.exe cannot run

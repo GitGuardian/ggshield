@@ -58,6 +58,7 @@ record_api: false # optional: api_calls.yaml is hand-written, see below
 browser: # optional: the harness answers a web login, see "OAuth logins"
   code: contract-test-code
 skip_on_windows: hidden prompts read the console on Windows # optional
+only_on_windows: click expands wildcards on Windows only # optional
 program: git # optional: runs `git <command>` instead of ggshield, see "Git hooks"
 ```
 
@@ -200,6 +201,11 @@ for the developer. On Windows, they read the console instead: tests marked with
 `skip_on_windows: <reason>` in `test.yaml` (those that reach a hidden prompt)
 are skipped there.
 
+Tests marked with `only_on_windows: <reason>` record behaviour that exists only
+on Windows, such as click expanding wildcards in the arguments: they are
+skipped elsewhere. Recording refuses to run on Windows, so write their
+`api_calls.yaml` and `expected/` by hand (`record_api: false`).
+
 ## Comparing
 
 Outputs are compared exactly after cleanup (colours, line endings, placeholders).
@@ -252,7 +258,15 @@ as a self-hosted instance. The mock removes the prefix, and `api_calls.yaml`
 stores paths without it. They must match `api_calls.yaml` (method, path, query,
 JSON body), in any order; an unexpected or missing call fails the test. Two
 forms that the API reads alike are equal: `True` and `true` in a query parameter,
-and a null member and a missing member in a JSON body. The headers a call
+and a null member and a missing member in a JSON body. For a value the command
+generates, such as a random name, a JSON body string written
+`"{{match:<regex>}}"` in `api_calls.yaml` matches any string the regex fully
+matches (`"{{match:ggshield-[A-Za-z0-9]{8}}}"`); `--record-api` saves the value
+sent, so the pattern is written by hand. The documents of a scan
+(`/v1/multiscan`, `/v1/scan/create-incidents`) match in any order, and the
+replayed answer gives their results in the order of the request: ggshield can
+send files in any order. On Windows, `\` reads as `/` in the strings of a JSON
+body, as in outputs: ggshield sends paths with `\` there. The headers a call
 lists are checked too: a value is compared exactly (`Token {{api_key}}`
 for the fake key), `'*'` only requires the header to be present, `null` requires it to be absent
 (`--record-api` writes `null` for the `absence_recorded` headers of

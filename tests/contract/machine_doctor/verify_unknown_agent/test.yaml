@@ -1,0 +1,2 @@
+# --verify with an agent ggshield does not know: usage error.
+command: ['machine', 'doctor', '--verify', 'unknown-agent']

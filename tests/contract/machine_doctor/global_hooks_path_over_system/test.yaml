@@ -1,0 +1,7 @@
+# The system hooks path holds current hooks, but a global core.hooksPath points
+# at an empty folder: git runs the global one, the check fails.
+command: ['machine', 'doctor']
+env:
+  GG_SYSTEM_DATA_DIR: '{{data}}/system'
+  GIT_CONFIG_SYSTEM: '{{config}}/system-gitconfig'
+  GIT_CONFIG_NOSYSTEM: null

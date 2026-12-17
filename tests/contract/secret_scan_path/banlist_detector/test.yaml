@@ -1,0 +1,2 @@
+# -b names the detector of the secret: it is ignored, exit code 0.
+command: [secret, scan, path, -b, Generic High Entropy Secret, config.env]

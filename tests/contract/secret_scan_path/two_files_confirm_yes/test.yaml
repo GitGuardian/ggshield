@@ -1,0 +1,6 @@
+# Two files without -y: the confirmation is answered y, both files are
+# scanned.
+stdin: 'y
+
+  '
+command: [secret, scan, path, config.env, notes.txt]

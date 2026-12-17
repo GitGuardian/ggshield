@@ -75,6 +75,16 @@ class Copilot(VSCode):
         # systemMessage is unknown.
         return False
 
+    def only_the_user_reads_the_message(self, event_type: EventType) -> bool:
+        # Whether Copilot CLI hands a blocked prompt's reason to the model is
+        # unknown.
+        return False
+
+    def renders_markdown(self, event_type: EventType) -> bool:
+        # Copilot CLI 1.0.125 renders a blocked prompt, and shows a tool
+        # event's reason raw.
+        return event_type == EventType.USER_PROMPT
+
     def _get_user_mcp_configurations(self) -> Iterator[MCPConfiguration]:
         # Standard user-level MCP servers
         yield from super()._get_user_mcp_configurations()

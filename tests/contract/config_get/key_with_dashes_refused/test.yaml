@@ -1,0 +1,2 @@
+# A key with dashes instead of underscores is not a supported key: usage error.
+command: [config, get, default-token-lifetime]

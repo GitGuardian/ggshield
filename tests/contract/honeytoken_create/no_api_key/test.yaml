@@ -1,0 +1,5 @@
+# No API key anywhere: error with a hint to log in, no API call.
+command: [honeytoken, create, --type, AWS, --name, contract-honeytoken]
+record_api: false
+env:
+  GITGUARDIAN_API_KEY: null

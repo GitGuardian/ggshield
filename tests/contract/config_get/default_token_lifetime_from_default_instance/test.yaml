@@ -1,0 +1,4 @@
+# No global lifetime and no instance chosen: the lifetime of the default instance (the US SaaS) is printed.
+command: [config, get, default_token_lifetime]
+env:
+  GITGUARDIAN_API_URL: null

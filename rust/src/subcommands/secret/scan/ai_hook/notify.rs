@@ -471,7 +471,7 @@ mod tests {
     fn raises_a_real_notification() {
         super::send(
             "ggshield - Secrets Detected",
-            "Cursor got access to 1 secret by running the command `printenv \"café\" ❤`",
+            "Grok Build got access to 1 secret by running the command `printenv \"café\" ❤`",
         );
     }
 

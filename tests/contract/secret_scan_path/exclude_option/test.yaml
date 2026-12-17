@@ -1,0 +1,14 @@
+# --exclude, given twice: a glob, and a file name that matches in any folder.
+# The glob matches nothing from {{work}}: click would expand it on Windows (see
+# windows_wildcard_exclude).
+command:
+  - secret
+  - scan
+  - path
+  - -r
+  - -y
+  - src
+  - --exclude
+  - generated/*
+  - --exclude
+  - old.env

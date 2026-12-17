@@ -1,0 +1,3 @@
+# --name '' counts as no name: one is generated.
+command: [honeytoken, create, --type, AWS, --name, '']
+record_api: false

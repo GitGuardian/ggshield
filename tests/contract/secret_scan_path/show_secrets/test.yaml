@@ -1,0 +1,2 @@
+# --show-secrets prints the secret in full.
+command: [secret, scan, path, --show-secrets, config.env]

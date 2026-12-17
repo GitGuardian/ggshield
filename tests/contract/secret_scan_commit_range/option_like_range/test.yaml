@@ -1,0 +1,10 @@
+# A range that looks like a git option (--all) is read as a revision, not as an
+# option of git rev-list: usage error, without any API call.
+# stdout is blank: Python prints a blank line before the error.
+setup:
+  - [git, init, -q]
+  - [git, add, notes.txt]
+  - [git, commit, -q, -m, base]
+  - [git, add, config.env]
+  - [git, commit, -q, -m, add config]
+command: [secret, scan, commit-range, --, --all]

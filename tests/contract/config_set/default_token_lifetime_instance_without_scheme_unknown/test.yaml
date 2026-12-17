@@ -1,0 +1,3 @@
+# --instance is compared as a dashboard URL when no name or URL matches as written: a host without a scheme finds the instance at https://.
+command:
+  [config, set, default_token_lifetime, '5', --instance, dashboard.example.com]

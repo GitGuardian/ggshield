@@ -25,6 +25,9 @@ pub struct HookResult<'a> {
     /// Shown to the user on a block, never to the model. Only set for agents
     /// where `has_user_only_channel()` holds.
     pub user_message: String,
+    /// The text of the field only the model reads, where
+    /// `has_agent_only_channel()` holds. Empty: the field gets `message`.
+    pub agent_message: String,
     /// The matched values, for an output that is redacted rather than replaced
     /// whole (see `Payload::is_file_change`).
     pub matches: Vec<String>,
@@ -39,6 +42,7 @@ impl<'a> HookResult<'a> {
             payload,
             warning: String::new(),
             user_message: String::new(),
+            agent_message: String::new(),
             matches: Vec::new(),
         }
     }
@@ -58,6 +62,7 @@ impl<'a> HookResult<'a> {
             payload,
             warning: String::new(),
             user_message: String::new(),
+            agent_message: String::new(),
             matches: Vec::new(),
         }
     }
@@ -144,7 +149,7 @@ pub fn can_redact_tool_output(payload: &Payload) -> bool {
             // bodies of 1.0.83 and 1.0.104). Its session log on disk still
             // records the raw output it handed the hook.
             Agent::Codex | Agent::Vibe | Agent::Copilot => true,
-            // Cursor can replace an MCP tool's output only, and the rest cannot
+            // Grok Build can replace an MCP tool's output only, and the rest cannot
             // at all. Until each is established against a real payload they
             // keep the leaked wording: telling someone to rotate a secret that
             // never left is a nuisance, telling them not to rotate one that did
@@ -171,7 +176,7 @@ pub fn has_user_only_channel(payload: &Payload) -> bool {
         // `systemMessage` is shown as hook progress, which no prompt reads; on
         // any other block VS Code aborts before showing it.
         Agent::VsCode => matches!(event, EventType::PreToolUse | EventType::PostToolUse),
-        // Cursor's hook docs: `user_message` is shown in the client, only
+        // Grok Build's hook docs: `user_message` is shown in the client, only
         // `agent_message` goes to the agent, and a blocked prompt never reaches it.
         Agent::Cursor => matches!(event, EventType::UserPrompt | EventType::PreToolUse),
         // A post_tool deny shows `system_message` as a UI notice; a pre_tool deny
@@ -182,6 +187,40 @@ pub fn has_user_only_channel(payload: &Payload) -> bool {
         // has no JSON protocol.
         Agent::Copilot | Agent::Junie | Agent::Kiro => false,
     }
+}
+
+/// Whether only the user reads the block message, so it carries no
+/// instructions for the agent. Where it is unknown whether the model reads it
+/// (Codex's reason, Copilot's blocked prompt, Kiro's stderr, Vibe's pre_tool
+/// reason), the message keeps them.
+pub fn only_the_user_reads_the_message(payload: &Payload) -> bool {
+    has_agent_only_channel(payload)
+        || payload.event_type == EventType::UserPrompt
+            // A blocked prompt never reaches the model. VS Code's
+            // `continue: false` stops the run before any model turn. Junie
+            // repeats the reason as `additionalContext`, which the model reads.
+            && matches!(payload.agent, Agent::Claude | Agent::Cursor | Agent::VsCode)
+}
+
+/// `Agent.renders_markdown()`: whether the agent renders the block message as
+/// markdown. Where it shows the raw text, the message goes out as plain text.
+/// Agents nobody has watched yet keep markdown.
+pub fn renders_markdown(payload: &Payload) -> bool {
+    match payload.agent {
+        // Raw on every event: Claude Code CLI 2.1.346 and Codex 0.177.4 TUIs,
+        // and the Claude Desktop "View details" of a blocked prompt.
+        Agent::Claude | Agent::Codex => false,
+        // Copilot CLI 1.0.125 renders a blocked prompt, and shows a tool
+        // event's reason raw.
+        Agent::Copilot => payload.event_type == EventType::UserPrompt,
+        Agent::Cursor | Agent::VsCode | Agent::Junie | Agent::Kiro | Agent::Vibe => true,
+    }
+}
+
+/// `Agent.has_agent_only_channel()`: whether a block carries a second field
+/// that only the model reads: Cursor's `agent_message` on a tool call.
+pub fn has_agent_only_channel(payload: &Payload) -> bool {
+    payload.agent == Agent::Cursor && payload.event_type == EventType::PreToolUse
 }
 
 /// `user_message` added to a block under the agent's user-only key. A no-op when
@@ -351,6 +390,15 @@ fn claude_user_prompt_block(message: &str) -> Value {
     value
 }
 
+/// The block message followed by the user-only hint, when there is one.
+fn joined(message: &str, user_message: &str) -> String {
+    if user_message.is_empty() {
+        message.to_string()
+    } else {
+        format!("{message}\n\n{user_message}")
+    }
+}
+
 fn allow_with_optional_warning(warning: &str) -> Value {
     let mut pairs = vec![("continue", true.into())];
     if !warning.is_empty() {
@@ -395,7 +443,11 @@ pub fn emission(result: &HookResult) -> Emission {
             } else {
                 let value = match event {
                     EventType::PostToolUse => claude_post_tool_use(result),
-                    EventType::UserPrompt => claude_user_prompt_block(message),
+                    // Claude Code shows no `systemMessage` on a blocked prompt,
+                    // and only the user reads its reason, so the hint goes there.
+                    EventType::UserPrompt => {
+                        claude_user_prompt_block(&joined(message, &result.user_message))
+                    }
                     EventType::PreToolUse => deny_pre_tool_use(message),
                     // Should not happen; Claude's "universal" fields.
                     EventType::Other => obj(vec![
@@ -403,8 +455,9 @@ pub fn emission(result: &HookResult) -> Emission {
                         ("stopReason", message.into()),
                     ]),
                 };
-                // A redacted file change already shows the hint in its message.
-                if redacts_file_change(result) {
+                // A redacted file change and a blocked prompt already show the
+                // hint in their message.
+                if redacts_file_change(result) || event == EventType::UserPrompt {
                     value
                 } else {
                     with_user_message(value, "systemMessage", &result.user_message)
@@ -495,7 +548,15 @@ pub fn emission(result: &HookResult) -> Emission {
                             if result.block { "deny" } else { "allow" }.into(),
                         ),
                         ("user_message", for_user.into()),
-                        ("agent_message", message.into()),
+                        (
+                            "agent_message",
+                            if result.agent_message.is_empty() {
+                                message
+                            } else {
+                                &result.agent_message
+                            }
+                            .into(),
+                        ),
                     ]),
                     0,
                 ),
@@ -738,6 +799,11 @@ mod tests {
                         }
                     }
                     Agent::Vibe => assert_eq!(value["system_message"], "for the user"),
+                    // Claude Code shows no `systemMessage` on a blocked prompt.
+                    Agent::Claude if event == EventType::UserPrompt => {
+                        assert_eq!(value["reason"], "nope\n\nfor the user");
+                        assert!(value.get("systemMessage").is_none(), "{out}");
+                    }
                     _ => assert_eq!(
                         value["systemMessage"], "for the user",
                         "{agent:?}/{event:?}"
@@ -746,7 +812,7 @@ mod tests {
             }
         }
         // Codex's stderr branch, VS Code's aborted prompt, Vibe's pre_tool and
-        // Cursor's unblockable PostToolUse have no such field.
+        // Grok Build's unblockable PostToolUse have no such field.
         use EventType::*;
         let expected = [
             (Agent::Claude, UserPrompt),
@@ -824,6 +890,18 @@ mod tests {
         assert_eq!(
             blocked(Agent::Cursor, EventType::PreToolUse).as_deref(),
             Some(r#"{"permission":"deny","user_message":"nope","agent_message":"nope"}"#)
+        );
+        // A block with a text for the model sends each reader its own.
+        let p = payload(Agent::Cursor, EventType::PreToolUse);
+        let result = HookResult {
+            agent_message: "for the model".into(),
+            ..HookResult::block(&p, "for the user".into(), 1)
+        };
+        assert_eq!(
+            emitted(&result).as_deref(),
+            Some(
+                r#"{"permission":"deny","user_message":"for the user","agent_message":"for the model"}"#
+            )
         );
         // Cursor cannot block after the fact: PostToolUse is always a bare {}.
         assert_eq!(

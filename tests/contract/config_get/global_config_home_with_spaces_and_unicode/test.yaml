@@ -1,0 +1,4 @@
+# The folder of the global user config has a path with spaces and characters outside ASCII.
+command: [config, get, instance]
+env:
+  GG_USER_HOME_DIR: '{{work}}/my home/配置 ✓'

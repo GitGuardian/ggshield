@@ -1,0 +1,643 @@
+//! The AI coding assistants and what ggshield knows of each.
+
+use std::env::var_os;
+use std::path::{Path, PathBuf};
+
+use clap::ValueEnum;
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value, json};
+
+use crate::ai_agent::managed::{codex_managed_hooks_warning, codex_requirements_path};
+use crate::ai_agent::{HookCommand, HookSettings, InstallationStats, mark_configured};
+use crate::error::Error;
+use crate::utils::expand_tilde;
+
+/// The value of a template that stands for the hook command. It is replaced
+/// while the template is merged into a settings file.
+pub(super) const COMMAND_SLOT: &str = "<COMMAND>";
+
+/// The events that Junie runs the hook for.
+const JUNIE_EVENTS: [&str; 2] = ["UserPromptSubmit", "PreToolUse"];
+
+/// The matcher of Kiro that matches every tool.
+const KIRO_ALL_TOOLS: &str = ".*";
+
+/// An AI coding assistant that runs the ggshield AI hook.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Agent {
+    ClaudeCode,
+    Codex,
+    Copilot,
+    /// Grok Build, formerly Cursor, and the legacy Cursor CLI.
+    #[value(alias = "grok-build")]
+    Cursor,
+    Junie,
+    Kiro,
+    Vibe,
+    Vscode,
+}
+
+/// The format of a settings file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SettingsFormat {
+    Json,
+    Toml,
+}
+
+/// The ggshield hook found in the global settings file of an agent.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InstalledHook {
+    /// Whether every event the agent needs runs a ggshield command.
+    pub hooks_installed: bool,
+    /// The ggshield command found in the file, if any.
+    pub hooks_command: Option<String>,
+}
+
+/// What a global install did to the settings file of an agent.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InstallOutcome {
+    /// The settings file that was written.
+    pub settings_path: PathBuf,
+    /// What the install did to the hook slots of the file.
+    pub stats: InstallationStats,
+}
+
+impl Agent {
+    /// Every agent, in the order in which they are detected.
+    pub const ALL: [Agent; 8] = [
+        Agent::Vibe,
+        Agent::Cursor,
+        Agent::Codex,
+        Agent::Vscode,
+        Agent::Junie,
+        Agent::Kiro,
+        Agent::Copilot,
+        Agent::ClaudeCode,
+    ];
+
+    /// The name of the agent, as `--agent` accepts it, such as `claude-code`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Agent::ClaudeCode => "claude-code",
+            Agent::Codex => "codex",
+            Agent::Copilot => "copilot",
+            Agent::Cursor => "cursor",
+            Agent::Junie => "junie",
+            Agent::Kiro => "kiro",
+            Agent::Vibe => "vibe",
+            Agent::Vscode => "vscode",
+        }
+    }
+
+    /// The name shown to the user, such as "Claude Code".
+    pub fn display_name(self) -> &'static str {
+        match self {
+            Agent::ClaudeCode => "Claude Code",
+            Agent::Codex => "Codex",
+            Agent::Copilot => "Copilot CLI",
+            Agent::Cursor => "Grok Build",
+            Agent::Junie => "Junie CLI",
+            Agent::Kiro => "Kiro",
+            Agent::Vibe => "Mistral Vibe",
+            Agent::Vscode => "VSCode",
+        }
+    }
+
+    /// Whether the agent is installed for the user of `home`: its config folder
+    /// exists.
+    pub fn is_present(self, home: &Path) -> bool {
+        self.config_folder(home).exists()
+    }
+
+    /// Whether the config folder of the agent is a folder in `home`.
+    pub fn has_config_folder(self, home: &Path) -> bool {
+        self.config_folder(home).is_dir()
+    }
+
+    /// The path of the global hook settings file of the user of `home`.
+    pub fn global_settings_path(self, home: &Path) -> PathBuf {
+        match self {
+            Agent::ClaudeCode => home.join(".claude").join("settings.json"),
+            Agent::Codex => home.join(".codex").join("hooks.json"),
+            // Copilot CLI reads the hooks file of VSCode.
+            Agent::Copilot | Agent::Vscode => {
+                home.join(".copilot").join("hooks").join("hooks.json")
+            }
+            Agent::Cursor => home.join(".cursor").join("hooks.json"),
+            Agent::Junie => home.join(".junie").join("config.json"),
+            Agent::Kiro => home.join(".kiro").join("hooks").join("ggshield.json"),
+            Agent::Vibe => self.config_folder(home).join("hooks.toml"),
+        }
+    }
+
+    /// The format of the hook settings file.
+    pub fn settings_format(self) -> SettingsFormat {
+        match self {
+            Agent::Vibe => SettingsFormat::Toml,
+            _ => SettingsFormat::Json,
+        }
+    }
+
+    /// The warning to show after a global install, when the agent needs one
+    /// more step before it loads the hooks.
+    pub fn post_install_warning(self) -> Option<&'static str> {
+        match self {
+            Agent::Codex => Some(
+                "Codex runs a hook only once you approve it. Start 'codex' and accept the hook \
+                 review, otherwise these hooks are installed but scan nothing.",
+            ),
+            Agent::Junie => Some(
+                "Junie loads hooks when a session starts, so restart it for these to take \
+                 effect. Two gaps to know about: hooks are an Early Access feature, so a stable \
+                 build may ignore this file entirely, and the prompt event fires in the \
+                 interactive TUI only, so prompts submitted in batch (-p) or ACP mode are not \
+                 scanned. Tool calls are scanned in both TUI and batch.",
+            ),
+            Agent::Kiro => Some(
+                "Kiro loads hooks when a session starts: restart Kiro, or open a new chat, for \
+                 these to take effect.",
+            ),
+            _ => None,
+        }
+    }
+
+    /// Adds the ggshield hook that runs `command` to the global settings file of
+    /// the user of `home`, keeps everything else in the file, and records the
+    /// install for `machine doctor`. The error is a settings file that cannot be
+    /// read, parsed, updated or written.
+    pub fn install_global_hooks(
+        self,
+        home: &Path,
+        command: &HookCommand,
+    ) -> Result<InstallOutcome, Error> {
+        let settings_path = self.global_settings_path(home);
+        let mut settings = HookSettings::read(self, &settings_path)?;
+        let stats = settings
+            .install(command)
+            .map_err(|error| error.into_error(&settings_path))?;
+        settings.write()?;
+        mark_configured(self);
+        Ok(InstallOutcome {
+            settings_path,
+            stats,
+        })
+    }
+
+    /// Reads back the ggshield hook that the agent runs for the user of `home`:
+    /// the one of the managed settings file `managed` when it holds a working
+    /// hook, otherwise the one of the global settings file of the user. A file
+    /// that cannot be read, parsed or updated holds no hook.
+    pub fn installed_hook(
+        self,
+        home: &Path,
+        managed: Option<&Path>,
+        command: &HookCommand,
+    ) -> InstalledHook {
+        match managed.filter(|path| self.has_managed_hook(path, command)) {
+            Some(path) => read_back_hook(HookSettings::read_managed(self, path), command),
+            None => read_back_hook(
+                HookSettings::read(self, &self.global_settings_path(home)),
+                command,
+            ),
+        }
+    }
+
+    /// The managed settings file of the agent: a machine-wide file whose hooks
+    /// the agent runs for every user, without their approval. Root setup writes
+    /// the hook there instead of in the settings of each user.
+    pub fn managed_settings_path(self) -> Option<PathBuf> {
+        match self {
+            Agent::Codex => Some(codex_requirements_path()),
+            _ => None,
+        }
+    }
+
+    /// Why the installed agent would ignore its managed settings file, if it
+    /// would.
+    pub fn managed_hooks_warning(self) -> Option<String> {
+        match self {
+            Agent::Codex => codex_managed_hooks_warning(),
+            _ => None,
+        }
+    }
+
+    /// Whether the managed settings file at `path` holds a working ggshield
+    /// hook.
+    pub fn has_managed_hook(self, path: &Path, command: &HookCommand) -> bool {
+        read_back_hook(HookSettings::read_managed(self, path), command).hooks_installed
+    }
+
+    /// Adds the ggshield hook that runs `command` to the managed settings file
+    /// at `path`, and keeps everything else in the file. The error is a file
+    /// that cannot be read, parsed, updated or written.
+    pub fn install_managed_hooks(self, path: &Path, command: &HookCommand) -> Result<(), Error> {
+        let mut settings = HookSettings::read_managed(self, path)?;
+        settings
+            .install(command)
+            .map_err(|error| error.into_error(path))?;
+        settings.write()
+    }
+
+    /// Removes the ggshield hook from the global settings file of the user of
+    /// `home`, and keeps the other hooks. Returns whether the file held one. A
+    /// file that cannot be read or parsed is left alone. The error is a file
+    /// that cannot be written.
+    pub fn remove_global_hooks(self, home: &Path) -> Result<bool, Error> {
+        let Ok(mut settings) = HookSettings::read(self, &self.global_settings_path(home)) else {
+            return Ok(false);
+        };
+        if !settings.remove_ggshield_hooks() {
+            return Ok(false);
+        }
+        settings.write()?;
+        Ok(true)
+    }
+
+    /// The folder whose presence shows that the agent is installed.
+    fn config_folder(self, home: &Path) -> PathBuf {
+        match self {
+            Agent::ClaudeCode => home.join(".claude"),
+            Agent::Codex => home.join(".codex"),
+            Agent::Copilot => home.join(".copilot"),
+            Agent::Cursor => home.join(".cursor"),
+            Agent::Junie => home.join(".junie"),
+            Agent::Kiro => home.join(".kiro"),
+            Agent::Vibe => match var_os("VIBE_HOME").filter(|value| !value.is_empty()) {
+                Some(vibe_home) => expand_tilde(Path::new(&vibe_home), home),
+                None => home.join(".vibe"),
+            },
+            Agent::Vscode => editor_user_data_dir(home, "Code"),
+        }
+    }
+
+    /// The hooks that the settings file of the agent must hold, as a template in
+    /// which `COMMAND_SLOT` stands for the hook command.
+    pub(super) fn settings_template(self) -> Value {
+        match self {
+            Agent::Cursor => json!({
+                "version": 1,
+                "hooks": {
+                    "beforeSubmitPrompt": [{"command": COMMAND_SLOT}],
+                    "preToolUse": [{"command": COMMAND_SLOT}],
+                    "postToolUse": [{"command": COMMAND_SLOT}],
+                },
+            }),
+            Agent::Junie => {
+                let command = json!({"hooks": [{"type": "command", "command": COMMAND_SLOT}]});
+                let mut hooks = Map::new();
+                for event in JUNIE_EVENTS {
+                    hooks.insert(event.to_owned(), json!([command]));
+                }
+                json!({"hooks": hooks})
+            }
+            Agent::Kiro => json!({
+                "version": "v1",
+                "hooks": [
+                    {
+                        "name": "ggshield-prompt",
+                        "trigger": "UserPromptSubmit",
+                        "action": {"type": "command", "command": COMMAND_SLOT},
+                    },
+                    {
+                        "name": "ggshield-pre-tool",
+                        "trigger": "PreToolUse",
+                        "matcher": KIRO_ALL_TOOLS,
+                        "action": {"type": "command", "command": COMMAND_SLOT},
+                    },
+                    {
+                        "name": "ggshield-post-tool",
+                        "trigger": "PostToolUse",
+                        "matcher": KIRO_ALL_TOOLS,
+                        "action": {"type": "command", "command": COMMAND_SLOT},
+                    },
+                ],
+            }),
+            Agent::Vibe => json!({
+                "hooks": [
+                    {
+                        "name": "ggshield-pre-tool",
+                        "type": "pre_tool",
+                        "match": "*",
+                        "command": COMMAND_SLOT,
+                        "strict": false,
+                        "description": "Scan tool inputs for secrets before execution.",
+                    },
+                    {
+                        "name": "ggshield-post-tool",
+                        "type": "post_tool",
+                        "match": "*",
+                        "command": COMMAND_SLOT,
+                        "strict": false,
+                        "description": "Scan tool outputs for secrets after execution.",
+                    },
+                ],
+            }),
+            Agent::ClaudeCode | Agent::Codex | Agent::Copilot | Agent::Vscode => {
+                let entry = json!([{
+                    "matcher": ".*",
+                    "hooks": [{"type": "command", "command": COMMAND_SLOT}],
+                }]);
+                json!({
+                    "hooks": {
+                        "PreToolUse": entry,
+                        "PostToolUse": entry,
+                        "UserPromptSubmit": entry,
+                    }
+                })
+            }
+        }
+    }
+
+    /// Whether the hook is written in the exec form on Windows: the executable
+    /// in the command slot and its arguments in `args`.
+    pub(super) fn hook_exec_form_on_windows(self) -> bool {
+        self == Agent::ClaudeCode
+    }
+}
+
+/// Returns the ggshield hook of `settings` that runs `command`. Settings that
+/// cannot be read, parsed or updated hold no hook.
+fn read_back_hook(settings: Result<HookSettings, Error>, command: &HookCommand) -> InstalledHook {
+    let not_installed = InstalledHook {
+        hooks_installed: false,
+        hooks_command: None,
+    };
+    let Ok(mut settings) = settings else {
+        return not_installed;
+    };
+    let Ok(stats) = settings.install(command) else {
+        return not_installed;
+    };
+    InstalledHook {
+        hooks_installed: stats.missing.is_empty() && stats.foreign.is_empty(),
+        hooks_command: stats.command,
+    }
+}
+
+/// The `User` data directory of a VSCode-family editor named `app_name`.
+fn editor_user_data_dir(home: &Path, app_name: &str) -> PathBuf {
+    let base = if cfg!(target_os = "macos") {
+        home.join("Library").join("Application Support")
+    } else if cfg!(windows) {
+        home.join("AppData").join("Roaming")
+    } else {
+        home.join(".config")
+    };
+    base.join(app_name).join("User")
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs::{read_to_string, write};
+
+    use serde_json::from_str;
+    use tempfile::{TempDir, tempdir};
+
+    use super::*;
+
+    /// GIVEN `grok-build`, the current name of Cursor's desktop app
+    /// WHEN it is given as an assistant on the command line
+    /// THEN it selects Cursor, which keeps its `cursor` id and is shown as Grok Build.
+    #[test]
+    fn grok_build_is_an_alias_of_cursor() {
+        assert_eq!(Agent::from_str("grok-build", false), Ok(Agent::Cursor));
+        assert_eq!(Agent::Cursor.name(), "cursor");
+        assert_eq!(Agent::Cursor.display_name(), "Grok Build");
+        assert_eq!(
+            serde_json::to_value(Agent::Cursor).expect("serialized"),
+            json!("cursor")
+        );
+    }
+
+    /// A temporary folder with a ggshield executable, and the hook command that
+    /// runs it.
+    fn ggshield() -> (TempDir, HookCommand) {
+        let folder = tempdir().expect("a temporary folder");
+        let executable = folder.path().join("ggshield");
+        write(&executable, "").expect("the executable is written");
+        let command = HookCommand::new(&executable);
+        (folder, command)
+    }
+
+    /// The commands of the handlers of `event` in the TOML `text`.
+    fn toml_commands(text: &str, event: &str) -> Vec<String> {
+        let document: toml::Table = toml::from_str(text).expect("valid TOML");
+        let groups = document["hooks"][event]
+            .as_array()
+            .expect("a list of groups");
+        groups
+            .iter()
+            .flat_map(|group| group["hooks"].as_array().expect("a list of handlers"))
+            .map(|handler| handler["command"].as_str().expect("a command").to_owned())
+            .collect()
+    }
+
+    /// GIVEN no managed settings file
+    /// WHEN the Codex hook is installed there
+    /// THEN every event runs ggshield, hooks are pinned on, and every user can
+    /// read the file.
+    #[test]
+    fn managed_hooks_create_the_file() {
+        let (folder, command) = ggshield();
+        let path = folder.path().join("etc-codex").join("requirements.toml");
+
+        Agent::Codex
+            .install_managed_hooks(&path, &command)
+            .expect("the install succeeds");
+
+        let text = read_to_string(&path).expect("the file is written");
+        for event in ["PreToolUse", "PostToolUse", "UserPromptSubmit"] {
+            assert_eq!(toml_commands(&text, event), [command.as_str()]);
+        }
+        assert!(text.contains("[features]\nhooks = true"), "{text}");
+        assert!(text.contains("[[hooks.PreToolUse.hooks]]"), "{text}");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = |path: &Path| {
+                std::fs::metadata(path)
+                    .expect("metadata")
+                    .permissions()
+                    .mode()
+                    & 0o777
+            };
+            assert_eq!(mode(&path), 0o644);
+            assert_eq!(mode(path.parent().expect("a folder")), 0o755);
+        }
+    }
+
+    /// GIVEN a managed settings folder that other users cannot read
+    /// WHEN the Codex hook is installed there
+    /// THEN every user can read it.
+    #[cfg(unix)]
+    #[test]
+    fn managed_hooks_open_the_folder_to_every_user() {
+        use std::fs::{Permissions, create_dir, metadata, set_permissions};
+        use std::os::unix::fs::PermissionsExt;
+
+        let (folder, command) = ggshield();
+        let managed = folder.path().join("etc-codex");
+        create_dir(&managed).expect("the folder is created");
+        set_permissions(&managed, Permissions::from_mode(0o750)).expect("chmod");
+
+        Agent::Codex
+            .install_managed_hooks(&managed.join("requirements.toml"), &command)
+            .expect("the install succeeds");
+
+        let mode = metadata(&managed).expect("metadata").permissions().mode() & 0o777;
+        assert_eq!(mode, 0o755);
+    }
+
+    /// GIVEN managed settings with a comment, another key and a hook of IT
+    /// WHEN the Codex hook is installed there, twice
+    /// THEN they stay, the ggshield hook follows the hook of IT, and the second
+    /// install changes nothing.
+    #[test]
+    fn managed_hooks_keep_other_keys_and_are_idempotent() {
+        let (folder, command) = ggshield();
+        let path = folder.path().join("requirements.toml");
+        write(
+            &path,
+            "# set by IT\n\
+             allowed_approval_policies = [\"on-request\"]\n\
+             \n\
+             [[hooks.PreToolUse]]\n\
+             matcher = \"^Bash$\"\n\
+             [[hooks.PreToolUse.hooks]]\n\
+             type = \"command\"\n\
+             command = \"/opt/it/audit.sh\"\n",
+        )
+        .expect("the file is written");
+
+        Agent::Codex
+            .install_managed_hooks(&path, &command)
+            .expect("the install succeeds");
+        let first = read_to_string(&path).expect("the file is read");
+        Agent::Codex
+            .install_managed_hooks(&path, &command)
+            .expect("the install succeeds");
+
+        assert_eq!(read_to_string(&path).expect("the file is read"), first);
+        assert!(first.starts_with("# set by IT\n"), "{first}");
+        let document: toml::Table = toml::from_str(&first).expect("valid TOML");
+        assert_eq!(
+            document["allowed_approval_policies"]
+                .as_array()
+                .map(Vec::len),
+            Some(1)
+        );
+        assert_eq!(
+            toml_commands(&first, "PreToolUse"),
+            ["/opt/it/audit.sh", command.as_str()]
+        );
+        assert_eq!(
+            document["hooks"]["PreToolUse"][0]["matcher"].as_str(),
+            Some("^Bash$")
+        );
+    }
+
+    /// GIVEN managed settings whose `features` turn hooks off
+    /// WHEN the Codex hook is installed there
+    /// THEN hooks are pinned on and the other features stay.
+    #[test]
+    fn managed_hooks_pin_hooks_in_an_existing_features_table() {
+        let (folder, command) = ggshield();
+        let path = folder.path().join("requirements.toml");
+        write(&path, "[features]\nhooks = false\nunified_exec = false\n")
+            .expect("the file is written");
+
+        Agent::Codex
+            .install_managed_hooks(&path, &command)
+            .expect("the install succeeds");
+
+        let document: toml::Table =
+            toml::from_str(&read_to_string(&path).expect("the file is read")).expect("TOML");
+        assert_eq!(document["features"]["hooks"].as_bool(), Some(true));
+        assert_eq!(document["features"]["unified_exec"].as_bool(), Some(false));
+    }
+
+    /// GIVEN managed settings that are not valid TOML, or whose `features` is not
+    /// a table
+    /// WHEN the Codex hook is installed there
+    /// THEN the install fails and the file is left alone.
+    #[yare::parameterized(
+        malformed = { "[[hooks]\n" },
+        features_not_a_table = { "features = \"x\"\n" },
+    )]
+    fn managed_hooks_leave_an_unusable_file_alone(content: &str) {
+        let (folder, command) = ggshield();
+        let path = folder.path().join("requirements.toml");
+        write(&path, content).expect("the file is written");
+
+        let result = Agent::Codex.install_managed_hooks(&path, &command);
+
+        assert!(result.is_err());
+        assert_eq!(read_to_string(&path).expect("the file is read"), content);
+    }
+
+    /// GIVEN managed settings whose ggshield no longer exists
+    /// WHEN their hook is read back
+    /// THEN it is not installed.
+    #[test]
+    fn a_dead_managed_hook_is_not_installed() {
+        let (folder, command) = ggshield();
+        let path = folder.path().join("requirements.toml");
+        write(
+            &path,
+            "[[hooks.PreToolUse]]\n\
+             matcher = \".*\"\n\
+             [[hooks.PreToolUse.hooks]]\n\
+             type = \"command\"\n\
+             command = \"/gone/ggshield secret scan ai-hook\"\n",
+        )
+        .expect("the file is written");
+
+        let hook = read_back_hook(HookSettings::read_managed(Agent::Codex, &path), &command);
+
+        assert!(!hook.hooks_installed);
+    }
+
+    /// GIVEN a user hooks.json with the ggshield hook, next to another hook in
+    /// the same group and in another event
+    /// WHEN the ggshield hook is removed
+    /// THEN only the ggshield handlers leave the file.
+    #[test]
+    fn removing_the_user_hook_keeps_the_other_hooks() {
+        let (home, command) = ggshield();
+        Agent::Codex
+            .install_global_hooks(home.path(), &command)
+            .expect("the install succeeds");
+        let path = Agent::Codex.global_settings_path(home.path());
+        let mut config: Value =
+            from_str(&read_to_string(&path).expect("the file is read")).expect("JSON");
+        let audit = json!({"type": "command", "command": "/opt/it/audit.sh"});
+        config["hooks"]["PreToolUse"][0]["hooks"]
+            .as_array_mut()
+            .expect("a list of handlers")
+            .push(audit.clone());
+        config["hooks"]["Stop"] = json!([{"hooks": [audit]}]);
+        write(&path, config.to_string()).expect("the file is written");
+
+        assert!(
+            Agent::Codex
+                .remove_global_hooks(home.path())
+                .expect("removed")
+        );
+
+        let config: Value =
+            from_str(&read_to_string(&path).expect("the file is read")).expect("JSON");
+        assert_eq!(
+            config["hooks"],
+            json!({
+                "PreToolUse": [{"matcher": ".*", "hooks": [audit]}],
+                "Stop": [{"hooks": [audit]}],
+            })
+        );
+        assert!(
+            !Agent::Codex
+                .remove_global_hooks(home.path())
+                .expect("nothing to remove")
+        );
+    }
+}

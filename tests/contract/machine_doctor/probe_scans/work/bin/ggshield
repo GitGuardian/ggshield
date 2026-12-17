@@ -1,0 +1,7 @@
+#!/bin/sh
+# Stands in for the ggshield hook: reports probe steps as ggshield does.
+cat > /dev/null
+printf 'ggshield-probe: {"id": "%s", "step": "started", "implementation": "fake", "version": "0.0.0"}\n' "$GGSHIELD_AI_HOOK_PROBE" >&2
+printf 'ggshield-probe: {"id": "%s", "step": "token", "source": "environment variable"}\n' "$GGSHIELD_AI_HOOK_PROBE" >&2
+printf 'ggshield-probe: {"id": "%s", "step": "scanned"}\n' "$GGSHIELD_AI_HOOK_PROBE" >&2
+exit 0

@@ -1,0 +1,2 @@
+# A path of the list that does not exist: usage error with the line number.
+command: [secret, scan, path, '@paths.txt']

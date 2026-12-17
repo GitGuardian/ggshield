@@ -1,0 +1,2 @@
+# A list file that does not exist: usage error.
+command: [secret, scan, path, '@missing.txt']

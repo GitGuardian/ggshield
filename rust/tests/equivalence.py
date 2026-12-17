@@ -1086,7 +1086,7 @@ def compare_valid_elsewhere(tmp):
             failures.append("valid_elsewhere (user-only fields differ)")
             print(f"  [DIFF ] valid_elsewhere: {hints}")
         for side, fields in hints.items():
-            hint = fields.get("systemMessage", "")
+            hint = "\n".join(fields.values())
             if "- match:" not in hint or "--last-found" in hint:
                 failures.append(f"valid_elsewhere ({side} hint: {hint!r})")
                 print(f"        ^ {side} offered --last-found or no entry")
@@ -1510,9 +1510,11 @@ def as_json(raw):
 # Rust removes the secrets it finds from some agents' session files
 # and says so in one sentence of the block message; Python does neither. Only
 # that sentence is dropped from Rust's verdict, so every other word still has to
-# match. Remove with the Python ai-hook, which is being retired.
+# match. The sentence follows a hard break, or a bare newline in the plain text
+# of agents that show the message raw. Remove with the Python ai-hook, which is
+# being retired.
 SESSION_CLEANUP = re.compile(
-    r"  \nggshield also removes (it|them) from the agent's session"
+    r"(  )?\nggshield also removes (it|them) from the agent's session"
     r" (file on disk|log on disk once the turn ends"
     r"|files on disk once the session is closed, if that is within 30 minutes)\."
 )
@@ -1632,18 +1634,30 @@ def _verdict(out):
         return out.stdout.decode(errors="replace")
 
 
+def _user_only_keys(verdict):
+    """USER_ONLY_KEYS, plus the `reason` of a Claude Code blocked prompt: the
+    prompt never reaches the model, and Claude Code shows no `systemMessage`
+    there. `suppressOriginalPrompt` marks that block and no other."""
+    hook = verdict.get("hookSpecificOutput")
+    if isinstance(hook, dict) and hook.get("suppressOriginalPrompt"):
+        return USER_ONLY_KEYS + ("reason",)
+    return USER_ONLY_KEYS
+
+
 def user_only_fields(out):
     verdict = _verdict(out)
     if not isinstance(verdict, dict):
         return {}
-    return {k: v for k, v in verdict.items() if k in USER_ONLY_KEYS}
+    keys = _user_only_keys(verdict)
+    return {k: v for k, v in verdict.items() if k in keys}
 
 
 def hint_reaches_the_model(out):
     """Whether a verdict hands the model a way to ignore the secret."""
     verdict = _verdict(out)
     if isinstance(verdict, dict):
-        verdict = {k: v for k, v in verdict.items() if k not in USER_ONLY_KEYS}
+        keys = _user_only_keys(verdict)
+        verdict = {k: v for k, v in verdict.items() if k not in keys}
     seen = json.dumps(verdict) + out.stderr.decode(errors="replace")
     return any(leak in seen for leak in ("secret ignore", "- match:"))
 
@@ -3205,7 +3219,18 @@ def main():
         # implementation now. They all go away with it. Anything new still has
         # to be justified here, so the gate keeps catching accidental drift in
         # the parsing, the request body and the other agents' contracts.
+        quoted_command = (
+            "Rust also sends the Bash command, in the request that scans its output, "
+            "when the agent cannot replace that output: the leak notification quotes "
+            "the command, and censors the secrets found in it. Python scans the output "
+            "alone. Remove with the Python ai-hook, which is being retired; Rust is the "
+            "reference implementation and this change is not back-ported."
+        )
         known_divergences = {
+            "clean/cursor/post_bash": quoted_command,
+            "clean/vscode/post_bash": quoted_command,
+            "secret/cursor/post_bash": quoted_command,
+            "secret/vscode/post_bash": quoted_command,
             "secret/vibe/post_bash": (
                 "Vibe already replaced `tool_output_text` with the reason, so the "
                 "secret reached the model on neither side. Rust says the output "

@@ -1,0 +1,2 @@
+# The other values of the global user config are written back as written: a YAML 1.1 boolean and duplicate ignored detectors are kept.
+command: [config, set, instance, 'https://dashboard.example.com']

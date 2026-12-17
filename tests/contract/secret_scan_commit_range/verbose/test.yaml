@@ -1,0 +1,11 @@
+# -v: the number of commits and each scanned commit are shown, and the secret is
+# reported with the verbose details.
+setup:
+  - [git, init, -q]
+  - [git, add, notes.txt]
+  - [git, commit, -q, -m, base]
+  - [git, add, config.env]
+  - [git, commit, -q, -m, add config]
+  - [git, add, CHANGELOG.md]
+  - [git, commit, -q, -m, add changelog]
+command: [secret, scan, commit-range, -v, HEAD~2..HEAD]

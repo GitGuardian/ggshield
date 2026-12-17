@@ -1,0 +1,2 @@
+# The SHA of the secret is in secret.ignored_matches: it is ignored.
+command: [secret, scan, path, config.env]

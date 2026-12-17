@@ -1,0 +1,2 @@
+# Records current behavior that is not intended: an empty --instance is treated as not given, so the global lifetime is printed.
+command: [config, get, default_token_lifetime, --instance, '']

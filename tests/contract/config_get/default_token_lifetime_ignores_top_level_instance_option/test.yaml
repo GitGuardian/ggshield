@@ -1,0 +1,3 @@
+# With a global lifetime, the top-level --instance does not select an instance: the global lifetime is printed, not the lifetime of that instance.
+command:
+  [--instance, 'https://other.example.com', config, get, default_token_lifetime]

@@ -1,0 +1,25 @@
+# A push on GitHub Actions, where GITHUB_BASE_REF is empty: the range is
+# GITHUB_PUSH_BASE_SHA..GITHUB_SHA.
+# GITHUB_SERVER_URL and GITHUB_REPOSITORY name example-org/example-repo, but
+# the GGShield-Repository-URL header names the remote of the clone: the CI
+# repository URL is only read for the scan mode `ci`, and the command passes
+# `ci/GITHUB ACTIONS`. Probably a bug of the Python implementation.
+setup:
+  - [git, init, -q]
+  - [git, remote, add, origin, https://github.com/example-org/from-remote.git]
+  - [git, add, notes.txt]
+  - [git, commit, -q, -m, base]
+  - [git, update-ref, refs/remotes/origin/main, HEAD]
+  - [git, checkout, -q, -b, feature]
+  - [git, add, CHANGELOG.md]
+  - [git, commit, -q, -m, add changelog]
+  - [git, add, config.env]
+  - [git, commit, -q, -m, add config]
+env:
+  GITHUB_ACTIONS: 'true'
+  GITHUB_BASE_REF: ''
+  GITHUB_PUSH_BASE_SHA: ce908546194ff0aecb30481c8c148b378a644442
+  GITHUB_SHA: db1f1e9e5106a08503f66ee9b5e1fd179cee0d9c
+  GITHUB_SERVER_URL: https://github.com
+  GITHUB_REPOSITORY: example-org/example-repo
+command: [secret, scan, ci]

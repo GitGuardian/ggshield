@@ -1,0 +1,19 @@
+# --source-uuid sends the files to scan/create-incidents instead of multiscan.
+# api_calls.yaml is hand-written: recording would create incidents in a real
+# workspace.
+setup:
+  - [git, init, -q]
+  - [git, add, notes.txt]
+  - [git, commit, -q, -m, base]
+  - [git, add, config.env]
+  - [git, commit, -q, -m, add config]
+record_api: false
+command:
+  [
+    secret,
+    scan,
+    commit-range,
+    --source-uuid,
+    11111111-2222-4333-8444-555555555555,
+    HEAD~1..HEAD,
+  ]

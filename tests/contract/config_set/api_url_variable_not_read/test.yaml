@@ -1,0 +1,4 @@
+# The settings of every command are checked, even those config set does not use: an invalid API URL in the environment is an invalid setting.
+command: [config, set, instance, 'https://dashboard.example.com']
+env:
+  GITGUARDIAN_API_URL: notaurl

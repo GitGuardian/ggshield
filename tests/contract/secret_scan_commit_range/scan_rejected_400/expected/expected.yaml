@@ -1,0 +1,7 @@
+exit_code: 0
+stdout: full
+stderr:
+  contains:
+  - 'Error: Scanning failed. Results may be incomplete.'
+  - commit://059f25fbc8057f313711cf6cdd42666ffcab77a9/config.env
+  - file is too big

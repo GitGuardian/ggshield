@@ -75,6 +75,8 @@ class ContractCase(pytest.Item):
             pytest.fail(str(error), pytrace=False)
         if os.name == "nt" and test_spec.skip_on_windows:
             pytest.skip(test_spec.skip_on_windows)
+        if os.name != "nt" and test_spec.only_on_windows:
+            pytest.skip(test_spec.only_on_windows)
         return test_spec, ggshield_command(impl, rust_bin)
 
     def _record_api_calls(self, test_spec: spec.Spec, ggshield: List[str]) -> None:

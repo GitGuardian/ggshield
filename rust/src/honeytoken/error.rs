@@ -7,11 +7,6 @@ use gitguardian_client::Error as ClientError;
 
 use crate::error::Cause;
 
-/// A `--user` that the machine does not know.
-#[derive(Debug, thiserror::Error)]
-#[error("could not resolve home directory for user '{0}'")]
-pub struct UnknownUser(pub String);
-
 /// Why a honeytoken could not be placed in, or removed from, a file.
 #[derive(Debug, thiserror::Error)]
 pub enum PlacementError {

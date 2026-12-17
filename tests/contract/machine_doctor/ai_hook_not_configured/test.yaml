@@ -1,0 +1,5 @@
+# Claude Code is detected (~/.claude exists) but its settings hold no
+# ggshield hook: the AI hooks check fails. The settings file is not written.
+command: ['machine', 'doctor']
+env:
+  GG_SYSTEM_DATA_DIR: '{{data}}/system'

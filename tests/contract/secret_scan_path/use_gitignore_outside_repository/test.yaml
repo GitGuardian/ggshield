@@ -1,0 +1,2 @@
+# --use-gitignore outside a repository: the file is scanned.
+command: [secret, scan, path, --use-gitignore, config.env]

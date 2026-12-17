@@ -1,0 +1,9 @@
+exit_code: 0
+stdout: full
+stderr:
+  contains:
+  - 'Unrecognized key in config: unknown_key'
+files:
+  home/.gitguardian.yml: data
+file_modes:
+  home/.gitguardian.yml: '0644'

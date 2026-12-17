@@ -1,0 +1,4 @@
+# No global lifetime: the lifetime of the instance of the user config is printed.
+command: [config, get, default_token_lifetime]
+env:
+  GITGUARDIAN_API_URL: null

@@ -1,0 +1,21 @@
+# A target branch that looks like a git option is passed after
+# --end-of-options: git fetch fails, silently, and runs nothing (no `pwned`
+# file is written). The range of the previous commit is used.
+setup:
+  - [git, init, -q]
+  - [git, init, -q, --bare, '{{tmp}}/remote.git']
+  - [git, remote, add, origin, '{{tmp}}/remote.git']
+  - [git, add, notes.txt]
+  - [git, commit, -q, -m, base]
+  - [git, push, -q, origin, main]
+  - [git, checkout, -q, -b, feature]
+  - [git, add, CHANGELOG.md]
+  - [git, commit, -q, -m, add changelog]
+  - [git, add, config.env]
+  - [git, commit, -q, -m, add config]
+env:
+  GITLAB_CI: 'true'
+  CI_MERGE_REQUEST_TARGET_BRANCH_NAME: --upload-pack=touch pwned
+  CI_COMMIT_BEFORE_SHA: ce908546194ff0aecb30481c8c148b378a644442
+  CI_COMMIT_SHA: db1f1e9e5106a08503f66ee9b5e1fd179cee0d9c
+command: [secret, scan, ci]

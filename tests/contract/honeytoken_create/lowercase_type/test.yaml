@@ -1,0 +1,3 @@
+# --type is case-sensitive: aws is refused.
+command: [honeytoken, create, --type, aws]
+record_api: false

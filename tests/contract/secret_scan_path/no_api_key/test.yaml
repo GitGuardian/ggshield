@@ -1,0 +1,4 @@
+# No API key: error before the scan.
+env:
+  GITGUARDIAN_API_KEY: null
+command: [secret, scan, path, config.env]

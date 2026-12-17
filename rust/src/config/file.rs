@@ -2,17 +2,20 @@
 //! This reads both project as well as user-scoped configuration files.
 use std::collections::BTreeSet;
 use std::env::current_dir;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use gg_fs::locations::{Dir, Locations, project_root};
-use gg_fs::read_to_string;
+use gg_fs::{WriteOptions, read_to_string, write_with};
 use serde::de::DeserializeOwned;
-use serde_yaml_ng::{Mapping, Value, from_str, from_value};
+use serde_yaml_ng::{Mapping, Value, from_str, from_value, to_string};
 
 use crate::config::{ConfigError, WrittenApiUrl};
 use crate::error::Error;
 
 const FILE_NAMES: [&str; 3] = [".gitguardian", ".gitguardian.yml", ".gitguardian.yaml"];
+
+/// The name of a new global config file.
+const DEFAULT_FILE_NAME: &str = ".gitguardian.yaml";
 
 /// The keys that a version 2 config file can hold at its root.
 const ROOT_KEYS: [&str; 12] = [
@@ -61,11 +64,7 @@ impl ConfigFile {
             return Ok(None);
         };
         let root = project_root(&directory).unwrap_or(directory);
-        let found = FILE_NAMES
-            .iter()
-            .map(|name| root.join(name))
-            .find(|path| path.is_file());
-        match found {
+        match find_config_file(&root) {
             Some(path) => Self::read(path).map(Some),
             None => Ok(None),
         }
@@ -75,11 +74,7 @@ impl ConfigFile {
         let Ok(home) = Locations::current().dir(Dir::Home) else {
             return Ok(None);
         };
-        let found = FILE_NAMES
-            .iter()
-            .map(|name| home.join(name))
-            .find(|path| path.is_file());
-        match found {
+        match find_config_file(&home) {
             Some(path) => Self::read(path).map(Some),
             None => Ok(None),
         }
@@ -155,6 +150,62 @@ impl ConfigFile {
     /// What the user should know about how the file was read.
     pub fn warnings(&self) -> &[String] {
         &self.warnings
+    }
+
+    /// Returns the global config file to change: the existing one, or an empty
+    /// `~/.gitguardian.yaml` if there is none.
+    pub fn global_to_write() -> Result<Self, Error> {
+        let home = Locations::current().dir(Dir::Home)?;
+        match find_config_file(&home) {
+            Some(path) => Self::read(path),
+            None => Ok(Self {
+                path: home.join(DEFAULT_FILE_NAME),
+                content: Value::Null,
+                warnings: Vec::new(),
+            }),
+        }
+    }
+
+    /// Sets the root key `key` to `value`. The key replaces the same key written with
+    /// dashes.
+    pub fn set(&mut self, key: &str, value: Value) {
+        if !self.content.is_mapping() {
+            self.content = Value::Mapping(Mapping::new());
+        }
+        if let Some(root) = self.content.as_mapping_mut() {
+            remove(root, key);
+            root.insert(key.into(), value);
+        }
+    }
+
+    /// Writes the file as a version 2 config. Keys that a version 2 file cannot hold
+    /// are left out, as is a `secret` mapping left empty, and keys with dashes are
+    /// written with underscores. A symbolic link is followed. A replaced file keeps
+    /// its owner and group where the process may set them.
+    ///
+    /// # Panics
+    ///
+    /// If the content cannot be serialised as YAML, which a value read from YAML
+    /// always can.
+    pub fn save(&self) -> Result<(), Error> {
+        let mut root = known_keys(self.content.as_mapping(), &ROOT_KEYS);
+        if let Some(Value::Mapping(secret)) = root.get("secret") {
+            let secret = known_keys(Some(secret), &SECRET_KEYS);
+            if secret.is_empty() {
+                root.remove("secret");
+            } else {
+                root.insert("secret".into(), Value::Mapping(secret));
+            }
+        }
+        root.insert("version".into(), 2.into());
+        let text = to_string(&root).expect("a YAML mapping can be serialised");
+        let options = WriteOptions {
+            follow_symlinks: true,
+            keep_owner: true,
+            ..WriteOptions::default()
+        };
+        write_with(&self.path, text, &options)?;
+        Ok(())
     }
 
     /// Returns the file as a version 2 config. In a version 2 file, a root
@@ -234,6 +285,29 @@ impl ConfigFile {
             warnings,
         })
     }
+}
+
+/// Returns the first config file of `dir`, by the order of `FILE_NAMES`.
+fn find_config_file(dir: &Path) -> Option<PathBuf> {
+    FILE_NAMES
+        .iter()
+        .map(|name| dir.join(name))
+        .find(|path| path.is_file())
+}
+
+/// Returns the entries of `mapping` named in `names`, preferring the spelling with
+/// underscores over the one with dashes.
+fn known_keys(mapping: Option<&Mapping>, names: &[&str]) -> Mapping {
+    let mut known = Mapping::new();
+    let Some(mapping) = mapping else {
+        return known;
+    };
+    for name in names {
+        if let Some(value) = key_of(mapping, name).and_then(|key| mapping.get(key)) {
+            known.insert((*name).into(), value.clone());
+        }
+    }
+    known
 }
 
 /// Returns the key of `mapping` named `name`, or else the same name with dashes
@@ -668,5 +742,35 @@ mod tests {
             .map(|warning| format!("{}: {warning}", file.path.display()))
             .collect();
         assert_eq!(file.warnings(), expected);
+    }
+
+    /// GIVEN a version 1 config file, and a version 2 config file with keys written
+    /// with dashes and keys that ggshield does not know
+    /// WHEN the instance is set and the file is saved
+    /// THEN the file holds version 2 keys only, with underscores, and the instance.
+    #[parameterized(
+        version_1 = {
+            "show_secrets: true\nunknown: x\n",
+            "instance: https://new.example.com\nsecret:\n  show_secrets: true\nversion: 2\n"
+        },
+        version_2 = {
+            "version: 2\ninstance: https://old.example.com\nexit-zero: true\nunknown: x\n\
+             secret:\n  show-secrets: true\n  unknown: x\n",
+            "instance: https://new.example.com\nexit_zero: true\nsecret:\n  show_secrets: true\n\
+             version: 2\n"
+        },
+    )]
+    fn a_saved_file_holds_version_2_keys(yaml: &str, expected: &str) {
+        let directory = tempdir().expect("tempdir");
+        let path = directory.path().join(".gitguardian.yaml");
+        write(&path, yaml).expect("write");
+        let mut file = ConfigFile::read(path.clone()).expect("config file");
+
+        file.set("instance", "https://new.example.com".into());
+        file.save().expect("save");
+
+        let saved: Value = from_str(&read_to_string(&path).expect("read")).expect("YAML");
+        let expected: Value = from_str(expected).expect("YAML");
+        assert_eq!(saved, expected);
     }
 }

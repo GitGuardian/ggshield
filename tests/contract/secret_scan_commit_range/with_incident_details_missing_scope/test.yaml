@@ -1,0 +1,12 @@
+# --with-incident-details with a token without the incidents:read scope.
+# stdout is blank: Python prints a blank line before the error.
+setup:
+  - [git, init, -q]
+  - [git, add, notes.txt]
+  - [git, commit, -q, -m, base]
+  - [git, add, config.env]
+  - [git, commit, -q, -m, add config]
+# api_calls.yaml is hand-written: the real API never gives this answer to a valid key.
+record_api: false
+command:
+  [secret, scan, commit-range, --json, --with-incident-details, HEAD~1..HEAD]

@@ -27,6 +27,7 @@ from .api_calls import (
     check_headers,
     closest_entry,
     explain_mismatch,
+    reordered_answer,
 )
 
 
@@ -174,12 +175,11 @@ class ReplayMockServer(MockServer):
         headers: Dict[str, str],
         raw_body: bytes,
     ) -> Response:
-        key = request.key()
         with self._lock:
             # Any unused call with the same content: calls may come in any
             # order (some run in parallel threads).
             for index, call in enumerate(self._remaining):
-                if call.request.key() == key:
+                if call.request.matches(request):
                     del self._remaining[index]
                     # Reported, but still answered: one wrong header should not
                     # cascade into unrelated failures
@@ -187,10 +187,11 @@ class ReplayMockServer(MockServer):
                         self.errors.append(
                             f"{request.method.upper()} {request.uri}: {error}"
                         )
+                    body = reordered_answer(call.request, request, call.response.body)
                     return Response(
                         status=call.response.status,
                         headers=call.response.headers,
-                        body=_expanded(call.response.body, self.expand),
+                        body=_expanded(body, self.expand),
                     )
             message = f"Request not in api_calls.yaml:\n  {request.describe()}"
             closest = closest_entry(request, [c.request for c in self._remaining])

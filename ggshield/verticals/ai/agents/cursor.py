@@ -131,6 +131,12 @@ class Cursor(Agent):
         # `agent_message` goes to the agent. A blocked prompt never reaches it.
         return event_type in (EventType.USER_PROMPT, EventType.PRE_TOOL_USE)
 
+    def only_the_user_reads_the_message(self, event_type: EventType) -> bool:
+        return event_type in (EventType.USER_PROMPT, EventType.PRE_TOOL_USE)
+
+    def has_agent_only_channel(self, event_type: EventType) -> bool:
+        return event_type == EventType.PRE_TOOL_USE
+
     def output_result(self, result: HookResult) -> int:
         message = result.message or result.warning
         for_user = "\n\n".join(text for text in (message, result.user_message) if text)
@@ -141,7 +147,7 @@ class Cursor(Agent):
         elif result.payload.event_type == EventType.PRE_TOOL_USE:
             response["permission"] = "deny" if result.block else "allow"
             response["user_message"] = for_user
-            response["agent_message"] = message
+            response["agent_message"] = result.agent_message or message
         elif result.payload.event_type == EventType.POST_TOOL_USE:
             pass  # Nothing to do here
         else:

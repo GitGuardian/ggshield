@@ -1,0 +1,9 @@
+# Run from a subfolder of a repository whose core.hooksPath is relative: the
+# override is resolved against the repository root.
+setup:
+  - ['git', 'init']
+  - ['git', 'config', 'core.hooksPath', '.husky']
+command: ['machine', 'doctor']
+cwd: src
+env:
+  GG_SYSTEM_DATA_DIR: '{{data}}/system'
