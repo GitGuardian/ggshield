@@ -457,7 +457,18 @@ pub(super) fn needles(values: &[String]) -> Vec<String> {
             let twice = json_escaped(&once);
             // As a single-quoted YAML scalar writes it.
             let yaml = value.replace('\'', "''");
-            let block = value.replace('\n', "\n  ");
+            // As a YAML block scalar indents each line after the first, but
+            // writes an empty line empty.
+            let block = value
+                .split('\n')
+                .enumerate()
+                .map(|(index, line)| match line {
+                    "" => String::new(),
+                    line if index == 0 => line.to_string(),
+                    line => format!("  {line}"),
+                })
+                .collect::<Vec<_>>()
+                .join("\n");
             [value.clone(), once, twice, yaml, block]
         })
         .collect();
@@ -1123,6 +1134,49 @@ mod tests {
         assert_eq!(
             yaml["name"].as_str().map(|name| name.lines().count()),
             Some(4)
+        );
+    }
+
+    /// GIVEN a `workspace.yaml` whose `|-` block name holds PGP armor, whose blank
+    /// line after the header a block scalar writes with no indentation
+    /// WHEN the helper redacts it
+    /// THEN every line of the armor is masked, blank lines kept, and the name
+    /// still parses to the same lines.
+    #[test]
+    fn masks_a_value_with_a_blank_line_in_a_yaml_block() {
+        let key = "-----BEGIN PGP PRIVATE KEY BLOCK-----\n\nlQOYBFakeFakeFake\n=AbCd\n\
+                   -----END PGP PRIVATE KEY BLOCK-----";
+        let root = tempfile::tempdir().expect("tempdir");
+        let path = root.path().join("workspace.yaml");
+        let block: Vec<String> = format!("my key:\n{key}")
+            .split('\n')
+            .map(|line| match line {
+                "" => String::new(),
+                line => format!("  {line}"),
+            })
+            .collect();
+        let content = format!(
+            "id: s1\nname: |-\n{}\nuser_named: false\n",
+            block.join("\n")
+        );
+        let name = |text: &str| {
+            let yaml: serde_yaml_ng::Value = serde_yaml_ng::from_str(text).expect("valid YAML");
+            yaml["name"].as_str().map(str::to_string)
+        };
+        assert_eq!(name(&content), Some(format!("my key:\n{key}")));
+        fs::write(&path, &content).expect("write");
+
+        redact_whole_files(
+            std::slice::from_ref(&path),
+            root.path(),
+            &needles(&[key.into()]),
+        );
+
+        let redacted = fs::read_to_string(&path).expect("read");
+        assert_eq!(redacted.len(), content.len());
+        assert_eq!(
+            name(&redacted),
+            Some(format!("my key:\n{}", mask_of(key, '*', true)))
         );
     }
 
