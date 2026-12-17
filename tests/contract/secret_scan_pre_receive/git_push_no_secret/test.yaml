@@ -1,0 +1,21 @@
+# Same as git_push_hook with a clean commit: the push is accepted.
+# GITGUARDIAN_TIMEOUT=0: the scan must not depend on the speed of the machine.
+setup:
+  - [git, init, -q]
+  - [git, init, -q, --bare, '{{tmp}}/remote.git']
+  - [git, remote, add, origin, '{{tmp}}/remote.git']
+  - [git, add, notes.txt]
+  - [git, commit, -q, -m, base]
+  - [git, push, -q, origin, main]
+  - - git
+    - -C
+    - '{{tmp}}/remote.git'
+    - config
+    - core.hooksPath
+    - '{{work}}/server-hooks'
+  - [git, add, CHANGELOG.md]
+  - [git, commit, -q, -m, add changelog]
+env:
+  GITGUARDIAN_TIMEOUT: '0'
+program: git
+command: [push, origin, main]

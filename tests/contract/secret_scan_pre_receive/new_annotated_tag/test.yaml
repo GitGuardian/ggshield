@@ -1,0 +1,16 @@
+# Push of a new annotated tag on a new commit: the new value is the tag object,
+# whose commit is scanned. The commit adds a secret: the push is rejected.
+# GITGUARDIAN_TIMEOUT=0: the scan must not depend on the speed of the machine.
+setup:
+  - [git, init, -q]
+  - [git, add, notes.txt]
+  - [git, commit, -q, -m, base]
+  - [git, checkout, -q, --detach]
+  - [git, add, config.env]
+  - [git, commit, -q, -m, add config]
+  - [git, tag, -a, v1, -m, release v1]
+env:
+  GITGUARDIAN_TIMEOUT: '0'
+command: [secret, scan, pre-receive]
+stdin: |
+  0000000000000000000000000000000000000000 c342ad0085fede266d72a357cfe2ac22b7aa0bbb refs/tags/v1
