@@ -1,0 +1,15 @@
+# A relative -o path with --language: both are sent.
+command:
+  [
+    honeytoken,
+    create-with-context,
+    --type,
+    AWS,
+    --name,
+    contract-honeytoken,
+    --language,
+    python,
+    -o,
+    out.py,
+  ]
+record_api: false

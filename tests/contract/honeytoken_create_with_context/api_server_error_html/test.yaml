@@ -1,0 +1,13 @@
+# A 500 with an HTML body: the error is reported without a JSON detail.
+command:
+  [
+    honeytoken,
+    create-with-context,
+    --type,
+    AWS,
+    --name,
+    contract-honeytoken,
+    --language,
+    python,
+  ]
+record_api: false

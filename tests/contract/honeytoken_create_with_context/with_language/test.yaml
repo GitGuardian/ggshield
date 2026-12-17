@@ -1,0 +1,15 @@
+# --language is sent and no extension is inferred: main.go is not counted.
+# The file named by the answer is written in the current folder, and its
+# absolute path, language and dashboard URL are printed.
+command:
+  [
+    honeytoken,
+    create-with-context,
+    --type,
+    AWS,
+    --name,
+    contract-honeytoken,
+    --language,
+    python,
+  ]
+record_api: false

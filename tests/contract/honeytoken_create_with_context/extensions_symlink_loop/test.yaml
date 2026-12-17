@@ -1,0 +1,9 @@
+# A link to a folder is followed, a loop too, down to the depth limit:
+# sub/one.kt is counted three times (sub, sub/loop, sub/loop/loop), more
+# than the two .rs files.
+command:
+  [honeytoken, create-with-context, --type, AWS, --name, contract-honeytoken]
+setup:
+  - [ln, -s, ., sub/loop]
+skip_on_windows: symbolic links need privileges on Windows
+record_api: false
