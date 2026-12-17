@@ -2,7 +2,7 @@
 """Plan the CI checks a pull request needs, from its complete git diff.
 
 Report only: the plan lists every pull request check with a decision (run,
-reuse or inapplicable) and a reason; no workflow reads it yet. Anything the
+reuse or inapplicable) and a reason; ci_gate.py computes it again. Anything the
 planner cannot prove (missing history, unknown files, bad input, errors) makes
 it plan the full suite. Standard library only, so the workflow can run the
 copy from the base branch.
@@ -24,7 +24,7 @@ from typing import Dict, FrozenSet, List, Optional, Sequence, Set, Tuple
 
 SCHEMA_VERSION = 1
 # Bump on any change to CHECKS or RULES: baseline evidence records it.
-POLICY_VERSION = 2
+POLICY_VERSION = 3
 FORCE_FULL_LABEL = "ci:full"
 
 # Rule groups value meaning "plan the full suite".
@@ -57,11 +57,23 @@ def _inventory() -> List[Check]:
             "ci.yml",
             always="the live GitGuardian API",
             skip_on_fork=True,
+            needs=("ci/build_dispatcher_linux",),
+        ),
+        Check(
+            "ci/build_dispatcher_linux",
+            "ci.yml",
+            groups=frozenset({"rust"}),
+        ),
+        Check(
+            "ci/build_dispatcher_windows_shards",
+            "ci.yml",
+            groups=frozenset({"rust"}),
         ),
         Check(
             "ci/ai_hook_equivalence",
             "ci.yml",
             always="the Rust/Python equivalence check is never skipped",
+            needs=("ci/build_dispatcher_linux",),
         ),
         Check(
             "ci/test_github_secret_scan_action",
@@ -96,8 +108,55 @@ def _inventory() -> List[Check]:
                     f"ci/build/{os_name}/py{version}",
                     "ci.yml",
                     groups=frozenset(groups),
+                    # The macOS and Windows dispatchers are built on main only.
+                    needs=(
+                        ("ci/build_dispatcher_linux",)
+                        if os_name.startswith("ubuntu")
+                        else ()
+                    ),
                 )
             )
+    # The sharded shadow runs of the contract and equivalence tests.
+    contract_shards = tuple(
+        f"ci/contract_shards/{os_name}/{shard}"
+        for os_name, shards in (("windows-2022", 6), ("ubuntu-22.04", 2))
+        for shard in range(shards)
+    )
+    checks += [
+        Check(
+            i,
+            "ci.yml",
+            groups=frozenset({"contract"}),
+            needs=("ci/build_dispatcher_linux", "ci/build_dispatcher_windows_shards"),
+        )
+        for i in contract_shards
+    ]
+    checks.append(
+        Check(
+            "ci/contract_shards_result",
+            "ci.yml",
+            groups=frozenset({"contract"}),
+            needs=contract_shards,
+        )
+    )
+    equivalence_shards = tuple(f"ci/ai_hook_equivalence_shards/{n}" for n in range(3))
+    checks += [
+        Check(
+            i,
+            "ci.yml",
+            always="the Rust/Python equivalence check is never skipped",
+            needs=("ci/build_dispatcher_linux",),
+        )
+        for i in equivalence_shards
+    ]
+    checks.append(
+        Check(
+            "ci/ai_hook_equivalence_shards_result",
+            "ci.yml",
+            always="the Rust/Python equivalence check is never skipped",
+            needs=equivalence_shards,
+        )
+    )
     for os_name in ("ubuntu-22.04", "macos-26", "windows-2022"):
         checks.append(
             Check(f"rust/rust/{os_name}", "rust.yml", groups=frozenset({"rust"}))
@@ -190,6 +249,8 @@ CHECKS = _inventory()
 EXCLUDED = {
     "ci-plan/plan": "the report-only planner itself",
     "ci/push_docker_images-unstable": "main pushes only",
+    "ci/build_dispatcher_macos": "not on pull requests",
+    "ci/build_dispatcher_windows": "not on pull requests",
     "wheels/sdist": "skipped on pull requests",
     "wheels/from_sdist/linux": "needs wheels/sdist",
     "wheels/from_sdist/linux without cargo": "needs wheels/sdist",

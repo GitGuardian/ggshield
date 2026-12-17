@@ -20,7 +20,10 @@ SECRET_JOBS = {
 }
 ALWAYS = {c.id for c in pc.CHECKS if c.always}
 BUILD = {i for i in ALL_IDS if i.startswith("ci/build/")}
-CONTRACT = {i for i in BUILD if i.endswith("/py3.13")}
+CONTRACT_SHARDS = {i for i in ALL_IDS if i.startswith("ci/contract_shards")}
+CONTRACT = {i for i in BUILD if i.endswith("/py3.13")} | CONTRACT_SHARDS
+# Only the aggregate is a candidate: a candidate still runs, so its needs run too.
+SHARD_SAVINGS = {"ci/contract_shards_result"}
 RUST = {i for i in ALL_IDS if i.startswith("rust/")}
 WHEELS = {i for i in ALL_IDS if i.startswith("wheels/")}
 BATS = {i for i in ALL_IDS if i.startswith("install-scripts/")}
@@ -60,7 +63,7 @@ NARROW_CASES = [
         "docs",
         ["doc/dev/x.md", "README.md", "changelog.d/x.md"],
         ALWAYS | PACKAGE_BUILDS,
-        BUILD | SMOKE,
+        BUILD | SMOKE | SHARD_SAVINGS,
         NOT_PY,
     ),
     (
@@ -84,12 +87,18 @@ NARROW_CASES = [
         set(),
         BATS,
     ),
-    ("unit tests", ["tests/unit/core/test_x.py"], ALWAYS | BUILD, SMOKE, NOT_PY),
+    (
+        "unit tests",
+        ["tests/unit/core/test_x.py"],
+        ALWAYS | BUILD,
+        SMOKE | SHARD_SAVINGS,
+        NOT_PY,
+    ),
     (
         "functional tests",
         ["tests/functional/secret/test_x.py"],
         ALWAYS | BUILD,
-        SMOKE,
+        SMOKE | SHARD_SAVINGS,
         NOT_PY,
     ),
     (
@@ -103,16 +112,22 @@ NARROW_CASES = [
         "install scripts",
         ["scripts/install/install.sh"],
         ALWAYS | BATS,
-        BUILD | SMOKE,
+        BUILD | SMOKE | SHARD_SAVINGS,
         RUST | WHEELS,
     ),
-    ("JSON schemas", ["doc/schemas/secret.json"], ALWAYS | BUILD, SMOKE, NOT_PY),
+    (
+        "JSON schemas",
+        ["doc/schemas/secret.json"],
+        ALWAYS | BUILD,
+        SMOKE | SHARD_SAVINGS,
+        NOT_PY,
+    ),
     # packages.yml and perfbench.yml ignore .pre-commit-config.yaml.
     (
         "lint config",
         [".pre-commit-config.yaml"],
         ALWAYS - PACKAGES - PERFBENCH,
-        BUILD,
+        BUILD | SHARD_SAVINGS,
         NOT_PY | PACKAGES | PERFBENCH,
     ),
     (
@@ -131,7 +146,7 @@ NARROW_CASES = [
         "deleted unit test",
         [Change("D", "tests/unit/test_gone.py")],
         ALWAYS | BUILD,
-        SMOKE,
+        SMOKE | SHARD_SAVINGS,
         NOT_PY,
     ),
 ]
@@ -586,7 +601,9 @@ def test_summary_escapes_file_names():
 
 # A cell that names itself (wheel, tag, case) uses that name; others list their axes.
 NAME_KEYS = ("wheel", "tag", "case")
-AXIS_KEYS = ("os", "python-version", "runner", "image")
+AXIS_KEYS = ("os", "python-version", "runner", "image", "shard")
+# Jobs that share another job's check names, split so each waits for its own OS.
+JOB_ALIASES = {"build_macos": "build", "build_windows": "build"}
 NOT_ON_PULL_REQUESTS = (
     "github.event_name != 'pull_request'",
     "github.ref == 'refs/heads/main'",
@@ -600,7 +617,12 @@ def matrix_cells(job):
         return [{}]
     if set(matrix) == {"include"}:
         return matrix["include"]
-    axes = {k: v for k, v in matrix.items() if k not in ("include", "exclude")}
+    axes = {
+        # ci.yml picks the pull request Python versions with fromJSON('[...]').
+        k: json.loads(_pr_excludes(v)) if isinstance(v, str) else v
+        for k, v in matrix.items()
+        if k not in ("include", "exclude")
+    }
     cells = [dict(zip(axes, values)) for values in itertools.product(*axes.values())]
     exclude = matrix.get("exclude", [])
     if isinstance(exclude, str):
@@ -649,7 +671,10 @@ def expand(workflow, prefix, condition, inherited_needs=()):
 
 def expand_one(jobs, job_id, prefix, cond, need_ids=()):
     for cell in matrix_cells(jobs[job_id]):
-        yield "/".join(prefix + [job_id] + cell_label(cell)), cond, list(need_ids)
+        check_id = "/".join(
+            prefix + [JOB_ALIASES.get(job_id, job_id)] + cell_label(cell)
+        )
+        yield check_id, cond, list(need_ids)
 
 
 def pull_request_jobs():
@@ -670,10 +695,12 @@ def test_inventory_matches_workflows():
         pc.EXCLUDED
     ), "classify new or removed jobs in plan_checks.py"
     for check_id, (workflow, cond, needs) in found.items():
+        # always() and !cancelled() let a job run when its needs are skipped.
+        runs_after_skips = "always()" in cond or "!cancelled()" in cond
         excluded = (
             check_id in REPORT_ONLY
             or any(marker in cond for marker in NOT_ON_PULL_REQUESTS)
-            or any(n in pc.EXCLUDED for n in needs)
+            or (not runs_after_skips and any(n in pc.EXCLUDED for n in needs))
         )
         assert excluded == (check_id in pc.EXCLUDED), check_id
         if excluded:
@@ -682,7 +709,9 @@ def test_inventory_matches_workflows():
         assert check.workflow == workflow, check_id
         assert check.skip_on_draft == ("pull_request.draft != true" in cond), check_id
         assert check.skip_on_fork == ("head.repo.fork" in cond), check_id
-        assert sorted(check.needs) == sorted(needs), check_id
+        assert sorted(check.needs) == sorted(
+            n for n in needs if n not in pc.EXCLUDED
+        ), check_id
 
 
 def test_path_filters_match_workflows():

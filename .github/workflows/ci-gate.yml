@@ -1,0 +1,81 @@
+name: CI gate
+
+# Shadow mode: posts the `CI passed` commit status on pull request heads, which
+# no branch protection requires yet. scripts/ci/ci_gate.py fails it unless every
+# check of the plan (scripts/ci/plan_checks.py) has a verified result. See
+# scripts/README.md for the rollout and rollback steps.
+#
+# workflow_run always runs this file and the scripts from the default branch,
+# so a pull request cannot change how it is judged. Nothing from the pull
+# request runs here: the job only reads the API and fetches its commits.
+
+on:
+  workflow_run:
+    # The `name:` of every workflow with a planned check.
+    workflows:
+      - CI
+      - Rust
+      - wheels
+      - Packages
+      - Performance benchmark
+      - Changelog check
+      - Install scripts
+    types: [completed]
+
+# One evaluation at a time per head; a newer queued one replaces an older one,
+# so the last status posted comes from the latest results.
+concurrency:
+  group: ci-gate-${{ github.event.workflow_run.head_sha }}
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  gate:
+    name: CI passed
+    if: github.event.workflow_run.event == 'pull_request'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+      statuses: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GITHUB_TOKEN: ${{ github.token }}
+      SHA: ${{ github.event.workflow_run.head_sha }}
+      HEAD_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
+      HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      # `source` skips the dispatcher jobs of ci.yml: the gate then expects no dispatcher.
+      GGSHIELD_CI_DISPATCHER: ${{ vars.GGSHIELD_CI_DISPATCHER }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The default branch with its history, for the merge base of the diff.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Evaluate the plan against the results
+        # Marks the head pending first, so a crash never leaves an earlier success.
+        run: >-
+          python3 scripts/ci/ci_gate.py --repo "$GITHUB_REPOSITORY" --sha "$SHA"
+          --head-repo "$HEAD_REPO" --head-branch "$HEAD_BRANCH"
+          --record "$RUNNER_TEMP/ci-gate.json" --summary "$GITHUB_STEP_SUMMARY"
+          --post-status --target-url "$RUN_URL"
+
+      - name: Report a gate error
+        if: failure()
+        run: >-
+          gh api --method POST "repos/$GITHUB_REPOSITORY/statuses/$SHA"
+          -f state=error -f context="CI passed" -f description="The gate failed: see its run"
+          -f target_url="$RUN_URL" > /dev/null
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: ci-gate
+          path: ${{ runner.temp }}/ci-gate.json
+          if-no-files-found: ignore
+          retention-days: 7

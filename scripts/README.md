@@ -38,7 +38,7 @@ To run this script you must have Docker installed. The script must be run on the
 
 Plans the checks a pull request needs from its complete git diff, in report-only mode: the
 `CI plan` workflow (`ci-plan.yml`) writes the plan to the job summary and to the `ci-plan`
-artifact, and no other workflow reads it. Each check has a stable ID (workflow, job and matrix
+artifact. The `CI gate` workflow computes it again (see `ci/ci_gate.py`). Each check has a stable ID (workflow, job and matrix
 cell) and a decision: `run`, `reuse` (only with verified baseline evidence) or `inapplicable`
 (draft or fork). Checks whose inputs did not change but that still run are reported as candidate
 savings. Unknown files, workflow, dependency, toolchain, version or shared fixture changes, missing
@@ -66,3 +66,60 @@ To add a rule, add a line to `RULES` (first match wins), add a case to `NARROW_C
 `FULL_CASES` in `test_plan_checks.py`, and bump `POLICY_VERSION`. To add a workflow job or matrix
 cell, add it to `_inventory()` or `EXCLUDED`; mirror a pull request path filter in `TRIGGERS`. To disable planning, delete `ci-plan.yml` or
 disable the `CI plan` workflow in the repository settings: nothing depends on it.
+
+## ci/ci_gate.py
+
+Decides the `CI passed` commit status of a pull request head, in shadow mode: no branch
+protection requires it yet. The `CI gate` workflow (`ci-gate.yml`) runs on `workflow_run` each
+time a watched workflow completes. That event runs the workflow and the scripts of the default
+branch, so a pull request cannot change how it is judged. The job reads the API and fetches the
+pull request commits; it never runs pull request code.
+
+Each evaluation computes the plan again with `plan_checks.py` and reads the latest
+`pull_request` run of each planned workflow for the head, with the jobs of its latest attempt.
+Then, per planned check:
+
+- `run`: passes only with exactly one job of that name that succeeded. A job still running is
+  pending. A missing, duplicate, skipped, cancelled, timed out or failed job fails.
+- `inapplicable` (draft, fork, path filter): permitted with the plan's reason, unless the job
+  ran and did not succeed.
+- `reuse`: permitted with the evidence run of the plan; fails without one.
+
+A failed job outside the plan also fails the gate. A draft is never green. A `skip-changelog`
+change newer than the latest `Changelog check` run is pending until that run repeats. The gate
+ignores the `ci:full` label, which starts no path-filtered workflow, and plans no dispatcher job
+when the `GGSHIELD_CI_DISPATCHER` variable is `source`. Past 300 changed files, a path-filtered
+workflow that did not start is permitted, as GitHub skips its filter. Pull requests sharing one
+head get the worst of their states; a head with no open pull request gets no status. A missing workflow run
+fails once every other run has completed. A malformed plan fails. Each evaluation first marks
+the head pending, so a gate error never leaves an earlier success behind. The job summary lists
+every decision with its job link and how to retry.
+
+Replay a pull request head (needs `GITHUB_TOKEN` with read access, and a clone that can fetch
+`refs/pull/*`):
+
+```
+GITHUB_TOKEN=... scripts/ci/ci_gate.py --repo GitGuardian/ggshield --pr 1803 \
+  --sha <head sha> --git-dir . --record gate.json
+scripts/ci/ci_gate.py --repo GitGuardian/ggshield --sha <head sha> --snapshot gate.json
+```
+
+Test it with `uv run pytest scripts/ci -p no:cacheprovider`. To watch a new workflow, add its
+`name:` to `ci-gate.yml`; to cover a new job, add its check to `plan_checks.py` and its job name
+to `JOB_NAMES`. The tests fail when either is missing.
+
+### Rollout and rollback
+
+Rollout, with the legacy checks kept required until the last step:
+
+1. Shadow week: compare `CI passed` with the legacy required checks on every pull request.
+   Investigate each difference, in particular `CI passed` green while a legacy
+   check is red.
+2. In the `main` branch protection, add `CI passed` to the required checks. Keep every legacy
+   check required.
+3. After a week with no unexplained difference, remove the legacy contexts that `CI passed`
+   covers. Keep external security and review requirements.
+
+Rollback, at any step: remove `CI passed` from the required checks and restore the legacy
+contexts as they were. To stop the status, disable the `CI gate` workflow in the Actions
+settings. Nothing else depends on it.
