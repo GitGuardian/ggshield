@@ -9,13 +9,11 @@ mod callback;
 mod error;
 mod oauth;
 
-use std::fmt::Display;
 use std::io::{IsTerminal, Read, stdin};
 use std::sync::LazyLock;
 
 use chrono::{DateTime, Datelike, FixedOffset, Utc};
-use clap::error::ErrorKind;
-use clap::{ArgAction, ArgMatches, Args, CommandFactory, ValueEnum};
+use clap::{ArgAction, ArgMatches, Args, ValueEnum};
 use gg_credential_store::{
     MACHINE_TOKEN_PREFIX, OsStoreErrorReason, StoreOutcome, TokenInfo, TokenType,
 };
@@ -30,7 +28,7 @@ use gitguardian_client::Error as ClientError;
 use gitguardian_client::ureq::Client;
 use regex::Regex;
 
-use crate::cli::{CommandInfo, GGShield};
+use crate::cli::{CommandInfo, usage_error};
 use crate::config::{Config, Setting, Sources};
 use crate::error::{Cause, Error};
 use crate::exit_code::{ExitCode, ExitCodePolicy, Failure};
@@ -40,6 +38,9 @@ pub use crate::subcommands::auth::login::error::LoginError;
 use crate::subcommands::auth::{OS_STORE, connection_error};
 use crate::subcommands::build_config_and_services;
 use crate::telemetry::Telemetry;
+
+/// The subcommand path of `ggshield auth login`, for its usage errors.
+const LOGIN_PATH: &[&str] = &["auth", "login"];
 
 /// The scopes that a login asks for, and that the missing-scopes warning checks.
 const DEFAULT_SCOPES: [&str; 4] = [
@@ -137,11 +138,13 @@ fn run_command(
         Method::Token => {
             if args.sso_url.is_some() {
                 return Err(usage_error(
+                    LOGIN_PATH,
                     "Invalid value for sso-url: --sso-url is reserved for the web login method.",
                 ));
             }
             if args.scopes.is_some() {
                 return Err(usage_error(
+                    LOGIN_PATH,
                     "Invalid value for scopes: --scopes is reserved for the web login method.",
                 ));
             }
@@ -183,7 +186,10 @@ fn token_login(
         // A status that is not a success: the token is not valid.
         Err(ClientError::Api(ApiError::Status { .. })) => return Err(Cause::Unauthorized.into()),
         Err(ClientError::Ureq(error)) if is_name_resolution_failure(&error) => {
-            return Err(usage_error(format!("Invalid instance: {instance}.")));
+            return Err(usage_error(
+                LOGIN_PATH,
+                format!("Invalid instance: {instance}."),
+            ));
         }
         Err(error) => return Err(connection_error(error, instance)),
     };
@@ -417,7 +423,12 @@ fn instance_option(sources: &Sources) -> Result<Option<String>, Error> {
 fn origin_of(raw: &str) -> Result<String, Error> {
     raw.parse::<HttpUrl>()
         .map(|url| url.origin().ascii_serialization())
-        .map_err(|_| usage_error("Invalid value for instance: Please provide a valid URL."))
+        .map_err(|_| {
+            usage_error(
+                LOGIN_PATH,
+                "Invalid value for instance: Please provide a valid URL.",
+            )
+        })
 }
 
 /// Parses an SSO URL: an HTTP or HTTPS URL whose path starts with `/auth/sso/`
@@ -436,20 +447,10 @@ fn parse_sso_url(raw: &str) -> Result<SsoUrl, Error> {
 }
 
 fn invalid_sso_url() -> Error {
-    usage_error("Invalid value for sso-url: Please provide a valid SSO URL.")
-}
-
-/// A usage error of `ggshield auth login`, which clap prints with the usage.
-fn usage_error(message: impl Display) -> Error {
-    let mut command = GGShield::command();
-    command.build();
-    let login = command
-        .find_subcommand_mut("auth")
-        .and_then(|auth| auth.find_subcommand_mut("login"));
-    match login {
-        Some(login) => login.error(ErrorKind::ValueValidation, message).into(),
-        None => command.error(ErrorKind::ValueValidation, message).into(),
-    }
+    usage_error(
+        LOGIN_PATH,
+        "Invalid value for sso-url: Please provide a valid SSO URL.",
+    )
 }
 
 #[cfg(test)]

@@ -1,0 +1,3 @@
+version: 2
+instance: https://old.example.com
+exit_zero: abc

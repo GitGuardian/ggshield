@@ -1,0 +1,8 @@
+version: 2
+instance: https://old.example.com
+verbose: yes
+secret:
+  ignored_detectors:
+    - B
+    - A
+    - A

@@ -1,0 +1,4 @@
+# An existing global config (.gitguardian.yml) is updated in place: the other settings are kept, the
+# unknown key is dropped with a warning, and no .gitguardian.yaml is created. Warning wording differs
+# between Python and Rust: key words only, see expected/expected.yaml.
+command: [config, set, instance, 'https://dashboard.example.com']

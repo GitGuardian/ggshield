@@ -1,0 +1,2 @@
+# A key that config set does not read is not checked: an invalid exit_zero is written back as is.
+command: [config, set, instance, 'https://dashboard.example.com']

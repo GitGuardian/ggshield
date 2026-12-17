@@ -1,0 +1,2 @@
+# An empty instance is refused: usage error. The global user config is not written.
+command: [config, set, instance, '']

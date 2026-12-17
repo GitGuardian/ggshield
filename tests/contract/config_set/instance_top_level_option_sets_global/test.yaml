@@ -1,4 +1,4 @@
-# The top-level --instance is not read by config set: the global lifetime in auth_config.yaml is set and the instance lifetime is left unchanged.
+# The top-level --instance selects the instance, as --instance after config set does: the lifetime of that instance is set and the global lifetime is left unchanged.
 command:
   [
     --instance,

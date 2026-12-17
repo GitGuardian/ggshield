@@ -1,2 +1,2 @@
-# A lifetime too big for a 64-bit integer is accepted and stored as is.
+# A lifetime beyond the range of a 32-bit unsigned integer is refused: usage error. auth_config.yaml is not written.
 command: [config, set, default_token_lifetime, '99999999999999999999']

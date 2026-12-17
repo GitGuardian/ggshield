@@ -1,2 +1,2 @@
-# A negative lifetime, passed after --, is accepted and stored as is.
+# A negative lifetime, passed after --, is refused: usage error. auth_config.yaml is not written.
 command: [config, set, default_token_lifetime, '--', '-5']
