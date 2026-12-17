@@ -1,0 +1,15 @@
+# CRLF line endings in the content of the answer are written as they are.
+# Compared as bytes.
+command:
+  [
+    honeytoken,
+    create-with-context,
+    --type,
+    AWS,
+    --name,
+    contract-honeytoken,
+    --language,
+    ini,
+  ]
+skip_on_windows: 'Python writes in text mode: \r\n becomes \r\r\n on Windows'
+record_api: false

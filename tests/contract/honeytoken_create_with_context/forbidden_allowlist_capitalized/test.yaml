@@ -1,0 +1,14 @@
+# The allowlist check is case-sensitive: a 403 with "Allowlist" prints the
+# permissions help, not its detail.
+command:
+  [
+    honeytoken,
+    create-with-context,
+    --type,
+    AWS,
+    --name,
+    contract-honeytoken,
+    --language,
+    python,
+  ]
+record_api: false

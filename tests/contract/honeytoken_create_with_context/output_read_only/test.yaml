@@ -1,0 +1,16 @@
+# -o naming a read-only file is refused before any API call.
+command:
+  [
+    honeytoken,
+    create-with-context,
+    --type,
+    AWS,
+    --name,
+    contract-honeytoken,
+    -o,
+    '{{work}}/out.py',
+  ]
+setup:
+  - [chmod, '444', out.py]
+skip_on_windows: POSIX permissions
+record_api: false

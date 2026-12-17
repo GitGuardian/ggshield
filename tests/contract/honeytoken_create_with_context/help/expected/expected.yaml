@@ -1,0 +1,9 @@
+exit_code: 0
+stdout:
+  contains:
+  - --name
+  - --type
+  - --description
+  - --language
+  - --output
+stderr: full

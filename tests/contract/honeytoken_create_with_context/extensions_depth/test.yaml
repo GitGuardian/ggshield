@@ -1,0 +1,4 @@
+# Files three folders deep are counted, files four folders deep are not.
+command:
+  [honeytoken, create-with-context, --type, AWS, --name, contract-honeytoken]
+record_api: false

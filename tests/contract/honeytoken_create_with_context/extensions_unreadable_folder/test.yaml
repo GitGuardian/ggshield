@@ -1,0 +1,7 @@
+# A folder that can't be read is skipped without an error.
+command:
+  [honeytoken, create-with-context, --type, AWS, --name, contract-honeytoken]
+setup:
+  - [chmod, '000', locked]
+skip_on_windows: POSIX permissions
+record_api: false

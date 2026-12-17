@@ -1,0 +1,15 @@
+# --description is sent.
+command:
+  [
+    honeytoken,
+    create-with-context,
+    --type,
+    AWS,
+    --name,
+    contract-honeytoken,
+    --language,
+    python,
+    --description,
+    'planted by the contract tests',
+  ]
+record_api: false
