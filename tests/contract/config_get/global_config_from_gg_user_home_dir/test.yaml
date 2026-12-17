@@ -1,0 +1,4 @@
+# GG_USER_HOME_DIR names the folder of the global user config: its .gitguardian.yaml is read, not the one in HOME.
+command: [config, get, instance]
+env:
+  GG_USER_HOME_DIR: '{{work}}/user-home'

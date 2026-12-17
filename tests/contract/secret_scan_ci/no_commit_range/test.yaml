@@ -1,0 +1,19 @@
+# CI_COMMIT_SHA is not in the repository: no range gives any commit, and the
+# command fails with the values it used.
+setup:
+  - [git, init, -q]
+  - [git, init, -q, --bare, '{{tmp}}/remote.git']
+  - [git, remote, add, origin, '{{tmp}}/remote.git']
+  - [git, add, notes.txt]
+  - [git, commit, -q, -m, base]
+  - [git, push, -q, origin, main]
+  - [git, checkout, -q, -b, feature]
+  - [git, add, CHANGELOG.md]
+  - [git, commit, -q, -m, add changelog]
+  - [git, add, config.env]
+  - [git, commit, -q, -m, add config]
+env:
+  GITLAB_CI: 'true'
+  CI_COMMIT_BEFORE_SHA: '0000000000000000000000000000000000000000'
+  CI_COMMIT_SHA: 1234567890abcdef1234567890abcdef12345678
+command: [secret, scan, ci]

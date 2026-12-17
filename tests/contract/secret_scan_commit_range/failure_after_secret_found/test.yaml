@@ -1,0 +1,16 @@
+# GG_MAX_DOCS=1: the scan request of the first commit finds the secret, the one
+# of the second commit gets a 403 HTML page. The secret is still reported, with
+# the scan failure.
+setup:
+  - [git, init, -q]
+  - [git, add, notes.txt]
+  - [git, commit, -q, -m, base]
+  - [git, add, config.env]
+  - [git, commit, -q, -m, add config]
+  - [git, add, CHANGELOG.md]
+  - [git, commit, -q, -m, add changelog]
+env:
+  GG_MAX_DOCS: '1'
+command: [secret, scan, commit-range, HEAD~2..HEAD]
+# api_calls.yaml is hand-written: the real API never gives this answer to a valid key.
+record_api: false

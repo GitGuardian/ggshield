@@ -5,6 +5,7 @@
 //! `dispatch` breaks every ggshield command, not just the hook. See
 //! `doc/dev/os-packages.md`.
 
+mod ai_agent;
 mod cache;
 mod cli;
 mod config;
@@ -12,8 +13,10 @@ mod dispatch;
 mod error;
 mod exit_code;
 mod git;
+mod git_hooks;
 mod honeytoken;
 mod log_output;
+mod machine_users;
 mod output;
 mod scan_pipeline;
 mod services;
@@ -48,6 +51,9 @@ fn main() {
     }
     if dispatch::is_warm_notifier(&args) {
         exit(ai_hook::warm_notifier());
+    }
+    if dispatch::is_redact_session(&args) {
+        exit(ai_hook::redact_session());
     }
     let matches = match GGShield::command().try_get_matches_from(args_os()) {
         Ok(matches) => matches,

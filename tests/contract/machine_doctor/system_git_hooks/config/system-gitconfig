@@ -1,0 +1,2 @@
+[core]
+	hooksPath = {{data}}/system/git-hooks

@@ -27,17 +27,18 @@ pub fn secret_config(yaml: &str, arguments: &[&str]) -> SecretScanConfig {
     let directory = tempdir().expect("tempdir");
     let path = directory.path().join(".gitguardian.yaml");
     write(&path, yaml).expect("write");
-    let command =
-        SecretScanArgs::augment_args(GlobalOptions::augment_args(Command::new("ggshield")));
+    let command = GlobalOptions::augment_args(Command::new("ggshield"))
+        .subcommand(SecretScanArgs::augment_args(Command::new("scan")));
     let config_path = path.to_str().expect("utf-8 path");
     let matches = command
         .try_get_matches_from(
-            ["ggshield", "--config-path", config_path]
+            ["ggshield", "--config-path", config_path, "scan"]
                 .iter()
                 .chain(arguments),
         )
         .expect("arguments");
-    let args = SecretScanArgs::from_arg_matches(&matches).expect("secret scan arguments");
+    let (_, scan_matches) = matches.subcommand().expect("scan subcommand");
+    let args = SecretScanArgs::from_arg_matches(scan_matches).expect("secret scan arguments");
     let sources = Sources::load(matches).expect("sources");
     let (global, _) = Config::load(&sources, None).expect("global config");
     args.into_config(&sources, global).expect("secret config")

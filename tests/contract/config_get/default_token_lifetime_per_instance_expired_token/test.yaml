@@ -1,0 +1,9 @@
+# --instance names an instance whose token has expired: its lifetime is printed.
+command:
+  [
+    config,
+    get,
+    default_token_lifetime,
+    --instance,
+    'https://dashboard.example.com',
+  ]

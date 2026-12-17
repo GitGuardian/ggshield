@@ -1,0 +1,2 @@
+# --history with no MCP call to send: no history block in the summary.
+command: [ai, discover, --history]

@@ -1,0 +1,20 @@
+# The scan request gets a 403 HTML page: the command fails.
+setup:
+  - [git, init, -q]
+  - [git, init, -q, --bare, '{{tmp}}/remote.git']
+  - [git, remote, add, origin, '{{tmp}}/remote.git']
+  - [git, add, notes.txt]
+  - [git, commit, -q, -m, base]
+  - [git, push, -q, origin, main]
+  - [git, checkout, -q, -b, feature]
+  - [git, add, CHANGELOG.md]
+  - [git, commit, -q, -m, add changelog]
+  - [git, add, config.env]
+  - [git, commit, -q, -m, add config]
+env:
+  GITLAB_CI: 'true'
+  CI_COMMIT_BEFORE_SHA: '0000000000000000000000000000000000000000'
+  CI_COMMIT_SHA: db1f1e9e5106a08503f66ee9b5e1fd179cee0d9c
+command: [secret, scan, ci]
+# api_calls.yaml is hand-written: the real API never gives this answer to a valid key.
+record_api: false

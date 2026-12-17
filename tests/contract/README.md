@@ -36,7 +36,7 @@ the run (the cache folder is left out). In a `.git` folder, only `config` and
 `expected.yaml` under `deleted_files`. Only text files are supported: a command
 that writes a binary file fails the test (no ported command does).
 For text files, `expected.yaml` lists a compare mode per file under `files:`,
-set by `--record`: `data` for `.yaml`, `.yml` and `.json` (parsed and compared
+set by `--record`: `data` for `.yaml`, `.yml`, `.json` and `.toml` (parsed and compared
 as data, so formatting, key order and comments don't matter), `full` for the
 others (exact text, after placeholders). Change a mode by hand when needed (e.g.
 `full` to check a rewritten config keeps its comments); re-recording keeps it. The permissions of each written
@@ -120,7 +120,9 @@ on all three.
   never calls the real API.
 - `--record-api` runs the command twice. First against the real API
   (`GITGUARDIAN_API_URL`, default `https://api.gitguardian.com`) with your key
-  from `GITGUARDIAN_API_KEY`, with real values, so chained calls work; the
+  from `GITGUARDIAN_API_KEY`, with real values, so chained calls work. Each
+  call is recorded with placeholders, in the request and in the answer, which
+  can send back a sandbox path (replay expands them again); the
   recorded calls are then scrubbed with `scrub.yaml` (a replaced value is also replaced
   in later requests that sent it back) and saved. Then a replay against the
   scrubbed calls, whose output is saved as the expected output: it matches
@@ -133,6 +135,11 @@ on all three.
   for a field inside lists, where `[]` stands for every item. A missing field
   is skipped. An empty value (`null`, `""`) is kept, as it can carry meaning,
   such as an unknown secret that has no incident.
+- A `request_json` rule, with the same field paths, sets a request field
+  whose value changes on every run to a fixed value, such as the duration
+  `ai discover` sends. The mock applies it to every request body it receives:
+  on replay before matching, and with `--record-api` before saving. A missing
+  field is not added, so the request still fails to match.
 - Tests with `record_api: false` keep their hand-written `api_calls.yaml`
   (error answers the real API never gives a valid key: 401, 403, an HTML
   page): `--record-api` records their expected output like `--record`.
@@ -245,7 +252,11 @@ as a self-hosted instance. The mock removes the prefix, and `api_calls.yaml`
 stores paths without it. They must match `api_calls.yaml` (method, path, query,
 JSON body), in any order; an unexpected or missing call fails the test. Two
 forms that the API reads alike are equal: `True` and `true` in a query parameter,
-and a null member and a missing member in a JSON body. The headers a call
+and a null member and a missing member in a JSON body. For a value the command
+generates, such as a random name, a JSON body string written
+`"{{match:<regex>}}"` in `api_calls.yaml` matches any string the regex fully
+matches (`"{{match:ggshield-[A-Za-z0-9]{8}}}"`); `--record-api` saves the value
+sent, so the pattern is written by hand. The headers a call
 lists are checked too: a value is compared exactly (`Token {{api_key}}`
 for the fake key), `'*'` only requires the header to be present, `null` requires it to be absent
 (`--record-api` writes `null` for the `absence_recorded` headers of

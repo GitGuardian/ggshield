@@ -1,0 +1,4 @@
+# --history sends the MCP tool calls of Kiro transcripts, in both spellings:
+# @server/tool, and mcp_server_tool resolved against the configured servers
+# (left whole when no server matches). Other tool calls are left out.
+command: [ai, discover, --history, --json]

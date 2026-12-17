@@ -1,0 +1,15 @@
+[[mcp_servers]]
+name = "search"
+transport = "streamable-http"
+url = "https://search.example.com/mcp"
+
+[mcp_servers.auth.headers]
+X-Team = "platform"
+
+[[mcp_servers]]
+name = "fs"
+command = ["fs-mcp", "--root", "/srv"]
+args = ["--verbose"]
+
+[[mcp_servers]]
+command = "without-a-name"

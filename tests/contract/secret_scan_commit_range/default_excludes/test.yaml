@@ -1,0 +1,8 @@
+# A secret under node_modules/, which ggshield always excludes: not sent.
+setup:
+  - [git, init, -q]
+  - [git, add, notes.txt]
+  - [git, commit, -q, -m, base]
+  - [git, add, node_modules/pkg/config.env]
+  - [git, commit, -q, -m, add package]
+command: [secret, scan, commit-range, HEAD~1..HEAD]

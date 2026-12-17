@@ -1,0 +1,2 @@
+[projects.'{{work}}/proj-codex']
+trust_level = "trusted"

@@ -20,14 +20,18 @@ use windows_sys::core::BOOL;
 /// Exactly what `build_hook_command()` writes, and nothing more: nothing here
 /// parses ggshield's grammar, so the only safe mistake is to hand an argv to
 /// Python.
-const NATIVE_HOOK_ARGS: [&str; 3] = ["secret", "scan", "ai-hook"];
+pub(crate) const NATIVE_HOOK_ARGS: [&str; 3] = ["secret", "scan", "ai-hook"];
 
 /// What `machine setup` runs once the hooks are written. macOS only asks for
 /// notification permission when an app first posts one, and until that is
 /// answered the notification is dropped in silence -- so the asking is done
 /// here, while the user is deliberately setting ggshield up, rather than the
 /// first time a secret leaks.
-const WARM_NOTIFIER_ARGS: [&str; 4] = ["secret", "scan", "ai-hook", "--warm-notifier"];
+pub(crate) const WARM_NOTIFIER_ARGS: [&str; 4] = ["secret", "scan", "ai-hook", "--warm-notifier"];
+
+/// What the hook runs, detached, to remove the secrets it found from the
+/// agent's session files. The values come on stdin, never in argv.
+pub const REDACT_SESSION_ARGS: [&str; 4] = ["secret", "scan", "ai-hook", "--redact-session"];
 
 /// As named inside the bundle by `scripts/build-os-packages/build-os-packages`.
 /// That name and "next to me" are the whole contract between the two binaries.
@@ -45,6 +49,11 @@ pub fn is_native_hook(args: &[OsString]) -> bool {
 /// True only for the exact `secret scan ai-hook --warm-notifier` form.
 pub fn is_warm_notifier(args: &[OsString]) -> bool {
     args == WARM_NOTIFIER_ARGS
+}
+
+/// True only for the exact `secret scan ai-hook --redact-session` form.
+pub fn is_redact_session(args: &[OsString]) -> bool {
+    args == REDACT_SESSION_ARGS
 }
 
 pub fn delegate(args: &[OsString]) -> ! {
@@ -249,6 +258,26 @@ mod tests {
                 !is_warm_notifier(&case),
                 "{case:?} was claimed as a warm-up"
             );
+        }
+    }
+
+    /// GIVEN the session redaction invocation and its near misses
+    /// WHEN each is tested against the predicates
+    /// THEN only the exact form redacts, and it is never taken for a hook event.
+    #[test]
+    fn only_the_exact_redact_session_invocation_redacts() {
+        let redact = args(&["secret", "scan", "ai-hook", "--redact-session"]);
+        assert!(is_redact_session(&redact));
+        assert!(!is_native_hook(&redact));
+        assert!(!is_warm_notifier(&redact));
+
+        for case in [
+            args(&["secret", "scan", "ai-hook"]),
+            args(&["secret", "scan", "ai-hook", "--redact-session", "--verbose"]),
+            args(&["secret", "scan", "ai-hook", "--redact-session=1"]),
+            args(&["--redact-session", "secret", "scan", "ai-hook"]),
+        ] {
+            assert!(!is_redact_session(&case), "{case:?} was claimed");
         }
     }
 

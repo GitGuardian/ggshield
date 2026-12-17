@@ -1,0 +1,33 @@
+{
+  "agents": [
+    {
+      "hook_status": "not configured",
+      "hooks_installed": false,
+      "name": "Mistral Vibe"
+    }
+  ],
+  "history": {
+    "ingested": 0,
+    "parsed": 0,
+    "skipped": 0
+  },
+  "servers": [
+    {
+      "agents": [
+        "Mistral Vibe"
+      ],
+      "installed_globally": true,
+      "name": "fs",
+      "projects": []
+    },
+    {
+      "agents": [
+        "Mistral Vibe"
+      ],
+      "installed_globally": true,
+      "name": "search",
+      "projects": []
+    }
+  ],
+  "upload": "sent"
+}

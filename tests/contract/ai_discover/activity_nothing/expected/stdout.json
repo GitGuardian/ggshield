@@ -1,0 +1,22 @@
+{
+  "agent_activity": {
+    "dropped": 0,
+    "failed_batches": 0,
+    "ingested": 0,
+    "parsed": 0
+  },
+  "agents": [
+    {
+      "hook_status": "not configured",
+      "hooks_installed": false,
+      "name": "Claude Code"
+    }
+  ],
+  "history": {
+    "ingested": 0,
+    "parsed": 0,
+    "skipped": 0
+  },
+  "servers": [],
+  "upload": "sent"
+}

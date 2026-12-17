@@ -9,6 +9,8 @@ mod imp;
 
 pub use imp::PlacementDir;
 
+use crate::machine_users::{Privilege, Target};
+
 /// The largest file, in bytes, that is read. A real credentials file or
 /// kubeconfig is a few KiB.
 const MAX_FILE_SIZE: u64 = 8 * 1024 * 1024;
@@ -20,4 +22,15 @@ pub struct Ownership {
     // Ownership does not apply on Windows, so nothing reads it there.
     #[cfg_attr(windows, allow(dead_code))]
     pub uid: Option<u32>,
+}
+
+impl Ownership {
+    /// Returns who the files written for `target` must belong to: `None` unless
+    /// the process runs as root.
+    pub fn from_target(target: &Target, privilege: Privilege) -> Option<Self> {
+        match privilege {
+            Privilege::Root => Some(Self { uid: target.uid }),
+            Privilege::User => None,
+        }
+    }
 }

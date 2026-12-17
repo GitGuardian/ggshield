@@ -91,6 +91,7 @@ TOOL_NAME_TO_TOOL = {
     "bash": Tool.BASH,  # Claude Code, Mistral Vibe
     "git_bash": Tool.BASH,  # Mistral Vibe
     "powershell": Tool.BASH,  # Mistral Vibe, on Windows
+    "process.start": Tool.BASH,  # Mistral Vibe 3, background process
     "run_in_terminal": Tool.BASH,  # Copilot
     "read": Tool.READ,  # Claude/Cursor
     "read_file": Tool.READ,  # Copilot
@@ -407,7 +408,9 @@ def _cannot_scan_reason_and_remediation(error: Exception) -> Tuple[str, str]:
 
 def _parse_tool(data: Dict[str, Any]) -> Tool:
     """Parse the tool name."""
-    tool_name = data.get("tool_name", "").lower()
+    # Vibe 3 hands hooks its built-in tools as `file_system.read_file` and
+    # `file_system.bash`, while the model sees the bare names.
+    tool_name = data.get("tool_name", "").lower().removeprefix("file_system.")
     if tool_name.startswith("mcp"):
         return Tool.MCP
     return TOOL_NAME_TO_TOOL.get(tool_name, Tool.OTHER)

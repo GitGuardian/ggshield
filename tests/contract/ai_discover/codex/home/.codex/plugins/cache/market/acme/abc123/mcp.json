@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "acme-docs": {
+      "url": "https://docs.acme.example/sse",
+      "transport": "sse"
+    }
+  }
+}

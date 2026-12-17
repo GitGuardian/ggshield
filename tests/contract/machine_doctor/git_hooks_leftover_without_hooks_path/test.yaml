@@ -1,0 +1,5 @@
+# Current hooks sit in the folder ggshield would install into, but no
+# core.hooksPath points git at it: they are ignored, the check fails.
+command: ['machine', 'doctor']
+env:
+  GG_SYSTEM_DATA_DIR: '{{data}}/system'

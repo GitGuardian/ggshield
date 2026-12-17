@@ -1,0 +1,18 @@
+# A pull request on Bitbucket Pipelines, found from BITBUCKET_COMMIT: the range
+# is origin/BITBUCKET_PR_DESTINATION_BRANCH..BITBUCKET_COMMIT.
+setup:
+  - [git, init, -q]
+  - [git, init, -q, --bare, '{{tmp}}/remote.git']
+  - [git, remote, add, origin, '{{tmp}}/remote.git']
+  - [git, add, notes.txt]
+  - [git, commit, -q, -m, base]
+  - [git, push, -q, origin, main]
+  - [git, checkout, -q, -b, feature]
+  - [git, add, CHANGELOG.md]
+  - [git, commit, -q, -m, add changelog]
+  - [git, add, config.env]
+  - [git, commit, -q, -m, add config]
+env:
+  BITBUCKET_COMMIT: db1f1e9e5106a08503f66ee9b5e1fd179cee0d9c
+  BITBUCKET_PR_DESTINATION_BRANCH: main
+command: [secret, scan, ci]

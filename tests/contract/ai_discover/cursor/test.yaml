@@ -1,0 +1,5 @@
+# Cursor servers: the user mcp.json, a local plugin, and an extension that
+# provides servers (its label cut at the parenthesis). The tools, resources
+# and prompts of a server come from Cursor's SERVER_METADATA.json folder; a
+# server whose folder holds STATUS.md (not connected) gets none.
+command: [ai, discover, --json]

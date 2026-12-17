@@ -1,0 +1,15 @@
+# The hooks run a ggshield that no longer exists (a removed versioned bundle):
+# they are repointed at the running ggshield without --force.
+command:
+  [
+    machine,
+    setup,
+    --agent,
+    claude-code,
+    --no-git-hooks,
+    --no-plugins,
+    --no-honeytokens,
+  ]
+env:
+  GGSHIELD_NO_ENDPOINT_REGISTRATION: '1'
+skip_on_windows: the Claude Code hook is written as an executable and its arguments on Windows, which the unit tests cover

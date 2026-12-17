@@ -1,0 +1,66 @@
+calls:
+- request:
+    method: POST
+    uri: /v1/agent-activity/activity
+    headers:
+      Authorization: Token {{api_key}}
+      Content-Type: application/json
+      GGShield-Machine-Hostname: null
+      GGShield-Repository-URL: null
+      User-Agent: '*'
+    body: '{"events": [{"agent_name": "codex", "source_kind": "5_session_rollout", "source_path": "sessions/2026/01/02/rollout-2026-01-02T10-00-00-a1.jsonl",
+      "record_offset": "0000000", "content": "{\"timestamp\":\"2026-01-02T10:00:00Z\",\"type\":\"session_meta\",\"payload\":{\"cwd\":\"/srv/app\"}}"},
+      {"agent_name": "vscode", "source_kind": "5_chat_session", "source_path": "workspaceStorage/ws1/chatSessions/c1.jsonl",
+      "record_offset": "0000000", "content": "{\"kind\":0,\"v\":{\"requests\":[]}}"}, {"agent_name": "vscode",
+      "source_kind": "6_transcript", "source_path": "workspaceStorage/ws1/GitHub.copilot-chat/transcripts/t1.jsonl",
+      "record_offset": "0000000", "content": "{\"type\":\"turn\",\"text\":\"hello\"}"}, {"agent_name":
+      "junie", "source_kind": "5_session_events", "source_path": "sessions/j1/events.jsonl", "record_offset":
+      "0000000", "content": "{\"type\":\"prompt\",\"text\":\"hello\"}"}, {"agent_name": "kiro", "source_kind":
+      "5_session_transcript", "source_path": "sessions/ws1/sess_1/messages.jsonl", "record_offset": "0000000",
+      "content": "{\"timestamp\":\"2026-01-02T10:00:00Z\",\"payload\":{\"type\":\"prompt\",\"text\":\"hello\"}}"},
+      {"agent_name": "copilot", "source_kind": "5_session_events", "source_path": "session-state/s1/events.jsonl",
+      "record_offset": "0000000", "content": "{\"type\":\"session.start\",\"timestamp\":\"2026-01-02T10:00:00Z\",\"data\":{}}"}],
+      "user": {"hostname": "{{hostname}}", "username": "contract-user", "machine_id": "{{machine_id}}",
+      "user_email": null}}'
+  response:
+    status: 200
+    headers:
+      Content-Type: application/json
+      x-app-version: v0.0.0-test
+      x-secrets-engine-version: 0.0.0-test
+    body: '{"ingested": 2, "duplicates": 0, "dropped": 0}'
+- request:
+    method: POST
+    uri: /v1/agent-activity/discovery
+    headers:
+      Authorization: Token {{api_key}}
+      Content-Type: application/json
+      GGShield-Machine-Hostname: null
+      GGShield-Repository-URL: null
+      User-Agent: '*'
+    body: '{"user": {"hostname": "{{hostname}}", "username": "contract-user", "machine_id": "{{machine_id}}",
+      "user_email": null}, "discovery_duration": 0.0, "servers": [{"name": "github-mcp-server", "display_name":
+      null, "tools": [], "resources": [], "prompts": [], "configurations": [{"name": "github-mcp-server",
+      "agent": "copilot", "scope": "user", "transport": "http", "project": null, "command": null, "args":
+      [], "env": {}, "url": "https://api.individual.githubcopilot.com/mcp/readonly", "headers": {}}]}],
+      "agents": [{"name": "codex", "hooks_installed": false, "hooks_command": null, "subscription_email":
+      null}, {"name": "vscode", "hooks_installed": false, "hooks_command": null, "subscription_email":
+      null}, {"name": "junie", "hooks_installed": false, "hooks_command": null, "subscription_email":
+      null}, {"name": "kiro", "hooks_installed": false, "hooks_command": null, "subscription_email": null},
+      {"name": "copilot", "hooks_installed": false, "hooks_command": null, "subscription_email": null}]}'
+  response:
+    status: 200
+    headers:
+      Content-Type: application/json
+      x-app-version: v0.0.0-test
+      x-secrets-engine-version: 0.0.0-test
+    body: '{"user": {"hostname": "{{hostname}}", "username": "contract-user", "machine_id": "{{machine_id}}",
+      "user_email": null}, "agents": [{"name": "codex", "hooks_installed": false, "hooks_command": null,
+      "subscription_email": null}, {"name": "vscode", "hooks_installed": false, "hooks_command": null,
+      "subscription_email": null}, {"name": "junie", "hooks_installed": false, "hooks_command": null,
+      "subscription_email": null}, {"name": "kiro", "hooks_installed": false, "hooks_command": null, "subscription_email":
+      null}, {"name": "copilot", "hooks_installed": false, "hooks_command": null, "subscription_email":
+      null}], "servers": [{"name": "github", "display_name": "GitHub", "tools": [], "resources": [], "prompts":
+      [], "configurations": [{"name": "github-mcp-server", "agent": "copilot", "scope": "user", "transport":
+      "http", "project": null, "command": null, "args": [], "env": {}, "url": "https://api.individual.githubcopilot.com/mcp/readonly",
+      "headers": {}}]}], "discovery_duration": 0.0}'

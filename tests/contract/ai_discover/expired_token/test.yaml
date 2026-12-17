@@ -1,0 +1,7 @@
+# The token of the instance in auth_config.yaml has expired (fabricated
+# token): nothing is sent, the summary says why.
+command: [ai, discover]
+env:
+  GITGUARDIAN_API_KEY: null
+  GITGUARDIAN_API_URL: null
+  GITGUARDIAN_INSTANCE: '{{mock_url}}'

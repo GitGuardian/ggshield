@@ -1,0 +1,20 @@
+# A merge request pipeline on GitLab: the target branch is fetched from the
+# first remote, and the commits of the merge request are scanned
+# (origin/main..CI_COMMIT_SHA). The commit only adds a changelog: no secret is
+# found.
+setup:
+  - [git, init, -q]
+  - [git, init, -q, --bare, '{{tmp}}/remote.git']
+  - [git, remote, add, origin, '{{tmp}}/remote.git']
+  - [git, add, notes.txt]
+  - [git, commit, -q, -m, base]
+  - [git, push, -q, origin, main]
+  - [git, checkout, -q, -b, feature]
+  - [git, add, CHANGELOG.md]
+  - [git, commit, -q, -m, add changelog]
+env:
+  GITLAB_CI: 'true'
+  CI_MERGE_REQUEST_TARGET_BRANCH_NAME: main
+  CI_COMMIT_BEFORE_SHA: '0000000000000000000000000000000000000000'
+  CI_COMMIT_SHA: ce908546194ff0aecb30481c8c148b378a644442
+command: [secret, scan, ci]

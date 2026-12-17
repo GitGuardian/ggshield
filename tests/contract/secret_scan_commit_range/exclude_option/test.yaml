@@ -1,0 +1,8 @@
+# --exclude matches the file of the commit: it is not sent, exit code 0.
+setup:
+  - [git, init, -q]
+  - [git, add, notes.txt]
+  - [git, commit, -q, -m, base]
+  - [git, add, config.env]
+  - [git, commit, -q, -m, add config]
+command: [secret, scan, commit-range, --exclude, '*.env', HEAD~1..HEAD]

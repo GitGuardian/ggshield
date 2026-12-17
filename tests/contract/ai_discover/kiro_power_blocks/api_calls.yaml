@@ -1,0 +1,34 @@
+calls:
+- request:
+    method: POST
+    uri: /v1/agent-activity/discovery
+    headers:
+      Authorization: Token {{api_key}}
+      Content-Type: application/json
+      GGShield-Machine-Hostname: null
+      GGShield-Repository-URL: null
+      User-Agent: '*'
+    body: '{"user": {"hostname": "{{hostname}}", "username": "contract-user", "machine_id": "{{machine_id}}",
+      "user_email": null}, "discovery_duration": 0.0, "servers": [{"name": "aws-docs", "display_name":
+      null, "tools": [], "resources": [], "prompts": [], "configurations": [{"name": "aws-docs", "agent":
+      "kiro", "scope": "user", "transport": "stdio", "project": null, "command": "aws-docs-mcp", "args":
+      [], "env": {}, "url": null, "headers": {}}]}, {"name": "stripe", "display_name": null, "tools":
+      [], "resources": [], "prompts": [], "configurations": [{"name": "stripe", "agent": "kiro", "scope":
+      "user", "transport": "http", "project": null, "command": null, "args": [], "env": {}, "url": "https://mcp.stripe.com",
+      "headers": {}}]}], "agents": [{"name": "kiro", "hooks_installed": false, "hooks_command": null,
+      "subscription_email": null}]}'
+  response:
+    status: 200
+    headers:
+      Content-Type: application/json
+      x-app-version: v0.0.0-test
+      x-secrets-engine-version: 0.0.0-test
+    body: '{"user": {"hostname": "{{hostname}}", "username": "contract-user", "machine_id": "{{machine_id}}",
+      "user_email": null}, "agents": [{"name": "kiro", "hooks_installed": false, "hooks_command": null,
+      "subscription_email": null}], "servers": [{"name": "aws-docs", "display_name": "aws-docs", "tools":
+      [], "resources": [], "prompts": [], "configurations": [{"name": "aws-docs", "agent": "kiro", "scope":
+      "user", "transport": "stdio", "project": null, "command": "aws-docs-mcp", "args": [], "env": {},
+      "url": null, "headers": {}}]}, {"name": "stripe", "display_name": "Stripe", "tools": [], "resources":
+      [], "prompts": [], "configurations": [{"name": "stripe", "agent": "kiro", "scope": "user", "transport":
+      "http", "project": null, "command": null, "args": [], "env": {}, "url": "https://mcp.stripe.com",
+      "headers": {}}]}], "discovery_duration": 0.0}'

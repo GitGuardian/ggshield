@@ -8,7 +8,7 @@ use gitguardian_api::models::quota::Quota;
 use gitguardian_client::Error as ClientError;
 use serde_json::json;
 
-use crate::cli::CommandInfo;
+use crate::cli::{CommandInfo, InstanceArgs};
 use crate::config::Sources;
 use crate::error::{Cause, Error};
 use crate::exit_code::{ExitCode, ExitCodePolicy, Failure};
@@ -19,6 +19,8 @@ use crate::telemetry::Telemetry;
 /// The options of `ggshield quota`: the output format.
 #[derive(Debug, Args)]
 pub struct QuotaArgs {
+    #[command(flatten)]
+    instance: InstanceArgs,
     #[command(flatten)]
     format: FormatArgs,
     /// Print help

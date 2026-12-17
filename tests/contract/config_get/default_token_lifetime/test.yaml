@@ -1,0 +1,4 @@
+# Prints the global lifetime of auth_config.yaml. The lifetime of the selected instance is not used.
+command: [config, get, default_token_lifetime]
+env:
+  GITGUARDIAN_INSTANCE: 'https://dashboard.example.com'

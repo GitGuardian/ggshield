@@ -1,4 +1,4 @@
-# In a linked worktree, .git is a file: Python crashes with a traceback (bug). NotADirectoryError on Linux and macOS, FileExistsError on Windows.
+# In a linked worktree, .git is a file: the install fails with exit code 1. Python crashes with a traceback (bug: NotADirectoryError on Linux and macOS, FileExistsError on Windows); Rust prints an error. stderr is not compared.
 setup:
   - [git, init, '{{tmp}}/main']
   - [git, -C, '{{tmp}}/main', commit, --allow-empty, -m, init]

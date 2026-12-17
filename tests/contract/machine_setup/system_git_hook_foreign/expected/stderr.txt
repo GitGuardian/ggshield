@@ -1,1 +1,3 @@
 Warning:   a non-ggshield system pre-commit hook is present; left untouched
+Error: these steps failed: git hooks
+  The machine is not fully set up.

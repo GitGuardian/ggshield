@@ -1,0 +1,16 @@
+{
+  "agents": [
+    {
+      "hook_status": "partial",
+      "hooks_installed": false,
+      "name": "Claude Code"
+    }
+  ],
+  "history": {
+    "ingested": 0,
+    "parsed": 0,
+    "skipped": 0
+  },
+  "servers": [],
+  "upload": "sent"
+}

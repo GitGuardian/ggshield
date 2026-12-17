@@ -1,0 +1,4 @@
+# The API refuses the discovery (400, hand-written): the summary shows its
+# message, and the command succeeds.
+command: [ai, discover]
+record_api: false

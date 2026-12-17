@@ -1,0 +1,4 @@
+
+Agents discovered: none
+No MCP servers discovered
+Upload to GitGuardian: sent

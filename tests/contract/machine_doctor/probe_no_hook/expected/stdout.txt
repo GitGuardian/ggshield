@@ -1,0 +1,2 @@
+✗ No ggshield hook in Claude Code's settings ({{home}}/.claude/settings.json).
+      ↳ fix: run `ggshield machine setup`

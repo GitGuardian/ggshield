@@ -1,0 +1,6 @@
+{
+  "uri": "sentry://projects",
+  "name": "projects",
+  "description": "Projects",
+  "mimeType": "application/json"
+}

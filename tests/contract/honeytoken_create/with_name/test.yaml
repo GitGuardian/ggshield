@@ -1,0 +1,13 @@
+# --name and --description are sent; the token is printed.
+command:
+  [
+    honeytoken,
+    create,
+    --type,
+    AWS,
+    --name,
+    contract-honeytoken,
+    --description,
+    'planted by the contract tests',
+  ]
+record_api: false

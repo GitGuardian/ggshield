@@ -1,0 +1,11 @@
+#!/bin/sh
+# my own line
+
+if [ -f .git/hooks/pre-push ]; then
+    if ! .git/hooks/pre-push "$@"; then
+        echo 'Local pre-push hook failed, please see output above'
+        exit 1
+    fi
+fi
+
+ggshield secret scan pre-push "$@"

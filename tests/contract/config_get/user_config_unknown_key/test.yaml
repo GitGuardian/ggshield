@@ -1,0 +1,2 @@
+# An unknown key in the user config prints a warning that names it, and the command goes on.
+command: [config, get, instance]

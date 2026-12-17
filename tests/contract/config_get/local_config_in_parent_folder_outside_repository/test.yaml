@@ -1,0 +1,3 @@
+# Outside a git repository, only the current folder is searched: a config in the parent folder is not read.
+command: [config, get, instance]
+cwd: sub

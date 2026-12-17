@@ -1,0 +1,2 @@
+# No auth_config.yaml: the value is shown as not set.
+command: [config, get, default_token_lifetime]

@@ -1,0 +1,2 @@
+# -c is the short form of --config-path.
+command: [-c, '{{work}}/custom.yaml', config, get, instance]

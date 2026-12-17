@@ -7,7 +7,7 @@
 
 use crate::subcommands::secret::scan::ai_hook::api::{Secret, Validity};
 use crate::subcommands::secret::scan::ai_hook::output;
-use crate::subcommands::secret::scan::ai_hook::payload::{EventType, Payload, Tool};
+use crate::subcommands::secret::scan::ai_hook::payload::{Agent, EventType, Payload, Tool};
 
 const MAXIMUM_CENSOR_LENGTH: usize = 60;
 
@@ -26,6 +26,10 @@ const POST_READ_REDACTED_TEMPLATE: &str = include_str!("templates/post_read_reda
 const POST_OTHER_REDACTED_TEMPLATE: &str = include_str!("templates/post_other_redacted.in");
 const POST_FILE_CHANGE_REDACTED_TEMPLATE: &str =
     include_str!("templates/post_file_change_redacted.in");
+const SESSION_FILE_TEMPLATE: &str = include_str!("templates/session_file.in");
+const SESSION_FILE_VIBE_TEMPLATE: &str = include_str!("templates/session_file_vibe.in");
+const SESSION_FILE_VIBE_CLOSED_TEMPLATE: &str =
+    include_str!("templates/session_file_vibe_closed.in");
 const SECRET_LINE_TEMPLATE: &str = include_str!("templates/secret_line.in");
 const INCIDENT_URL_LINE_TEMPLATE: &str = include_str!("templates/incident_url_line.in");
 const GENERIC_REASON_LINE_TEMPLATE: &str = include_str!("templates/generic_reason_line.in");
@@ -156,8 +160,27 @@ fn secret_lines(secrets: &[Secret]) -> String {
 
 /// `_message_from_secrets(escape_markdown=True)`. Called only with at least one
 /// secret, which is what lets the templates hard-break into the secret list.
-pub fn from_secrets(secrets: &[Secret], payload: &Payload) -> String {
+/// `session_cleaned` indicates that the hook started removing secrets from
+/// the agent's session file. Tool-event messages report this cleanup.
+pub fn from_secrets(secrets: &[Secret], payload: &Payload, session_cleaned: bool) -> String {
     let (template, mut fields) = template_and_fields(secrets, payload);
+    let session_file = if session_cleaned
+        && matches!(
+            payload.event_type,
+            EventType::PreToolUse | EventType::PostToolUse
+        ) {
+        // Vibe's journal is redacted only once Vibe closes it, at the end of the
+        // turn, and a blocked call's arguments once the session is closed.
+        let template = match (payload.agent, payload.event_type) {
+            (Agent::Vibe, EventType::PreToolUse) => SESSION_FILE_VIBE_CLOSED_TEMPLATE,
+            (Agent::Vibe, _) => SESSION_FILE_VIBE_TEMPLATE,
+            _ => SESSION_FILE_TEMPLATE,
+        };
+        format!("{HARD_BREAK}{}", render(template, &fields))
+    } else {
+        String::new()
+    };
+    fields.push(("session_file", session_file));
     let instructions = if output::only_the_user_reads_the_message(payload) {
         String::new()
     } else {
@@ -503,7 +526,7 @@ mod tests {
             Some(Tool::Bash),
             "echo x",
         );
-        let msg = from_secrets(&secrets, &p);
+        let msg = from_secrets(&secrets, &p, false);
         assert!(
             msg.starts_with("**🛡️ GitGuardian blocked this command: it contains 1 secret 🛡️**  \n"),
             "{msg}"
@@ -525,7 +548,11 @@ mod tests {
     #[test]
     fn raw_text_agents_get_plain_text() {
         let p = payload(EventType::UserPrompt, None, "abc");
-        let msg = from_secrets(&[secret("AWS Keys", "valid", &["AKIAsomething"])], &p);
+        let msg = from_secrets(
+            &[secret("AWS Keys", "valid", &["AKIAsomething"])],
+            &p,
+            false,
+        );
         assert_eq!(
             msg,
             "🛡️ GitGuardian blocked this prompt: it contains 1 secret 🛡️\n\
@@ -541,7 +568,11 @@ mod tests {
         );
         // A file the prompt mentions gets its own template, plain too.
         let file = payload(EventType::UserPrompt, Some(Tool::Read), "/repo/.env");
-        let msg = from_secrets(&[secret("AWS Keys", "valid", &["AKIAsomething"])], &file);
+        let msg = from_secrets(
+            &[secret("AWS Keys", "valid", &["AKIAsomething"])],
+            &file,
+            false,
+        );
         assert!(
             msg.starts_with("🛡️ GitGuardian blocked this prompt: /repo/.env"),
             "{msg}"
@@ -584,7 +615,7 @@ mod tests {
             Some(Tool::Read),
             "/tmp/creds.env",
         );
-        let msg = from_secrets(&secrets, &p);
+        let msg = from_secrets(&secrets, &p, false);
         assert!(
             msg.contains("GitGuardian detected 2 secrets in /tmp/creds.env"),
             "{msg}"
@@ -609,7 +640,7 @@ mod tests {
             Some(Tool::Bash),
             "id",
         );
-        let msg = from_secrets(&[s], &p);
+        let msg = from_secrets(&[s], &p, false);
         assert!(msg.contains("    Incident URL: https://dashboard.gitguardian.com/incidents/9"));
         assert!(
             msg.contains("  3. resolve the incident linked above in your GitGuardian dashboard.")
@@ -636,7 +667,7 @@ mod tests {
             None,
             "token: x",
         );
-        let msg = from_secrets(&secrets, &p);
+        let msg = from_secrets(&secrets, &p, false);
         let reason =
             "    Reported as a random-looking value next to a name like `api_key` or `token`.";
         assert!(
@@ -654,7 +685,11 @@ mod tests {
     #[test]
     fn user_prompt_uses_its_own_template() {
         let p = payload(EventType::UserPrompt, None, "abc");
-        let msg = from_secrets(&[secret("AWS Keys", "valid", &["AKIAsomething"])], &p);
+        let msg = from_secrets(
+            &[secret("AWS Keys", "valid", &["AKIAsomething"])],
+            &p,
+            false,
+        );
         assert!(msg.contains("blocked this prompt"));
         assert!(msg.ends_with("  2. submit your prompt again."), "{msg}");
     }
@@ -679,7 +714,11 @@ mod tests {
             (Agent::Vibe, true),
         ] {
             let p = payload_for(agent, EventType::UserPrompt, None, "abc");
-            let msg = from_secrets(&[secret("AWS Keys", "valid", &["AKIAsomething"])], &p);
+            let msg = from_secrets(
+                &[secret("AWS Keys", "valid", &["AKIAsomething"])],
+                &p,
+                false,
+            );
             assert!(
                 msg.trim_start_matches("**")
                     .starts_with("🛡️ GitGuardian blocked this prompt"),
@@ -704,7 +743,7 @@ mod tests {
         let secrets = [secret("AWS Keys", "valid", &["AKIAsomething"])];
         let p = payload_for(Agent::Cursor, EventType::PreToolUse, Some(Tool::Bash), "x");
 
-        let user = from_secrets(&secrets, &p);
+        let user = from_secrets(&secrets, &p, false);
         assert!(user.contains("> How to remediate"), "{user}");
         assert!(!user.contains("Instructions for the AI agent"), "{user}");
 
@@ -730,7 +769,11 @@ mod tests {
     #[test]
     fn file_mentioned_in_a_prompt_is_named_and_the_prompt_blocked() {
         let p = payload(EventType::UserPrompt, Some(Tool::Read), "/tmp/config.py");
-        let msg = from_secrets(&[secret("AWS Keys", "valid", &["AKIAsomething"])], &p);
+        let msg = from_secrets(
+            &[secret("AWS Keys", "valid", &["AKIAsomething"])],
+            &p,
+            false,
+        );
         assert!(
             msg.starts_with(
                 "🛡️ GitGuardian blocked this prompt: /tmp/config.py contains 1 secret 🛡️\n"
@@ -751,7 +794,11 @@ mod tests {
             (Tool::Read, "The file content was withheld"),
         ] {
             let p = payload(EventType::PostToolUse, Some(tool), "/tmp/creds.env");
-            let msg = from_secrets(&[secret("AWS Keys", "valid", &["AKIAsomething"])], &p);
+            let msg = from_secrets(
+                &[secret("AWS Keys", "valid", &["AKIAsomething"])],
+                &p,
+                false,
+            );
             assert!(msg.contains(expected), "{tool:?}: {msg}");
             assert!(msg.contains("not sent to the model"), "{tool:?}: {msg}");
             assert!(!msg.contains("Consider it compromised"), "{tool:?}: {msg}");
@@ -811,7 +858,7 @@ mod tests {
             ),
         ];
         for (secrets, hint) in cases {
-            let msg = from_secrets(secrets, &p);
+            let msg = from_secrets(secrets, &p, false);
             for leak in [
                 "secret ignore",
                 "ignored_matches",
@@ -869,7 +916,7 @@ mod tests {
                 let markdown = output::renders_markdown(&p);
                 let heading = if markdown { "> " } else { "" };
                 for (secrets, notification) in &cases {
-                    let msg = from_secrets(secrets, &p);
+                    let msg = from_secrets(secrets, &p, false);
                     let user = user_message(secrets, &p, false);
                     if !markdown {
                         for syntax in ["**", "\n> ", "  \n"] {
@@ -931,7 +978,11 @@ mod tests {
                 "tool_input": {"file_path": "/repo/lib/linear.ts"},
                 "tool_response": {"filePath": "/repo/lib/linear.ts"},
             });
-            let msg = from_secrets(&[secret("Linear API Key", "valid", &["lin_api_x"])], &p);
+            let msg = from_secrets(
+                &[secret("Linear API Key", "valid", &["lin_api_x"])],
+                &p,
+                false,
+            );
             let first_line = msg.lines().next().expect("a first line");
             assert!(first_line.contains("in /repo/lib/linear.ts"), "{msg}");
             assert!(msg.contains("did not reach the model"), "{msg}");
@@ -954,10 +1005,12 @@ mod tests {
         let withheld = from_secrets(
             &secrets,
             &payload_for(Agent::Codex, EventType::PostToolUse, Some(Tool::Mcp), "id"),
+            false,
         );
         let leaked = from_secrets(
             &secrets,
             &payload_for(Agent::Cursor, EventType::PostToolUse, Some(Tool::Mcp), "id"),
+            false,
         );
         assert!(withheld.contains("withheld from the agent"), "{withheld}");
         assert!(!withheld.contains("compromised"), "{withheld}");
@@ -965,6 +1018,58 @@ mod tests {
         // Codex shows the message raw, Cursor renders it.
         assert!(withheld.starts_with("🛡️ "), "{withheld}");
         assert!(leaked.starts_with("**🚨 "), "{leaked}");
+    }
+
+    /// GIVEN a secret caught on a tool event or in a prompt
+    /// WHEN the block message is built, with or without a session cleanup
+    /// THEN only a tool event whose cleanup started says so, and a leaked
+    /// secret is still to be considered compromised.
+    #[test]
+    fn session_file_cleanup_is_announced_when_it_started() {
+        let secrets = [secret("AWS Keys", "valid", &["AKIAsomething"])];
+        let cleaned = "ggshield also removes it from the agent's session file on disk.";
+        let cases = [
+            (EventType::PreToolUse, Some(Tool::Bash), true, true),
+            (EventType::PostToolUse, Some(Tool::Mcp), true, true),
+            (EventType::UserPrompt, None, true, false),
+            (EventType::PreToolUse, Some(Tool::Bash), false, false),
+        ];
+        for (event_type, tool, started, expected) in cases {
+            let msg = from_secrets(&secrets, &payload(event_type, tool, "id"), started);
+            assert_eq!(
+                msg.contains(cleaned),
+                expected,
+                "{event_type:?}/{started}: {msg}"
+            );
+        }
+        let leaked = from_secrets(
+            &secrets,
+            &payload(EventType::PostToolUse, Some(Tool::Mcp), "id"),
+            true,
+        );
+        assert!(leaked.contains("Consider it compromised."), "{leaked}");
+        let vibe = from_secrets(
+            &secrets,
+            &payload_for(Agent::Vibe, EventType::PostToolUse, Some(Tool::Bash), "id"),
+            true,
+        );
+        assert!(
+            vibe.contains(
+                "ggshield also removes it from the agent's session log on disk once the turn ends."
+            ),
+            "{vibe}"
+        );
+        let blocked = from_secrets(
+            &secrets,
+            &payload_for(Agent::Vibe, EventType::PreToolUse, Some(Tool::Bash), "id"),
+            true,
+        );
+        assert!(
+            blocked.contains(
+                "ggshield also removes it from the agent's session files on disk once the session is closed, if that is within 30 minutes."
+            ),
+            "{blocked}"
+        );
     }
 
     /// GIVEN every (event, tool) pair the dispatch table has an arm for
@@ -1013,7 +1118,11 @@ mod tests {
         ];
         for (event_type, tool, expected) in cases {
             let p = payload(event_type, tool, "the-identifier");
-            let msg = from_secrets(&[secret("AWS Keys", "valid", &["AKIAsomething"])], &p);
+            let msg = from_secrets(
+                &[secret("AWS Keys", "valid", &["AKIAsomething"])],
+                &p,
+                false,
+            );
             let first_line = msg.lines().next().expect("a first line");
             assert!(
                 ["🛡️ GitGuardian ", "🚨 GitGuardian "]

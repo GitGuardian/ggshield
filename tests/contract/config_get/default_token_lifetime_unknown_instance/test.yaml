@@ -1,0 +1,9 @@
+# --instance names an instance that is not in auth_config.yaml (not logged in): error.
+command:
+  [
+    config,
+    get,
+    default_token_lifetime,
+    --instance,
+    'https://unknown.example.com',
+  ]

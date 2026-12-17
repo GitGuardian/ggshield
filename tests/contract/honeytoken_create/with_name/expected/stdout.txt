@@ -1,0 +1,8 @@
+Your honeytoken has been created successfully.
+You can now paste it into your code. We recommend that you place it in one unique place.
+-------------------------------
+aws_access_token_id = contract-test-access-key-id
+aws_secret_key = contract-test-secret-access-key
+-------------------------------
+Your honeytoken #d45a123f-b15d-4fea-abf6-ff2a8479de5b "contract-honeytoken" is accessible in your workspace: https://dashboard.gitguardian.com/workspace/1/honeytokens/d45a123f-b15d-4fea-abf6-ff2a8479de5b
+

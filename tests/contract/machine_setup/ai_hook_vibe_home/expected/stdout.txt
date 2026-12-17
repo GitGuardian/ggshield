@@ -1,0 +1,4 @@
+AI hooks
+Configuring ggshield AI hooks for 1 assistant: Mistral Vibe
+Mistral Vibe hooks successfully added in {{home}}/vibe-home/hooks.toml
+Endpoints: skipped (disabled by GGSHIELD_NO_ENDPOINT_REGISTRATION)

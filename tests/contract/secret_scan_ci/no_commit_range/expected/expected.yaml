@@ -1,0 +1,9 @@
+exit_code: 128
+stdout:
+  matches:
+  - \A\s*\Z
+stderr:
+  contains:
+  - Unable to get commit range
+  - GITLAB
+  - 1234567890abcdef1234567890abcdef12345678

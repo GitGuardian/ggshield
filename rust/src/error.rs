@@ -10,8 +10,10 @@ use std::path::PathBuf;
 use gg_url::DashboardUrl;
 use gitguardian_api::models::api_token::scope::ApiTokenScope;
 
+use crate::ai_agent::AgentSettingsError;
 use crate::config::ConfigError;
 use crate::git::GitError;
+use crate::git_hooks::GitHookError;
 use crate::subcommands::auth::login::LoginError;
 use crate::subcommands::secret::scan::ai_hook::config::CredentialStoreError;
 use crate::subcommands::secret::scan::ai_hook::{ApiError, HookInputError};
@@ -127,6 +129,15 @@ pub enum Cause {
     Aborted,
     #[error(transparent)]
     Login(#[from] LoginError),
+    /// A git hook could not be installed.
+    #[error(transparent)]
+    GitHook(#[from] GitHookError),
+    /// The hook settings file of an AI agent cannot be used.
+    #[error(transparent)]
+    AgentSettings(AgentSettingsError),
+    /// Steps failed. Each step reported its failure.
+    #[error("these steps failed: {}", .0.join(", "))]
+    SetupStepFailures(Vec<&'static str>),
 }
 
 impl Error {

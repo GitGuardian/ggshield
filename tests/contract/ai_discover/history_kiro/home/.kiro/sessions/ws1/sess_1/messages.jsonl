@@ -1,0 +1,4 @@
+{"timestamp":"2026-01-02T10:00:00Z","payload":{"type":"tool_call","toolName":"@github/get_issue","args":{"issue":1}}}
+{"timestamp":"2026-01-02T10:00:01Z","payload":{"type":"tool_call","toolName":"mcp_my_server_list","args":{}}}
+{"timestamp":"2026-01-02T10:00:02Z","payload":{"type":"tool_call","toolName":"mcp_unknown_tool","args":{}}}
+{"timestamp":"2026-01-02T10:00:03Z","payload":{"type":"tool_call","toolName":"readFile","args":{}}}

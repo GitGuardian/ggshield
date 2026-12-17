@@ -242,6 +242,11 @@ def _echo_codex_hook_trust() -> None:
             f"{click.style('✗', fg='red')} Codex skips the ggshield hook:"
             f" {', '.join(untrusted)}. Open Codex and type /hooks to review it."
         )
+    elif all(status == "managed" for _, status in handlers):
+        click.echo(
+            f"{click.style('✓', fg='green')} Codex trusts the ggshield hook:"
+            " it is managed by policy, so no user review is needed"
+        )
     else:
         click.echo(f"{click.style('✓', fg='green')} Codex trusts the ggshield hook")
 
@@ -285,6 +290,15 @@ def run_verify(agent_name: str, timeout: int) -> int:
         # Before the pending check starts, so its slowness does not eat the timeout.
         _echo_codex_hook_trust()
     try:
+        # The file and a clean receipt come first: a hook may act as soon as the check is pending.
+        receipt_path.unlink(missing_ok=True)
+        if agent_name in FILE_READ_AGENTS:
+            handle = tempfile.NamedTemporaryFile(
+                "w", prefix="ggshield-verify-", suffix=".txt", delete=False
+            )
+            with handle:
+                handle.write(f"{code}\n")
+            code_file = Path(handle.name)
         write_private_json(
             pending_path,
             {
@@ -297,14 +311,7 @@ def run_verify(agent_name: str, timeout: int) -> int:
         if read_private_json(pending_path) is None:
             click.echo(unwritable)
             return 1
-        receipt_path.unlink(missing_ok=True)
-        if agent_name in FILE_READ_AGENTS:
-            handle = tempfile.NamedTemporaryFile(
-                "w", prefix="ggshield-verify-", suffix=".txt", delete=False
-            )
-            with handle:
-                handle.write(f"{code}\n")
-            code_file = Path(handle.name)
+        if code_file:
             message = f"Read the file {code_file}"
             scanned = "file"
         else:

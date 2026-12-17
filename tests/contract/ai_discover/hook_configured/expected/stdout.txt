@@ -1,0 +1,5 @@
+
+Agents discovered: 1 agent
+  ✓ Claude Code  hook configured
+No MCP servers discovered
+Upload to GitGuardian: sent

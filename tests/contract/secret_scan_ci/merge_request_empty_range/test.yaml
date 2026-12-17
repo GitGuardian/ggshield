@@ -1,0 +1,20 @@
+# The target branch already holds every commit (origin/main..HEAD is empty):
+# the previous commit is used instead (CI_COMMIT_BEFORE_SHA~1..HEAD).
+setup:
+  - [git, init, -q]
+  - [git, init, -q, --bare, '{{tmp}}/remote.git']
+  - [git, remote, add, origin, '{{tmp}}/remote.git']
+  - [git, add, notes.txt]
+  - [git, commit, -q, -m, base]
+  - [git, push, -q, origin, main]
+  - [git, add, CHANGELOG.md]
+  - [git, commit, -q, -m, add changelog]
+  - [git, push, -q, origin, main]
+  - [git, add, config.env]
+  - [git, commit, -q, -m, add config]
+  - [git, push, -q, origin, main]
+env:
+  GITLAB_CI: 'true'
+  CI_MERGE_REQUEST_TARGET_BRANCH_NAME: main
+  CI_COMMIT_BEFORE_SHA: db1f1e9e5106a08503f66ee9b5e1fd179cee0d9c
+command: [secret, scan, ci]

@@ -1,0 +1,49 @@
+calls:
+- request:
+    method: POST
+    uri: /v1/agent-activity/discovery
+    headers:
+      Authorization: Token {{api_key}}
+      Content-Type: application/json
+      GGShield-Machine-Hostname: null
+      GGShield-Repository-URL: null
+      User-Agent: '*'
+    body: '{"user": {"hostname": "{{hostname}}", "username": "contract-user", "machine_id": "{{machine_id}}",
+      "user_email": null}, "discovery_duration": 0.0, "servers": [{"name": "github-mcp-server", "display_name":
+      null, "tools": [], "resources": [], "prompts": [], "configurations": [{"name": "github-mcp-server",
+      "agent": "copilot", "scope": "user", "transport": "http", "project": null, "command": null, "args":
+      [], "env": {}, "url": "https://api.individual.githubcopilot.com/mcp/readonly", "headers": {}}]}],
+      "agents": [{"name": "copilot", "hooks_installed": false, "hooks_command": null, "subscription_email":
+      null}]}'
+  response:
+    status: 200
+    headers:
+      Content-Type: application/json
+      x-app-version: v0.0.0-test
+      x-secrets-engine-version: 0.0.0-test
+    body: '{"user": {"hostname": "{{hostname}}", "username": "contract-user", "machine_id": "{{machine_id}}",
+      "user_email": null}, "agents": [{"name": "copilot", "hooks_installed": false, "hooks_command": null,
+      "subscription_email": null}], "servers": [{"name": "github", "display_name": "GitHub", "tools":
+      [], "resources": [], "prompts": [], "configurations": [{"name": "github-mcp-server", "agent": "copilot",
+      "scope": "user", "transport": "http", "project": null, "command": null, "args": [], "env": {}, "url":
+      "https://api.individual.githubcopilot.com/mcp/readonly", "headers": {}}]}], "discovery_duration":
+      0.0}'
+- request:
+    method: POST
+    uri: /v1/agent-activity/mcp-activity/bulk
+    headers:
+      Authorization: Token {{api_key}}
+      Content-Type: application/json
+      GGShield-Machine-Hostname: null
+      GGShield-Repository-URL: null
+      User-Agent: '*'
+    body: '{"activities": [{"user": {"hostname": "{{hostname}}", "username": "contract-user", "machine_id":
+      "{{machine_id}}", "user_email": null}, "tool": "get_issue", "server": "github", "agent": "copilot",
+      "model": "", "cwd": "/srv/app", "input": {"issue": 1}, "timestamp": "2026-01-02T10:00:01+00:00"}]}'
+  response:
+    status: 200
+    headers:
+      Content-Type: application/json
+      x-app-version: v0.0.0-test
+      x-secrets-engine-version: 0.0.0-test
+    body: '{"ingested": 2, "duplicates": 0, "skipped": 1}'

@@ -1,0 +1,37 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": ".*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/nonexistent/ggshield-1.0.0/ggshield secret scan ai-hook"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": ".*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/nonexistent/ggshield-1.0.0/ggshield secret scan ai-hook"
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "matcher": ".*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/nonexistent/ggshield-1.0.0/ggshield secret scan ai-hook"
+          }
+        ]
+      }
+    ]
+  }
+}

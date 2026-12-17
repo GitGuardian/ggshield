@@ -1,0 +1,5 @@
+# No core.hooksPath: git runs each repository's own hooks, the git hooks check
+# fails.
+command: ['machine', 'doctor']
+env:
+  GG_SYSTEM_DATA_DIR: '{{data}}/system'

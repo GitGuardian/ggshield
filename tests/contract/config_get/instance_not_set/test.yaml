@@ -1,0 +1,2 @@
+# No instance in any user config: the value is shown as not set.
+command: [config, get, instance]

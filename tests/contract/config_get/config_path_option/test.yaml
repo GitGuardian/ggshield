@@ -1,0 +1,2 @@
+# --config-path names the only user config read: the global and local configs are ignored.
+command: [--config-path, '{{work}}/custom.yaml', config, get, instance]

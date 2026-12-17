@@ -1,0 +1,5 @@
+# The hook is configured, but Claude Code's settings set disableAllHooks:
+# a line says the hooks do not run.
+command: ['machine', 'doctor']
+env:
+  GG_SYSTEM_DATA_DIR: '{{data}}/system'

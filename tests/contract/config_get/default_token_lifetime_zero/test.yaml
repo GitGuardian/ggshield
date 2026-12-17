@@ -1,0 +1,4 @@
+# A global lifetime of 0 is printed: the lifetime of the selected instance is not used.
+command: [config, get, default_token_lifetime]
+env:
+  GITGUARDIAN_INSTANCE: 'https://dashboard.example.com'

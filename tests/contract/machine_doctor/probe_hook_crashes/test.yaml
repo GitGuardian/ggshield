@@ -1,0 +1,4 @@
+# --probe: the hook exits 3 without reporting a step: its last stderr line is
+# shown.
+command: ['machine', 'doctor', '--probe', 'claude-code']
+skip_on_windows: the hook is a sh script, which cmd.exe cannot run

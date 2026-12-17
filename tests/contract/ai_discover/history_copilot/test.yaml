@@ -1,0 +1,3 @@
+# --history sends the MCP tool calls of Copilot CLI sessions, with the cwd of
+# the session. Calls of other tools are left out.
+command: [ai, discover, --history, --json]

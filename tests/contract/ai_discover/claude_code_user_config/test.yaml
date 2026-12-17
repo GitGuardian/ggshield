@@ -1,0 +1,7 @@
+# Claude Code servers from ~/.claude.json: user servers (stdio, http and sse,
+# with env and headers sent as they are, an entry that is not an object left
+# out), per-project entries (local scope, reported as user scope), the
+# signed-in claude.ai email, and a claude.ai connector from
+# mcp-needs-auth-cache.json.
+command: [ai, discover, --json]
+skip_on_windows: the project keys of ~/.claude.json are sent as Windows paths on Windows

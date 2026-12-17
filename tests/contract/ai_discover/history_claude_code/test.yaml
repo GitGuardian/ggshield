@@ -1,0 +1,5 @@
+# --history sends the MCP tool calls of Claude Code transcripts. The server
+# name Claude Code mangled (my.server gives my_server) is resolved, the
+# claude_ai_ prefix is removed. Calls of other tools, sidechain entries,
+# entries without a timestamp and lines that do not parse are left out.
+command: [ai, discover, --history]

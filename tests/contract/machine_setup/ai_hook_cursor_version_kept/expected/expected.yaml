@@ -1,0 +1,7 @@
+exit_code: 0
+stdout: full
+stderr: full
+files:
+  home/.cursor/hooks.json: data
+file_modes:
+  home/.cursor/hooks.json: '0644'

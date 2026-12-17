@@ -1,0 +1,15 @@
+# Kiro's ggshield.json holds a hook of the user on PreToolUse. Kiro's entries are
+# found by trigger: the user's hook is left in place with a warning, and the
+# ggshield PreToolUse hook is not added.
+command:
+  [
+    machine,
+    setup,
+    --agent,
+    kiro,
+    --no-git-hooks,
+    --no-plugins,
+    --no-honeytokens,
+  ]
+env:
+  GGSHIELD_NO_ENDPOINT_REGISTRATION: '1'

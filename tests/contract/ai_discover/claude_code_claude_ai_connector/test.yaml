@@ -1,0 +1,3 @@
+# A claude.ai connector listed both in claudeAiMcpEverConnected and in
+# mcp-needs-auth-cache.json: one server, named without the `claude.ai ` prefix.
+command: [ai, discover]

@@ -55,7 +55,7 @@ impl TextOutputHandler {
     /// `secret_config`. Verbose output keeps long lines whole and shows the version
     /// of the secrets engine.
     pub fn new(secret_config: &SecretScanConfig) -> Self {
-        let verbose = *secret_config.global.verbosity.value() >= LevelFilter::DEBUG;
+        let verbose = *secret_config.global.logging.verbosity.value() >= LevelFilter::DEBUG;
         let width = if verbose {
             UNLIMITED_WIDTH
         } else {

@@ -1,0 +1,33 @@
+{
+  "agents": [
+    {
+      "hook_status": "not configured",
+      "hooks_installed": false,
+      "name": "Kiro"
+    }
+  ],
+  "history": {
+    "ingested": 0,
+    "parsed": 0,
+    "skipped": 0
+  },
+  "servers": [
+    {
+      "agents": [
+        "Kiro"
+      ],
+      "installed_globally": true,
+      "name": "Stripe",
+      "projects": []
+    },
+    {
+      "agents": [
+        "Kiro"
+      ],
+      "installed_globally": true,
+      "name": "aws-docs",
+      "projects": []
+    }
+  ],
+  "upload": "sent"
+}

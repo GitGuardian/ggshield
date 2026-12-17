@@ -5,11 +5,11 @@
 
 use std::env;
 use std::io::{ErrorKind, Write, stdout};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use anstream::AutoStream;
 use anstream::adapter::strip_str;
-use anstyle::Style;
+use anstyle::{AnsiColor, Style};
 use clap::{Args, ValueEnum};
 use gg_fs::{WriteOptions, write_with};
 use serde::Serialize;
@@ -91,6 +91,14 @@ impl Output {
 /// Returns `text` in `style`.
 pub fn styled(text: &str, style: Style) -> String {
     format!("{style}{text}{style:#}")
+}
+
+/// Returns `path` in bold yellow, as a result line shows a file it wrote.
+pub fn styled_path(path: &Path) -> String {
+    styled(
+        &path.display().to_string(),
+        Style::new().fg_color(Some(AnsiColor::Yellow.into())).bold(),
+    )
 }
 
 /// Returns `singular` if `count` is 1, and `plural` otherwise.

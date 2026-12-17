@@ -1,0 +1,7 @@
+{
+  "mcpServers": {
+    "kiro-srv": {
+      "command": "k-mcp"
+    }
+  }
+}

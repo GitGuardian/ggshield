@@ -1,0 +1,25 @@
+{
+  "agents": [
+    {
+      "hook_status": "not configured",
+      "hooks_installed": false,
+      "name": "Codex"
+    }
+  ],
+  "history": {
+    "ingested": 2,
+    "parsed": 1,
+    "skipped": 1
+  },
+  "servers": [
+    {
+      "agents": [
+        "Codex"
+      ],
+      "installed_globally": true,
+      "name": "Linear",
+      "projects": []
+    }
+  ],
+  "upload": "sent"
+}

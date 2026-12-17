@@ -1,0 +1,18 @@
+{
+  "powers": {
+    "aws": {
+      "mcpServers": {
+        "aws-docs": {
+          "command": "aws-docs-mcp"
+        }
+      }
+    },
+    "stripe": {
+      "mcpServers": {
+        "stripe": {
+          "url": "https://mcp.stripe.com"
+        }
+      }
+    }
+  }
+}

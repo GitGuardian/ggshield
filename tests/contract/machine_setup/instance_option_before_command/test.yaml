@@ -1,0 +1,17 @@
+# --instance before the command sets the instance that the machine is registered
+# with. After `machine setup`, it is a usage error (see instance_option_rejected).
+command:
+  [
+    --instance,
+    '{{mock_url}}',
+    machine,
+    setup,
+    --no-ai-hooks,
+    --no-git-hooks,
+    --no-plugins,
+    --no-honeytokens,
+  ]
+env:
+  GITGUARDIAN_API_URL: null
+record_api: false
+skip_on_windows: the 5 s registration budget includes the machine id lookup, where WMIC and PowerShell may time out under load (see END-1860)

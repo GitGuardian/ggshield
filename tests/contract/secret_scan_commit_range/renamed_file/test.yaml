@@ -1,0 +1,8 @@
+# A commit renames a file that holds a secret, without changing it.
+setup:
+  - [git, init, -q]
+  - [git, add, notes.txt, config.env]
+  - [git, commit, -q, -m, base]
+  - [git, mv, config.env, settings.env]
+  - [git, commit, -q, -m, rename config]
+command: [secret, scan, commit-range, HEAD~1..HEAD]

@@ -1,0 +1,7 @@
+Probing the Claude Code hook: {{work}}/bin/ggshield secret scan ai-hook
+
+  ✓ Hook started: fake hook, ggshield 0.0.0
+  ✓ Token read: from environment variable
+  ✓ GitGuardian API reached and scanned the test event
+
+This proves the hook can scan from this shell, not that Claude Code runs it, and Claude Code may run it with another PATH or proxy.
