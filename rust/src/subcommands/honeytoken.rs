@@ -1,7 +1,9 @@
+pub mod create;
 pub mod plant;
 
 use clap::{Args, Subcommand};
 
+use crate::subcommands::honeytoken::create::CreateArgs;
 use crate::subcommands::honeytoken::plant::PlantArgs;
 
 /// The arguments of `ggshield honeytoken`. A subcommand is required: `ggshield
@@ -16,6 +18,16 @@ pub struct HoneytokenCommand {
 /// The `honeytoken` commands that run in Rust. The others go to Python.
 #[derive(Debug, Subcommand)]
 pub enum HoneytokenSubcommand {
+    /// Command to create a honeytoken.
+    ///
+    /// The prerequisites to use this command are the following:
+    ///
+    /// - you have the necessary permissions as a user (for now, Honeytoken is restricted to
+    ///   users with a "Manager" access level),
+    ///
+    /// - the personal access token used by ggshield has the `honeytokens:write` scope.
+    #[command(verbatim_doc_comment)]
+    Create(CreateArgs),
     /// Detect endpoint intrusion by planting a honeytoken on this machine.
     ///
     /// Honeytokens deployed are fully synchronized with the GitGuardian platform.

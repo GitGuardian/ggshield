@@ -1,3 +1,7 @@
+#[cfg(unix)]
+use std::ffi::CString;
+#[cfg(unix)]
+use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -25,6 +29,42 @@ pub fn expand_tilde(path: &Path, home: &Path) -> PathBuf {
             home.join(rest.trim_start_matches(['/', '\\']))
         }
         _ => path.to_path_buf(),
+    }
+}
+
+/// The access to a file that [`has_access`] checks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FileAccess {
+    Read,
+    Write,
+}
+
+/// Whether the user may access `path` in the way of `access`, by the permissions of
+/// the file, without opening it. On Windows, a file is always readable, and
+/// writable unless it is read-only.
+#[cfg(unix)]
+pub fn has_access(path: &Path, access: FileAccess) -> bool {
+    let Ok(path) = CString::new(path.as_os_str().as_bytes()) else {
+        return false;
+    };
+    let mode = match access {
+        FileAccess::Read => libc::R_OK,
+        FileAccess::Write => libc::W_OK,
+    };
+    // SAFETY: the path is NUL-terminated.
+    unsafe { libc::access(path.as_ptr(), mode) == 0 }
+}
+
+/// Whether the user may access `path` in the way of `access`, by the permissions of
+/// the file, without opening it. On Windows, a file is always readable, and
+/// writable unless it is read-only.
+#[cfg(windows)]
+pub fn has_access(path: &Path, access: FileAccess) -> bool {
+    match access {
+        FileAccess::Read => true,
+        FileAccess::Write => {
+            gg_fs::metadata(path).is_ok_and(|metadata| !metadata.permissions().readonly())
+        }
     }
 }
 

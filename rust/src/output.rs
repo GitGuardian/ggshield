@@ -4,6 +4,7 @@
 //! through [`crate::ui`].
 
 use std::env;
+use std::fs::OpenOptions;
 use std::io::{ErrorKind, Write, stdout};
 use std::path::{Path, PathBuf};
 
@@ -54,21 +55,60 @@ impl FormatArgs {
 /// Where a command writes its result: a file, or stdout by default.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Output {
-    file: Option<PathBuf>,
+    target: Target,
+}
+
+/// The destination of an [`Output`].
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+enum Target {
+    #[default]
+    Stdout,
+    /// A file whose content the result replaces.
+    Replace(PathBuf),
+    /// A file that the result is added to.
+    Append(PathBuf),
 }
 
 impl Output {
-    /// Returns the output to `file`, or to stdout when there is no file.
+    /// Returns the output to `file`, or to stdout when there is no file. A file is
+    /// replaced.
     pub fn new(file: Option<PathBuf>) -> Self {
-        Self { file }
+        let target = match file {
+            Some(path) => Target::Replace(path),
+            None => Target::Stdout,
+        };
+        Self { target }
+    }
+
+    /// Returns the output that adds to the end of `file`, which can be a pipe, and
+    /// creates it if it does not exist.
+    pub fn from_file_to_append(file: PathBuf) -> Self {
+        Self {
+            target: Target::Append(file),
+        }
     }
 
     /// Writes `text`. Colors are left out of a file and of a stdout that is not a
-    /// terminal. A stdout closed by its reader is not an error.
+    /// terminal. Text added to a file is written as given, without a line break
+    /// before it. A stdout closed by its reader is not an error.
     pub fn text(&self, text: &str) -> Result<(), Error> {
-        match &self.file {
-            Some(path) => write_with(path, strip_str(text).to_string(), &WriteOptions::output())?,
-            None => {
+        match &self.target {
+            Target::Replace(path) => {
+                write_with(path, strip_str(text).to_string(), &WriteOptions::output())?
+            }
+            Target::Append(path) => {
+                // Opened without `gg_fs`, which refuses a pipe such as `/dev/stdout`.
+                let written = OpenOptions::new()
+                    .append(true)
+                    .create(true)
+                    .open(path)
+                    .and_then(|mut file| file.write_all(strip_str(text).to_string().as_bytes()));
+                if let Err(error) = written {
+                    return Err(Error::from(Cause::Output(error))
+                        .context(format!("Could not write to {}.", path.display())));
+                }
+            }
+            Target::Stdout => {
                 let mut stdout = AutoStream::auto(stdout());
                 match writeln!(stdout, "{text}").and_then(|()| stdout.flush()) {
                     Err(error) if error.kind() != ErrorKind::BrokenPipe => {

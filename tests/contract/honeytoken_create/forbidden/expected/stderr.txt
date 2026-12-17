@@ -1,7 +1,6 @@
-Error: ggshield does not have permissions to create honeytokens on your workspace. Make sure that:
-
-- the honeytoken module is enabled for your GitGuardian workspace,
-- you have the necessary permissions as a user,
-- the personal access token used by ggshield has the `honeytokens:write` scope.
-
-To learn more, visit https://docs.gitguardian.com/honeytoken/getting-started.
+Error: 403 Forbidden: You do not have permission to perform this action.
+  ggshield does not have permissions to create honeytokens on your workspace. Make sure that:
+  - the honeytoken module is enabled for your GitGuardian workspace,
+  - you have the necessary permissions as a user,
+  - the personal access token used by ggshield has the `honeytokens:write` scope.
+  To learn more, visit https://docs.gitguardian.com/honeytoken/getting-started.
