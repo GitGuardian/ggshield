@@ -1135,6 +1135,20 @@ mod tests {
         );
     }
 
+    /// GIVEN a block on a Cursor payload
+    /// WHEN the banner is built
+    /// THEN it names the app Grok Build.
+    #[test]
+    fn the_notification_names_cursor_as_grok_build() {
+        let mut p = text_payload("id", "");
+        p.agent = payload::Agent::Cursor;
+        let result = HookResult::block(&p, "nope".into(), 1);
+        assert_eq!(
+            notification(&result, false, "", true).0,
+            "ggshield blocked 1 secret in Grok Build"
+        );
+    }
+
     /// GIVEN a Bash command that leaked a match, as is, JSON-escaped, or not at all
     /// WHEN the banner is built
     /// THEN the body quotes the command with the match censored.
