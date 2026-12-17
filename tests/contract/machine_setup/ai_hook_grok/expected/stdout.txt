@@ -1,0 +1,4 @@
+AI hooks
+Configuring ggshield AI hooks for 1 assistant: Grok Build CLI
+Grok Build CLI hooks successfully added in {{home}}/.grok/hooks/ggshield.json
+Endpoints: skipped (disabled by GGSHIELD_NO_ENDPOINT_REGISTRATION)
