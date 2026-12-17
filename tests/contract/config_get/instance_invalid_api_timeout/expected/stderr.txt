@@ -1,0 +1,2 @@
+Error: invalid setting: the API timeout must be a whole number of seconds between 1 and 3600
+  GITGUARDIAN_API_TIMEOUT in the process environment

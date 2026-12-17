@@ -1,2 +1,2 @@
-# Records current behavior that is not intended: a lifetime that is not a number in auth_config.yaml makes the command crash with a traceback (exit code 1).
+# A lifetime that is not a number in auth_config.yaml: the command fails with an error that names the file and the key (exit code 3).
 command: [config, get, default_token_lifetime]

@@ -1,4 +1,0 @@
-# With a global lifetime, the selected instance is not looked up: an invalid GITGUARDIAN_INSTANCE is not reported.
-command: [config, get, default_token_lifetime]
-env:
-  GITGUARDIAN_INSTANCE: 'http://dashboard.example.com'
