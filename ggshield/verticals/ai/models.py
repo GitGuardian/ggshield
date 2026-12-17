@@ -106,6 +106,21 @@ def markdown_hard_breaks(text: str) -> str:
     )
 
 
+def plain_text(markdown: str) -> str:
+    """The markdown of the block message taken out, for an agent that shows the
+    raw text: no hard breaks, no `> ` headings, no bold headline or validity.
+    The censoring bullets stay, being plain characters."""
+    lines = []
+    for line in markdown.split("\n"):
+        line = line.rstrip()
+        if line.startswith("> "):
+            line = line[2:]
+        if line.startswith("**") and line.endswith("**") and len(line) >= 4:
+            line = line[2:-2]
+        lines.append(line.replace("(**", "(").replace("**)", ")"))
+    return "\n".join(lines)
+
+
 @dataclass
 class HookResult:
     """Result of a scan: allow or not."""
@@ -288,6 +303,12 @@ class Agent(ABC):
     def has_agent_only_channel(self, event_type: EventType) -> bool:
         """Whether a block carries a second field that only the model reads."""
         return False
+
+    def renders_markdown(self, event_type: EventType) -> bool:
+        """Whether the agent renders the block message as markdown. Where it
+        shows the raw text, the message goes out as plain text. Agents nobody
+        has watched yet keep markdown."""
+        return True
 
     def is_file_change(self, payload: HookPayload) -> bool:
         """Whether this PostToolUse is a file write whose output the model never

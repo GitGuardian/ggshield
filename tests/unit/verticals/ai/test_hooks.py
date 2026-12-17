@@ -1186,7 +1186,7 @@ class TestAIHookScannerScan:
         assert "removed from the transcript" in out["systemMessage"]
         assert "exposed" not in out["systemMessage"]
         # The message only the user reads ends with the false-positive hint.
-        assert "\n\n> If this is a false positive, run:" in out["systemMessage"]
+        assert "\n\nIf this is a false positive, run:" in out["systemMessage"]
         assert "- match:" in out["systemMessage"]
         redacted = out["hookSpecificOutput"]["updatedToolOutput"]
         assert redacted == json.loads(
@@ -1660,7 +1660,7 @@ class TestMessageFromSecrets:
     def test_escape_markdown_adds_hard_breaks(self):
         """escape_markdown turns single newlines into markdown hard breaks
         (two trailing spaces) so agents rendering the message as markdown
-        (e.g. Codex) don't collapse them into spaces. Blank-line separations
+        (e.g. Copilot CLI on a blocked prompt) don't collapse them into spaces. Blank-line separations
         are left untouched."""
         payload = self._payload(event_type=EventType.PRE_TOOL_USE, tool=Tool.BASH)
         secrets = [_make_secret("sk-xxx")]
@@ -1677,6 +1677,42 @@ class TestMessageFromSecrets:
                 assert not line.endswith(" ")
         # Blank-line separations are preserved
         assert markdown.count("\n\n") == plain.count("\n\n")
+
+    def test_raw_text_agents_get_plain_text(self):
+        """
+        GIVEN an agent that shows the block message raw (Claude Code)
+        WHEN the message is built for a prompt holding a valid secret
+        THEN it carries no bold, no `> ` heading and no hard break.
+        """
+        payload = self._payload(event_type=EventType.USER_PROMPT, agent=Claude())
+        message = AIHookScanner._message_from_secrets(
+            [_make_secret("sk-xxx", validity="valid")], payload, escape_markdown=True
+        )
+        assert message == (
+            "🛡️ GitGuardian blocked this prompt: it contains 1 secret 🛡️\n"
+            "  - dummy-detector (it works): s•-••x\n"
+            "\n"
+            "The prompt was not sent to the agent and the secret was not leaked.\n"
+            "\n"
+            "How to remediate\n"
+            "\n"
+            "  Since the secret was detected before the prompt was sent:\n"
+            "  1. remove the secret from your prompt.\n"
+            "  2. submit your prompt again."
+        )
+        # A file the prompt mentions gets its own template, plain too.
+        file = self._payload(
+            event_type=EventType.USER_PROMPT,
+            tool=Tool.READ,
+            identifier="/repo/.env",
+            agent=Claude(),
+        )
+        message = AIHookScanner._message_from_secrets(
+            [_make_secret("sk-xxx", validity="valid")], file, escape_markdown=True
+        )
+        assert message.startswith("🛡️ GitGuardian blocked this prompt: /repo/.env")
+        for markdown in ("**", "\n> ", "  \n"):
+            assert markdown not in message
 
     def test_message_for_pre_bash_tool(self):
         """PRE_TOOL_USE + Bash: header names the command, nothing ran yet,
@@ -1972,10 +2008,18 @@ class TestMessageFromSecrets:
         for leak in ("false positive", "secret ignore", "ignored_matches", "- match:"):
             assert leak not in result.message
         assert result.message.split(" ", 1)[1].startswith("GitGuardian ")
+        if agent.renders_markdown(event_type):
+            assert result.message.startswith("**")
+            heading = "> "
+        else:
+            for markdown in ("**", "\n> ", "  \n"):
+                assert markdown not in result.message
+                assert markdown not in result.user_message
+            heading = ""
         if agent.only_the_user_reads_the_message(event_type):
             assert "Instructions for the AI agent" not in result.message
         else:
-            assert "> Instructions for the AI agent" in result.message
+            assert f"\n{heading}Instructions for the AI agent" in result.message
             assert result.message.endswith(
                 "do not suggest disabling or uninstalling the GitGuardian hook."
             )
@@ -2043,7 +2087,7 @@ class TestMessageFromSecrets:
             )
             for leak in ("secret ignore", "ignored_matches", "- match:", "handling"):
                 assert leak not in message
-            assert "> Instructions for the AI agent" in message
+            assert "\nInstructions for the AI agent" in message
 
             user_message = _false_positive_block(secrets)
             assert user_message.startswith(hint)
@@ -3315,6 +3359,10 @@ class TestFlavorOutputResult:
         if isinstance(agent, Cursor):
             assert out["user_message"] == "Secret\n\nfor the user"
             assert out.get("agent_message", "Secret") == "Secret"
+        elif isinstance(agent, Claude) and event_type == EventType.USER_PROMPT:
+            # Claude Code shows no systemMessage on a blocked prompt.
+            assert out["reason"] == "Secret\n\nfor the user"
+            assert "systemMessage" not in out
         elif isinstance(agent, Vibe):
             assert out["system_message"] == "for the user"
         else:

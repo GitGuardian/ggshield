@@ -198,6 +198,21 @@ pub fn only_the_user_reads_the_message(payload: &Payload) -> bool {
             && matches!(payload.agent, Agent::Claude | Agent::Cursor | Agent::VsCode)
 }
 
+/// `Agent.renders_markdown()`: whether the agent renders the block message as
+/// markdown. Where it shows the raw text, the message goes out as plain text.
+/// Agents nobody has watched yet keep markdown.
+pub fn renders_markdown(payload: &Payload) -> bool {
+    match payload.agent {
+        // Raw on every event: Claude Code CLI 2.1.346 and Codex 0.177.4 TUIs,
+        // and the Claude Desktop "View details" of a blocked prompt.
+        Agent::Claude | Agent::Codex => false,
+        // Copilot CLI 1.0.125 renders a blocked prompt, and shows a tool
+        // event's reason raw.
+        Agent::Copilot => payload.event_type == EventType::UserPrompt,
+        Agent::Cursor | Agent::VsCode | Agent::Junie | Agent::Kiro | Agent::Vibe => true,
+    }
+}
+
 /// `Agent.has_agent_only_channel()`: whether a block carries a second field
 /// that only the model reads: Cursor's `agent_message` on a tool call.
 pub fn has_agent_only_channel(payload: &Payload) -> bool {
@@ -371,6 +386,15 @@ fn claude_user_prompt_block(message: &str) -> Value {
     value
 }
 
+/// The block message followed by the user-only hint, when there is one.
+fn joined(message: &str, user_message: &str) -> String {
+    if user_message.is_empty() {
+        message.to_string()
+    } else {
+        format!("{message}\n\n{user_message}")
+    }
+}
+
 fn allow_with_optional_warning(warning: &str) -> Value {
     let mut pairs = vec![("continue", true.into())];
     if !warning.is_empty() {
@@ -415,7 +439,11 @@ pub fn emission(result: &HookResult) -> Emission {
             } else {
                 let value = match event {
                     EventType::PostToolUse => claude_post_tool_use(result),
-                    EventType::UserPrompt => claude_user_prompt_block(message),
+                    // Claude Code shows no `systemMessage` on a blocked prompt,
+                    // and only the user reads its reason, so the hint goes there.
+                    EventType::UserPrompt => {
+                        claude_user_prompt_block(&joined(message, &result.user_message))
+                    }
                     EventType::PreToolUse => deny_pre_tool_use(message),
                     // Should not happen; Claude's "universal" fields.
                     EventType::Other => obj(vec![
@@ -423,8 +451,9 @@ pub fn emission(result: &HookResult) -> Emission {
                         ("stopReason", message.into()),
                     ]),
                 };
-                // A redacted file change already shows the hint in its message.
-                if redacts_file_change(result) {
+                // A redacted file change and a blocked prompt already show the
+                // hint in their message.
+                if redacts_file_change(result) || event == EventType::UserPrompt {
                     value
                 } else {
                     with_user_message(value, "systemMessage", &result.user_message)
@@ -766,6 +795,11 @@ mod tests {
                         }
                     }
                     Agent::Vibe => assert_eq!(value["system_message"], "for the user"),
+                    // Claude Code shows no `systemMessage` on a blocked prompt.
+                    Agent::Claude if event == EventType::UserPrompt => {
+                        assert_eq!(value["reason"], "nope\n\nfor the user");
+                        assert!(value.get("systemMessage").is_none(), "{out}");
+                    }
                     _ => assert_eq!(
                         value["systemMessage"], "for the user",
                         "{agent:?}/{event:?}"

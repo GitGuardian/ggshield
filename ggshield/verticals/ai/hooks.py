@@ -40,6 +40,7 @@ from .models import (
     HookResult,
     Tool,
     markdown_hard_breaks,
+    plain_text,
 )
 from .probe import is_probing
 from .verify import load_pending
@@ -909,6 +910,13 @@ def _false_positive_block(
 {entries}"""
 
 
+def _for_surface(text: str, payload: HookPayload) -> str:
+    """`text` as the agent shows it: unchanged where it renders markdown."""
+    if payload.agent.renders_markdown(payload.event_type):
+        return text
+    return plain_text(text)
+
+
 def _notification_hint(secrets: Sequence[Secret], valid_elsewhere: bool = False) -> str:
     """The one-line false-positive hint for the desktop notification.
 
@@ -1196,7 +1204,11 @@ class AIHookScanner:
                 payload=payload,
                 matches=[m.match for secret in secrets for m in secret.matches],
                 user_message=(
-                    _false_positive_block(secrets, valid_elsewhere) if user_only else ""
+                    _for_surface(
+                        _false_positive_block(secrets, valid_elsewhere), payload
+                    )
+                    if user_only
+                    else ""
                 ),
                 agent_message=(
                     self._agent_message(secrets, payload)
@@ -1244,7 +1256,7 @@ class AIHookScanner:
             ),
         ).rstrip()
         if escape_markdown:
-            message = markdown_hard_breaks(message)
+            message = _for_surface(markdown_hard_breaks(message), payload)
         return message
 
     @staticmethod
