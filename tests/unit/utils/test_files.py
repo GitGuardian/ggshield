@@ -239,3 +239,25 @@ def test_list_files_skips_non_regular_files() -> None:
     finally:
         sock.close()
         shutil.rmtree(directory)
+
+
+def test_list_files_skips_tracked_files_deleted_from_working_tree(tmp_path: Path):
+    """
+    GIVEN a git repo with a committed file deleted from the working tree, unstaged
+    WHEN listing its files in ALL_BUT_GITIGNORED mode
+    THEN the deleted file is not returned
+    """
+    repo = Repository.create(tmp_path)
+    kept_file = repo.path / "kept"
+    kept_file.write_text("kept")
+    deleted_file = repo.path / "deleted"
+    deleted_file.write_text("deleted")
+    repo.add(kept_file, deleted_file)
+    repo.create_commit()
+    deleted_file.unlink()
+
+    assert list_files(
+        paths=[repo.path],
+        exclusion_regexes=set(),
+        list_files_mode=ListFilesMode.ALL_BUT_GITIGNORED,
+    ) == {kept_file}
