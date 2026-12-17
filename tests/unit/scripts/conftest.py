@@ -10,3 +10,7 @@ sys.path.insert(0, str(PERFBENCH_DIR))
 # Same for the SBOM generator, which is a standalone script
 SBOM_DIR = Path(__file__).parents[3] / "scripts" / "sbom"
 sys.path.insert(0, str(SBOM_DIR))
+
+# Same for the CI scripts
+CI_DIR = Path(__file__).parents[3] / "scripts" / "ci"
+sys.path.insert(0, str(CI_DIR))
