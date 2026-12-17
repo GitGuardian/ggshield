@@ -286,13 +286,18 @@ jobs:
         run: |
           uv sync --locked --group dev --group tests
 
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Restore the Rust build cache
+        # Only main saves this cache, so pull requests never evict it with copies of their own.
+        id: cargo-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
             rust/target
-          key: cargo|${{ runner.os }}|${{ hashFiles('rust/Cargo.lock', 'rust/rust-toolchain.toml') }}
+          key: cargo|${{ runner.os }}|${{ runner.arch }}|${{ hashFiles('rust/Cargo.lock', 'rust/rust-toolchain.toml') }}
+          # Main saves what it restores, so only pull requests may start from an older key.
+          restore-keys: ${{ github.event_name == 'pull_request' && format('cargo|{0}|{1}|', runner.os, runner.arch) || '' }}
 
       - name: Check formatting
         working-directory: rust
@@ -333,6 +338,16 @@ jobs:
       - name: Build the release binary
         working-directory: rust
         run: cargo build --release
+
+      - name: Save the Rust build cache
+        if: github.ref == 'refs/heads/main' && github.event_name == 'push' && steps.cargo-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            rust/target
+          key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
 
       - name: Compare against the Python hook
         # Runs both implementations against the same payloads, the same
