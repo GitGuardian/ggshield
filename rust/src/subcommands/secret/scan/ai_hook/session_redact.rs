@@ -8,7 +8,8 @@
 //!
 //! The agent only appends, and the helper writes only the bytes it changes in
 //! complete lines it has read, so neither loses the other's writes. The file
-//! keeps its length, its line offsets and valid JSON on every line.
+//! keeps its length, its line offsets and valid JSON on every line. A copy the
+//! agent writes whole is changed only if it reads the same just before the write.
 
 use std::fs::{File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
@@ -22,7 +23,9 @@ use serde_json::Value;
 use crate::dispatch::REDACT_SESSION_ARGS;
 use crate::subcommands::secret::scan::ai_hook::api::Secret;
 use crate::subcommands::secret::scan::ai_hook::payload::{AGENTS, Agent, EventType, Payload};
-use crate::subcommands::secret::scan::ai_hook::{session_paths, vibe, vibe_session, vibe_store};
+use crate::subcommands::secret::scan::ai_hook::{
+    session_copies, session_paths, vibe, vibe_session, vibe_store,
+};
 
 #[cfg(windows)]
 mod windows;
@@ -311,6 +314,8 @@ fn redact_under(agent: Agent, job: &Job, root: &Path, codex_home: Option<&Path>,
     };
     #[cfg(not(unix))]
     let (_, mut after_pass) = (codex_home, || {});
+    let whole_files = session_copies::whole_files(agent, &job.transcript_path);
+    redact_whole_files(&whole_files, root, &needles);
     std::thread::scope(|scope| {
         let needles = &needles;
         if let Some(path) = &job.subagent_transcript_path {
@@ -330,17 +335,42 @@ fn redact_under(agent: Agent, job: &Job, root: &Path, codex_home: Option<&Path>,
         thread.redact(&needles);
         thread.finish();
     }
+    // Again once the watch ends, in case the agent wrote them meanwhile.
+    redact_whole_files(&whole_files, root, &needles);
 }
 
 /// `open_inside`, tried again at each poll of the watch while the agent holds
-/// the file without write sharing (Windows).
+/// the file without write sharing (Windows), or has not created it yet: Copilot
+/// CLI creates the log of a new session after the hook on its first prompt.
 fn open_session_file(path: &Path, root: &Path, watch: &Watch, start: Instant) -> Option<File> {
     loop {
         match open_inside(path, root) {
-            Err(err) if is_sharing_violation(&err) && start.elapsed() < watch.total => {
-                std::thread::sleep(watch.poll);
-            }
+            Err(err) if is_sharing_violation(&err) && start.elapsed() < watch.total => {}
+            Err(err) if err.kind() == io::ErrorKind::NotFound && start.elapsed() < watch.idle => {}
             result => return result.ok(),
+        }
+        std::thread::sleep(watch.poll);
+    }
+}
+
+fn redact_whole_files(paths: &[PathBuf], root: &Path, needles: &[String]) {
+    let read = |mut file: &File| -> io::Result<Vec<u8>> {
+        let mut bytes = Vec::new();
+        file.seek(SeekFrom::Start(0))?;
+        file.read_to_end(&mut bytes)?;
+        Ok(bytes)
+    };
+    for path in paths {
+        let Ok(file) = open_inside(path, root) else {
+            continue;
+        };
+        let Ok(original) = read(&file) else {
+            continue;
+        };
+        if let Some(redacted) = redact_line(&original, needles, Format::Yaml)
+            && read(&file).is_ok_and(|now| now == original)
+        {
+            let _ = write_changes(&file, 0, &original, redacted.as_bytes());
         }
     }
 }
@@ -416,7 +446,8 @@ fn is_sharing_violation(_err: &io::Error) -> bool {
 }
 
 /// Each value as it can appear on disk: raw, JSON-escaped once, and twice (a
-/// tool input kept as a JSON string inside a JSON record). Longest first, so a
+/// tool input kept as a JSON string inside a JSON record), YAML-quoted, and as
+/// a YAML block scalar indents each line after the first. Longest first, so a
 /// whole escaped value goes before the raw value it contains.
 pub(super) fn needles(values: &[String]) -> Vec<String> {
     let mut needles: Vec<String> = values
@@ -424,7 +455,21 @@ pub(super) fn needles(values: &[String]) -> Vec<String> {
         .flat_map(|value| {
             let once = json_escaped(value);
             let twice = json_escaped(&once);
-            [value.clone(), once, twice]
+            // As a single-quoted YAML scalar writes it.
+            let yaml = value.replace('\'', "''");
+            // As a YAML block scalar indents each line after the first, but
+            // writes an empty line empty.
+            let block = value
+                .split('\n')
+                .enumerate()
+                .map(|(index, line)| match line {
+                    "" => String::new(),
+                    line if index == 0 => line.to_string(),
+                    line => format!("  {line}"),
+                })
+                .collect::<Vec<_>>()
+                .join("\n");
+            [value.clone(), once, twice, yaml, block]
         })
         .collect();
     needles.sort_by(|a, b| b.len().cmp(&a.len()).then_with(|| a.cmp(b)));
@@ -445,6 +490,8 @@ pub(super) enum Format {
     /// Written whole before the hook runs, so read up to its end and redacted as
     /// one piece: a raw value can span lines.
     Text,
+    /// Like `Text`, and redacted only if it still parses as YAML afterwards.
+    Yaml,
 }
 
 /// Redacts every complete line written since the last pass, and runs
@@ -498,11 +545,11 @@ pub(super) fn redact_range(
     reader.read_to_end(&mut bytes)?;
     let complete = match format {
         Format::JsonLines => bytes.iter().rposition(|&b| b == b'\n').map_or(0, |i| i + 1),
-        Format::Text => bytes.len(),
+        Format::Text | Format::Yaml => bytes.len(),
     };
     let pieces: Vec<&[u8]> = match format {
         Format::JsonLines => bytes[..complete].split_inclusive(|&b| b == b'\n').collect(),
-        Format::Text => vec![&bytes[..complete]],
+        Format::Text | Format::Yaml => vec![&bytes[..complete]],
     };
     let mut line_start = 0;
     for line in pieces {
@@ -518,18 +565,43 @@ pub(super) fn redact_range(
 /// holds none or would no longer parse.
 pub(super) fn redact_line(line: &[u8], needles: &[String], format: Format) -> Option<String> {
     let text = std::str::from_utf8(line).ok()?;
-    let redacted = needles.iter().fold(text.to_string(), |text, needle| {
-        text.replace(needle.as_str(), &"*".repeat(needle.len()))
-    });
+    // YAML keeps the newlines and indentation of a block scalar.
+    let keep_whitespace = format == Format::Yaml;
+    let masked = |mask: char| {
+        needles.iter().fold(text.to_string(), |text, needle| {
+            // The mask is built only for a needle the line holds: most hold none.
+            if text.contains(needle.as_str()) {
+                text.replace(needle.as_str(), &mask_of(needle, mask, keep_whitespace))
+            } else {
+                text
+            }
+        })
+    };
+    let redacted = masked('*');
     if redacted == text {
         return None;
     }
-    if format == Format::JsonLines
-        && serde_json::from_str::<serde::de::IgnoredAny>(&redacted).is_err()
-    {
-        return None;
+    match format {
+        Format::JsonLines => serde_json::from_str::<serde::de::IgnoredAny>(&redacted)
+            .is_ok()
+            .then_some(redacted),
+        // A plain YAML scalar cannot start with `*`, which reads as an alias.
+        Format::Yaml => [redacted, masked('x')]
+            .into_iter()
+            .find(|text| session_copies::still_valid(text)),
+        Format::Text => Some(redacted),
     }
-    Some(redacted)
+}
+
+/// `needle` with each character replaced by as many `mask` bytes as it takes.
+fn mask_of(needle: &str, mask: char, keep_whitespace: bool) -> String {
+    needle
+        .chars()
+        .map(|c| match c {
+            c if keep_whitespace && c.is_whitespace() => c.to_string(),
+            c => mask.to_string().repeat(c.len_utf8()),
+        })
+        .collect()
 }
 
 /// Writes the runs of bytes where `redacted` differs from `original`, at
@@ -849,7 +921,7 @@ mod tests {
     /// value
     /// WHEN the hook builds the job and the helper runs it
     /// THEN the file becomes stars of the same length and another session's
-    /// file is left alone; no job is built while the file is missing.
+    /// file is left alone; no job is built while the session folder is missing.
     #[parameterized(
         copilot = { Agent::Copilot },
         junie = { Agent::Junie },
@@ -947,6 +1019,164 @@ mod tests {
             !fs::read_to_string(&session)
                 .expect("read")
                 .contains("FakeValue")
+        );
+    }
+
+    /// GIVEN a new Copilot CLI session whose first prompt holds the value: its
+    /// folder and `workspace.yaml` exist, its log is created after the hook
+    /// WHEN the hook builds the job and the helper runs it
+    /// THEN the log, once written, and the name in `workspace.yaml` become stars
+    /// of the same length, and `workspace.yaml` still parses.
+    #[test]
+    fn redacts_a_copilot_session_created_after_the_hook() {
+        let _guard = crate::utils::test_utils::exclusive();
+        let base = tempfile::tempdir().expect("tempdir");
+        let saved = std::env::var_os("COPILOT_HOME");
+        // SAFETY: `exclusive()` serializes the tests that touch the environment.
+        unsafe { std::env::set_var("COPILOT_HOME", base.path()) };
+        let session = base.path().join("session-state/s1");
+        fs::create_dir_all(&session).expect("mkdir");
+        let workspace = format!("id: s1\nname: 'my key is {VALUE} ok'\nuser_named: false\n");
+        fs::write(session.join("workspace.yaml"), &workspace).expect("write");
+        let log = format!("{}\n", json!({"type": "hook.start", "prompt": VALUE}));
+
+        let secrets = [secret(&[("apikey", VALUE)])];
+        let bytes = super::job(
+            &[payload(Agent::Copilot, json!({"session_id": "s1"}))],
+            &secrets,
+        );
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                std::thread::sleep(Duration::from_millis(50));
+                fs::write(session.join("events.jsonl"), &log).expect("write");
+            });
+            if let Some(bytes) = &bytes {
+                redact_job(&serde_json::from_slice(bytes).expect("job json"), &QUICK);
+            }
+        });
+        unsafe {
+            match saved {
+                Some(value) => std::env::set_var("COPILOT_HOME", value),
+                None => std::env::remove_var("COPILOT_HOME"),
+            }
+        }
+
+        assert!(bytes.is_some());
+        let redacted_log = fs::read_to_string(session.join("events.jsonl")).expect("read");
+        assert_eq!(redacted_log.len(), log.len());
+        assert!(!redacted_log.contains("FakeValue"), "{redacted_log}");
+        let redacted = fs::read_to_string(session.join("workspace.yaml")).expect("read");
+        assert_eq!(redacted.len(), workspace.len());
+        assert!(!redacted.contains("FakeValue"), "{redacted}");
+        assert!(session_copies::still_valid(&redacted));
+    }
+
+    /// GIVEN a `workspace.yaml` name holding the value, plain or single-quoted
+    /// WHEN the helper redacts it
+    /// THEN the value is masked and the file still parses: with `x` where stars
+    /// would start a plain name and read as an alias.
+    #[parameterized(
+        plain_start = { "id: s1\nname: {v} is my key\n", "ghp_", "id: s1\nname: xxxx" },
+        quoted = { "id: s1\nname: 'pass {q} here'\n", "it''s", "id: s1\nname: 'pass ****" },
+    )]
+    fn masks_the_value_in_a_yaml_copy(template: &str, gone: &str, starts: &str) {
+        let value = VALUE.replace('"', "");
+        let quoted_value = format!("it's_{value}");
+        let root = tempfile::tempdir().expect("tempdir");
+        let path = root.path().join("workspace.yaml");
+        let content = template
+            .replace("{v}", &value)
+            .replace("{q}", &quoted_value.replace('\'', "''"));
+        fs::write(&path, &content).expect("write");
+
+        redact_whole_files(
+            std::slice::from_ref(&path),
+            root.path(),
+            &needles(&[value, quoted_value]),
+        );
+
+        let redacted = fs::read_to_string(&path).expect("read");
+        assert_eq!(redacted.len(), content.len());
+        assert!(!redacted.contains(gone), "{redacted}");
+        assert!(redacted.starts_with(starts), "{redacted}");
+        assert!(session_copies::still_valid(&redacted), "{redacted}");
+    }
+
+    /// GIVEN a `workspace.yaml` whose name holds a multi-line value, written as a
+    /// `|-` block scalar with each line indented
+    /// WHEN the helper redacts it
+    /// THEN every line of the value is masked, and the newlines, the
+    /// indentation and valid YAML are kept.
+    #[test]
+    fn masks_a_multi_line_value_in_a_yaml_block() {
+        let key = "-----BEGIN FAKE KEY-----\nMIIEfakefakefake\n-----END FAKE KEY-----";
+        let root = tempfile::tempdir().expect("tempdir");
+        let path = root.path().join("workspace.yaml");
+        let content = format!(
+            "id: s1\nname: |-\n  my key:\n  {}\nuser_named: false\n",
+            key.replace('\n', "\n  ")
+        );
+        fs::write(&path, &content).expect("write");
+
+        redact_whole_files(
+            std::slice::from_ref(&path),
+            root.path(),
+            &needles(&[key.into()]),
+        );
+
+        let redacted = fs::read_to_string(&path).expect("read");
+        assert_eq!(
+            redacted,
+            "id: s1\nname: |-\n  my key:\n  ********** **** ********\n  \
+             ****************\n  ******** **** ********\nuser_named: false\n"
+        );
+        let yaml: serde_yaml_ng::Value = serde_yaml_ng::from_str(&redacted).expect("valid YAML");
+        assert_eq!(
+            yaml["name"].as_str().map(|name| name.lines().count()),
+            Some(4)
+        );
+    }
+
+    /// GIVEN a `workspace.yaml` whose `|-` block name holds PGP armor, whose blank
+    /// line after the header a block scalar writes with no indentation
+    /// WHEN the helper redacts it
+    /// THEN every line of the armor is masked, blank lines kept, and the name
+    /// still parses to the same lines.
+    #[test]
+    fn masks_a_value_with_a_blank_line_in_a_yaml_block() {
+        let key = "-----BEGIN PGP PRIVATE KEY BLOCK-----\n\nlQOYBFakeFakeFake\n=AbCd\n\
+                   -----END PGP PRIVATE KEY BLOCK-----";
+        let root = tempfile::tempdir().expect("tempdir");
+        let path = root.path().join("workspace.yaml");
+        let block: Vec<String> = format!("my key:\n{key}")
+            .split('\n')
+            .map(|line| match line {
+                "" => String::new(),
+                line => format!("  {line}"),
+            })
+            .collect();
+        let content = format!(
+            "id: s1\nname: |-\n{}\nuser_named: false\n",
+            block.join("\n")
+        );
+        let name = |text: &str| {
+            let yaml: serde_yaml_ng::Value = serde_yaml_ng::from_str(text).expect("valid YAML");
+            yaml["name"].as_str().map(str::to_string)
+        };
+        assert_eq!(name(&content), Some(format!("my key:\n{key}")));
+        fs::write(&path, &content).expect("write");
+
+        redact_whole_files(
+            std::slice::from_ref(&path),
+            root.path(),
+            &needles(&[key.into()]),
+        );
+
+        let redacted = fs::read_to_string(&path).expect("read");
+        assert_eq!(redacted.len(), content.len());
+        assert_eq!(
+            name(&redacted),
+            Some(format!("my key:\n{}", mask_of(key, '*', true)))
         );
     }
 

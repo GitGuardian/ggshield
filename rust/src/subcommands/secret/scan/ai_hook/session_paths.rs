@@ -48,9 +48,12 @@ pub(super) fn vscode_root(transcript: &Path) -> Option<PathBuf> {
 pub(super) fn redactable(agent: Agent, path: &Path, session_id: &str) -> bool {
     match agent {
         // The path is built from the session id; the agent may keep it elsewhere.
-        Agent::Copilot | Agent::Junie => {
-            std::fs::symlink_metadata(path).is_ok_and(|meta| meta.is_file())
-        }
+        // Copilot CLI creates the log after the hook on a new session's first
+        // prompt, so its session folder is enough.
+        Agent::Copilot => path.parent().is_some_and(|session| {
+            std::fs::symlink_metadata(session).is_ok_and(|meta| meta.is_dir())
+        }),
+        Agent::Junie => std::fs::symlink_metadata(path).is_ok_and(|meta| meta.is_file()),
         Agent::VsCode => vscode_root(path).is_some() && is_session_file(agent, path, session_id),
         _ => true,
     }
