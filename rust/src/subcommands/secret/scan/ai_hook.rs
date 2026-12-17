@@ -23,6 +23,7 @@ mod debounce;
 pub mod error;
 mod exclusion;
 mod hash;
+mod kiro_session;
 mod machine;
 mod message;
 mod notify;
