@@ -655,11 +655,28 @@ def test_a_ci_run_without_jobs_is_not_a_draft():
     assert rev["ready"] and rev["last_job_s"] == 50
 
 
+def test_ci_table_leaves_out_runs_that_failed_to_start():
+    """
+    GIVEN a CI run that failed before creating any job, next to a timed one
+    WHEN building the CI table
+    THEN only the timed run counts, never a 0s run
+    """
+    snap = snapshot(
+        [
+            run("CI", "a", 0, [], conclusion="failure"),
+            run("CI", "b", 0, [job("Lint package", 0, 5, 300)]),
+        ]
+    )
+
+    assert [r["elapsed_s"] for r in ci_baseline.ci_workflow_runs(snap)] == [300]
+
+
 @pytest.mark.parametrize(
     ("attempts", "conclusion", "jobs", "expected"),
     [
-        (1, "timed_out", [], "failure"),
-        (1, "success", [], "success"),
+        (1, "timed_out", [job("x", 0, 1, 2, "timed_out")], "failure"),
+        (1, "success", [job("x", 0, 1, 2)], "success"),
+        (1, "failure", [], None),
         (2, "success", [], None),
         (2, "success", [job("x", 0, 1, 2, "timed_out")], "failure"),
         (2, "success", [job("x", 0, 1, 2, "cancelled")], "cancelled"),

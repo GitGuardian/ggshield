@@ -530,12 +530,15 @@ def median(values: List[Optional[float]]) -> str:
 
 def first_attempt_conclusion(run: Dict[str, Any]) -> Optional[str]:
     """Conclusion of the first attempt, None while it runs; the run's own reflects the last attempt."""
+    jobs = attempt_one(run)
+    # A run that failed to start has no jobs: no feedback to time, never a 0s one
+    if not jobs:
+        return None
     if run["attempts"] == 1:
         if run["status"] != "completed":
             return None
         return "failure" if run["conclusion"] in FAILURES else run["conclusion"]
-    jobs = attempt_one(run)
-    if not jobs or any(j["status"] != "completed" for j in jobs):
+    if any(j["status"] != "completed" for j in jobs):
         return None
     if any(j["conclusion"] == "cancelled" for j in jobs):
         return "cancelled"
