@@ -20,7 +20,7 @@ from . import oauth_state, pkce
 from .browser import FakeBrowser, install_recorder
 from .environment import build_env
 from .expected import Outputs
-from .expected_files import WrittenFiles
+from .expected_files import WrittenFiles, bytes_keys
 from .mock_server import MockServer
 from .placeholders import Placeholders
 from .sandbox import COMMAND_UMASK, FileState, Sandbox, changes
@@ -114,7 +114,12 @@ def run(
         exit_code=exit_code,
         stdout=output(stdout),
         stderr=output(stderr),
-        written=WrittenFiles.from_changes(written, deleted, placeholders.collapse),
+        written=WrittenFiles.from_changes(
+            written,
+            deleted,
+            placeholders.collapse,
+            raw_keys=bytes_keys(test_folder / "expected"),
+        ),
         browser=browser_result,
     )
 
