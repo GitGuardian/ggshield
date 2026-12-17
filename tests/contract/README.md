@@ -155,6 +155,11 @@ on all three.
 - Tests with `record_api: false` keep their hand-written `api_calls.yaml`
   (error answers the real API never gives a valid key: 401, 403, an HTML
   page): `--record-api` records their expected output like `--record`.
+- A `delay: <seconds>` on an answer, written by hand, makes the mock wait that
+  long before answering: set the command's timeout below it
+  (`GITGUARDIAN_API_TIMEOUT`) to test what happens when the API is too slow.
+  A request that comes again (a retry) fails the test, as any extra call does.
+  `--record-api` records no delay: keep it in a test with `record_api: false`.
 
 `--impl=rust` runs `rust/target/release/ggshield` (or `--rust-bin`).
 
