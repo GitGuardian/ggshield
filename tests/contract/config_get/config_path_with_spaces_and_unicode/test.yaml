@@ -1,0 +1,2 @@
+# --config-path names a file whose path holds spaces and characters outside ASCII.
+command: [--config-path, '{{work}}/my dir/配置 ✓.yaml', config, get, instance]

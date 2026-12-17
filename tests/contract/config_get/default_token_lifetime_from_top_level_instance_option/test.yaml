@@ -1,0 +1,5 @@
+# No global lifetime: the top-level --instance selects the instance whose lifetime is printed, over GITGUARDIAN_INSTANCE.
+command:
+  [--instance, 'https://other.example.com', config, get, default_token_lifetime]
+env:
+  GITGUARDIAN_INSTANCE: 'https://dashboard.example.com'

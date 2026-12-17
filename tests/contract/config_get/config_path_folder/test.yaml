@@ -1,0 +1,2 @@
+# --config-path names a folder: usage error.
+command: [--config-path, settings, config, get, instance]

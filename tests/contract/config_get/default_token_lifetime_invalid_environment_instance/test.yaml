@@ -1,0 +1,4 @@
+# No global lifetime, and GITGUARDIAN_INSTANCE is not an HTTPS URL: selecting the instance fails.
+command: [config, get, default_token_lifetime]
+env:
+  GITGUARDIAN_INSTANCE: 'http://dashboard.example.com'

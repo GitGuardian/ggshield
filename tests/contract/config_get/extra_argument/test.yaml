@@ -1,0 +1,2 @@
+# A second argument: usage error.
+command: [config, get, instance, unexpected-value]

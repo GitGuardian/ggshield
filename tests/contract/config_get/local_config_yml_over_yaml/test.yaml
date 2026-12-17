@@ -1,0 +1,2 @@
+# The local config is read from .gitguardian.yml when it exists, not from .gitguardian.yaml.
+command: [config, get, instance]

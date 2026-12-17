@@ -1,0 +1,11 @@
+# --instance given twice: the last value is used. The first one is not an instance in auth_config.yaml and is not looked up.
+command:
+  [
+    config,
+    get,
+    default_token_lifetime,
+    --instance,
+    'https://unknown.example.com',
+    --instance,
+    'https://other.example.com',
+  ]

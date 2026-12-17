@@ -1,0 +1,2 @@
+# The instance of the local config ({{work}}/.gitguardian.yaml) is printed over the one of the global config.
+command: [config, get, instance]

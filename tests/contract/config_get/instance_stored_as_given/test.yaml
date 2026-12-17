@@ -1,0 +1,2 @@
+# The instance is printed as written in the user config, with its trailing slash.
+command: [config, get, instance]

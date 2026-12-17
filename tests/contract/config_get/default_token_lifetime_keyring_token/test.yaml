@@ -1,0 +1,9 @@
+# An instance whose token is in the keyring: its lifetime is printed without reading the keyring.
+command:
+  [
+    config,
+    get,
+    default_token_lifetime,
+    --instance,
+    'https://dashboard.example.com',
+  ]

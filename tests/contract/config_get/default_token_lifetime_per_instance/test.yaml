@@ -1,0 +1,5 @@
+# --instance prints the lifetime of that instance, over the global lifetime and the selected instance.
+command:
+  [config, get, default_token_lifetime, --instance, 'https://other.example.com']
+env:
+  GITGUARDIAN_INSTANCE: 'https://dashboard.example.com'

@@ -1,0 +1,2 @@
+# A global user config in the legacy format (version 1) is read, and a warning names the legacy format.
+command: [config, get, instance]

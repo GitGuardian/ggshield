@@ -1,0 +1,11 @@
+# --config-path given twice: the last file is read.
+command:
+  [
+    -c,
+    '{{work}}/first.yaml',
+    --config-path,
+    '{{work}}/second.yaml',
+    config,
+    get,
+    instance,
+  ]
