@@ -1510,9 +1510,11 @@ def as_json(raw):
 # Rust removes the secrets it finds from some agents' session files
 # and says so in one sentence of the block message; Python does neither. Only
 # that sentence is dropped from Rust's verdict, so every other word still has to
-# match. Remove with the Python ai-hook, which is being retired.
+# match. The sentence follows a hard break, or a bare newline in the plain text
+# of agents that show the message raw. Remove with the Python ai-hook, which is
+# being retired.
 SESSION_CLEANUP = re.compile(
-    r"  \nggshield also removes (it|them) from the agent's session"
+    r"(  )?\nggshield also removes (it|them) from the agent's session"
     r" (file on disk|log on disk once the turn ends"
     r"|files on disk once the session is closed, if that is within 30 minutes)\."
 )
