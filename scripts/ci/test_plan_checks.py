@@ -106,6 +106,7 @@ NARROW_CASES = [
         BUILD | SMOKE,
         RUST | WHEELS,
     ),
+    ("JSON schemas", ["doc/schemas/secret.json"], ALWAYS | BUILD, SMOKE, NOT_PY),
     # packages.yml and perfbench.yml ignore .pre-commit-config.yaml.
     (
         "lint config",
@@ -360,6 +361,11 @@ def git(repo, *args):
         "user.name=t",
         "-c",
         "user.email=t@example.invalid",
+        # Keep the developer's signing and hooks out of the throwaway repositories.
+        "-c",
+        "commit.gpgsign=false",
+        "-c",
+        "core.hooksPath=/dev/null",
         *args,
     ]
     return subprocess.run(
@@ -456,6 +462,13 @@ def test_input_digest_follows_inputs_only(repo):
     assert pc.input_digest(path, base, rust) == pc.input_digest(path, code, rust)
     assert pc.input_digest(path, base, build) == pc.input_digest(path, docs, build)
     assert pc.input_digest(path, docs, build) != pc.input_digest(path, code, build)
+
+
+def test_input_digest_covers_json_schemas(repo):
+    path, base = repo
+    build = next(c for c in pc.CHECKS if c.id == "ci/build/ubuntu-22.04/py3.9")
+    schema = write(path, {"doc/schemas/secret.json": "{}\n"})
+    assert pc.input_digest(path, base, build) != pc.input_digest(path, schema, build)
 
 
 def event_file(tmp_path, base_sha, head_sha, **pr):

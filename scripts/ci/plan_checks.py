@@ -24,7 +24,7 @@ from typing import Dict, FrozenSet, List, Optional, Sequence, Set, Tuple
 
 SCHEMA_VERSION = 1
 # Bump on any change to CHECKS or RULES: baseline evidence records it.
-POLICY_VERSION = 1
+POLICY_VERSION = 2
 FORCE_FULL_LABEL = "ci:full"
 
 # Rule groups value meaning "plan the full suite".
@@ -213,6 +213,8 @@ RULES: List[Tuple[str, str, Optional[Set[str]]]] = [
     ("rust/rust-toolchain.toml", "Rust toolchain", FULL),
     ("rust/build.rs", "Rust build script", FULL),
     ("tests/*", "shared test fixture", FULL),
+    # tests/conftest.py validates command output against these schemas.
+    ("doc/schemas/**", "JSON output schemas", {"build"}),
     ("doc/**", "documentation", set()),
     ("README.md", "documentation", set()),
     ("CONTRIBUTING.md", "documentation", set()),
