@@ -52,11 +52,15 @@ pub enum Agent {
     VsCode,
     Junie,
     Kiro,
+    Grok,
 }
 
-pub const AGENTS: [Agent; 8] = [
+pub const AGENTS: [Agent; 9] = [
     Agent::Vibe,
     Agent::Cursor,
+    // Grok sends Claude's snake_case keys too, so it must beat every agent that
+    // keys on them: Copilot CLI and Claude Code above all.
+    Agent::Grok,
     Agent::Codex,
     Agent::VsCode,
     Agent::Junie,
@@ -83,6 +87,7 @@ impl Agent {
             Agent::VsCode => "vscode",
             Agent::Junie => "junie",
             Agent::Kiro => "kiro",
+            Agent::Grok => "grok",
         }
     }
 
@@ -98,6 +103,7 @@ impl Agent {
             Agent::VsCode => "VSCode",
             Agent::Junie => "Junie CLI",
             Agent::Kiro => "Kiro",
+            Agent::Grok => "Grok Build CLI",
         }
     }
 
@@ -153,6 +159,15 @@ impl Agent {
                     && FOREIGN_KEYS.iter().all(|key| data.get(key).is_none())
             }
             Agent::Cursor => data.get("cursor_version").is_some(),
+            // Grok writes each event name twice: Claude's PascalCase under
+            // `hook_event_name` and its own snake_case under `hookEventName`.
+            // VS Code also sends `hookEventName`, but in PascalCase.
+            Agent::Grok => data
+                .get("hookEventName")
+                .and_then(Value::as_str)
+                .is_some_and(|name| {
+                    !name.is_empty() && name.chars().all(|c| c.is_ascii_lowercase() || c == '_')
+                }),
             Agent::VsCode => transcript.to_lowercase().contains("github.copilot-chat"),
             // Junie CLI mirrors Claude Code's wire protocol on purpose, down to
             // the field names, so `project_path` is the only thing that tells
@@ -254,8 +269,10 @@ impl Agent {
         match self {
             // `offset` (first line) and `limit` (number of lines), either of
             // which can be absent. Read's own cap on an open-ended read is not
-            // in the payload, so it is not subtracted here.
-            Agent::Claude => {
+            // in the payload, so it is not subtracted here. Grok's `read_file`
+            // counts the same way: `offset` 20 with `limit` 6 returns lines 20
+            // to 25.
+            Agent::Claude | Agent::Grok => {
                 let first = positive("offset").unwrap_or(1);
                 match positive("limit") {
                     // Both come from `tool_input`, so both are prompt-controlled:
@@ -391,6 +408,9 @@ fn lookup_str(data: &Value, keys: &[&str]) -> String {
         .to_string()
 }
 
+/// The keys a read tool names its file under. `target_file` is Grok's.
+const READ_PATH_KEYS: &[&str] = &["file_path", "filePath", "path", "target_file"];
+
 fn event_type_from_name(name: &str) -> EventType {
     match name.to_lowercase().as_str() {
         // Copilot CLI's and Cursor's spellings of the prompt event.
@@ -419,8 +439,17 @@ fn parse_tool(data: &Value) -> Tool {
         // Bash is what gets their command parsed for file reads.
         // `execute_bash`, its `execute_cmd` alias and `execute_pwsh` are Kiro's.
         // `process.start` is Vibe 3's background process, with its `command`.
-        "shell" | "bash" | "git_bash" | "powershell" | "run_in_terminal" | "execute_bash"
-        | "execute_cmd" | "execute_pwsh" | "process.start" => Tool::Bash,
+        // `run_terminal_command` is Grok's.
+        "shell"
+        | "bash"
+        | "git_bash"
+        | "powershell"
+        | "run_in_terminal"
+        | "execute_bash"
+        | "execute_cmd"
+        | "execute_pwsh"
+        | "process.start"
+        | "run_terminal_command" => Tool::Bash,
         // `fs_read` is Kiro's CLI reader, `read_file` its IDE one. Its plural
         // `read_files` is deliberately absent: it takes several paths in an
         // unverified shape, and a Read payload whose path lookup finds nothing
@@ -588,10 +617,7 @@ pub fn parse(raw_content: &str) -> Result<Vec<Payload>, Error> {
                     payloads.extend(parse_command(&content, agent, &cwd));
                 }
                 Tool::Read => {
-                    identifier = abs_read_path(
-                        &lookup_str(tool_input, &["file_path", "filePath", "path"]),
-                        &cwd,
-                    );
+                    identifier = abs_read_path(&lookup_str(tool_input, READ_PATH_KEYS), &cwd);
                     read_range = agent.read_range(tool_input);
                     // A reader that names its files somewhere else entirely, see
                     // `read_operations`. The payload built here then carries no
@@ -624,6 +650,13 @@ pub fn parse(raw_content: &str) -> Result<Vec<Payload>, Error> {
             } else {
                 output
             };
+            // Grok's shell result keeps the text the model reads as a JSON string
+            // in `output_for_prompt`. Serialized whole, that text is escaped
+            // twice over, which hides a quoted secret from the scanner.
+            let output = match (agent, output.get("output_for_prompt")) {
+                (Agent::Grok, Some(text @ Value::String(_))) => text,
+                _ => output,
+            };
             content = match output {
                 // With no tool output at all this is the *string* "{}", which is
                 // non-empty, so Python does scan it.
@@ -633,10 +666,7 @@ pub fn parse(raw_content: &str) -> Result<Vec<Payload>, Error> {
             };
             if parsed == Tool::Read {
                 let tool_input = data.get("tool_input").unwrap_or(&empty);
-                identifier = abs_read_path(
-                    &lookup_str(tool_input, &["file_path", "filePath", "path"]),
-                    &cwd,
-                );
+                identifier = abs_read_path(&lookup_str(tool_input, READ_PATH_KEYS), &cwd);
                 read_range = agent.read_range(tool_input);
                 if identifier.is_empty() {
                     // A reader that names its file under `operations`. Recovering
@@ -668,7 +698,7 @@ pub fn parse(raw_content: &str) -> Result<Vec<Payload>, Error> {
         read_range,
     });
 
-    // `post_process_payload()`. Two agents override it, both because their MCP
+    // `post_process_payload()`. Three agents override it, all because their MCP
     // tool names carry no `mcp` prefix for `parse_tool()` to key off.
     match agent {
         // Copilot's MCP tools are "<server>-<tool>", and its own tools are
@@ -677,6 +707,16 @@ pub fn parse(raw_content: &str) -> Result<Vec<Payload>, Error> {
             for payload in &mut payloads {
                 if payload.tool == Some(Tool::Other)
                     && lookup_str(&payload.raw, &["tool_name"]).contains('-')
+                {
+                    payload.tool = Some(Tool::Mcp);
+                }
+            }
+        }
+        // Grok's are "<server>__<tool>", and its own tools never hold "__".
+        Agent::Grok => {
+            for payload in &mut payloads {
+                if payload.tool == Some(Tool::Other)
+                    && lookup_str(&payload.raw, &["tool_name"]).contains("__")
                 {
                     payload.tool = Some(Tool::Mcp);
                 }
@@ -783,8 +823,13 @@ mod tests {
     /// THEN each is identified from its own signature and the last two are refused.
     #[test]
     fn detects_each_agent_from_its_own_signature() {
-        let cases: [(&str, Value, Option<Agent>); 10] = [
+        let cases: [(&str, Value, Option<Agent>); 11] = [
             ("claude", claude(json!({})), Some(Agent::Claude)),
+            (
+                "grok",
+                json!({"hookEventName": "pre_tool_use", "hook_event_name": "PreToolUse"}),
+                Some(Agent::Grok),
+            ),
             (
                 "codex via turn_id",
                 json!({"turn_id": "t1", "hook_event_name": "PreToolUse"}),
@@ -1090,6 +1135,179 @@ mod tests {
             assert_eq!(payload.content, expected, "{agent:?}");
             assert!(!payload.content.contains("sk-in-file"), "{agent:?}");
             assert!(!payload.is_file_change(), "{agent:?}");
+        }
+    }
+
+    /// A Grok Build CLI 2.0.21 payload: every key in Grok's camelCase and again
+    /// under Claude's snake_case name.
+    fn grok(event: &str, extra: Value) -> Value {
+        let claude_event = match event {
+            "user_prompt_submit" => "UserPromptSubmit",
+            "pre_tool_use" => "PreToolUse",
+            "post_tool_use" => "PostToolUse",
+            other => panic!("not a Grok event: {other}"),
+        };
+        let mut base = json!({
+            "hookEventName": event,
+            "sessionId": "85707a8f",
+            "cwd": "/home/user/project",
+            "workspaceRoot": "/home/user/project",
+            "timestamp": "2026-12-17T13:46:43.723404923+00:00",
+            "permissionMode": "bypassPermissions",
+            "hook_event_name": claude_event,
+            "session_id": "85707a8f",
+            "permission_mode": "bypassPermissions",
+        });
+        // Grok sends no transcript on a prompt.
+        if event != "user_prompt_submit" {
+            let transcript = "/home/user/.grok/agent-host/projects/home-user-project/agent-transcripts/85707a8f/85707a8f.jsonl";
+            base["transcriptPath"] = json!(transcript);
+            base["transcript_path"] = json!(transcript);
+        }
+        for (key, value) in extra.as_object().expect("object") {
+            base[key] = value.clone();
+            let camel = match key.as_str() {
+                "tool_name" => "toolName",
+                "tool_input" => "toolInput",
+                "tool_response" => "toolResult",
+                _ => continue,
+            };
+            base[camel] = value.clone();
+        }
+        base
+    }
+
+    /// GIVEN Grok payloads for a prompt and a tool call, which also carry the
+    /// keys Copilot CLI's and Claude Code's rules match on
+    /// WHEN the agent is detected
+    /// THEN each is Grok, so its verdict is written in a shape Grok reads.
+    #[test]
+    fn grok_is_detected_whatever_other_agents_keys_it_carries() {
+        let prompt = grok("user_prompt_submit", json!({"prompt": "hi"}));
+        let tool = grok(
+            "pre_tool_use",
+            json!({"tool_name": "run_terminal_command", "tool_input": {"command": "ls"}}),
+        );
+        let output = grok(
+            "post_tool_use",
+            json!({"tool_name": "run_terminal_command", "tool_input": {"command": "ls"},
+                   "tool_response": {"type": "Bash"}}),
+        );
+        for data in [prompt, tool, output] {
+            assert_eq!(Agent::detect(&data), Some(Agent::Grok), "{data}");
+        }
+    }
+
+    /// GIVEN a VS Code payload, whose `hookEventName` is PascalCase, and an empty
+    /// `hookEventName`
+    /// WHEN the agent is detected
+    /// THEN Grok claims neither: only its snake_case event names identify it.
+    #[test]
+    fn grok_claims_only_snake_case_event_names() {
+        let vscode = json!({"hookEventName": "PreToolUse", "session_id": "s",
+                            "transcript_path": "/x/GitHub.copilot-chat/sess.jsonl"});
+        assert_eq!(Agent::detect(&vscode), Some(Agent::VsCode));
+        assert_eq!(Agent::detect(&json!({"hookEventName": ""})), None);
+    }
+
+    /// GIVEN a Grok `run_terminal_command` that reads a file with `cat`
+    /// WHEN it is parsed
+    /// THEN the command is Bash and the file is scanned as a read first.
+    #[test]
+    fn grok_terminal_command_is_bash() {
+        let raw = grok(
+            "pre_tool_use",
+            json!({"tool_name": "run_terminal_command",
+                   "tool_input": {"command": "cat /home/user/project/leak.env",
+                                  "description": "Show leak.env"}}),
+        )
+        .to_string();
+        let payloads = parse(&raw).expect("parses");
+        assert_eq!(payloads.len(), 2);
+        assert_eq!(payloads[0].tool, Some(Tool::Read));
+        assert_eq!(
+            payloads[0].identifier,
+            native("/home/user/project/leak.env")
+        );
+        assert_eq!(payloads[1].tool, Some(Tool::Bash));
+    }
+
+    /// GIVEN a Grok `read_file` of lines 20 to 25, before and after it runs
+    /// WHEN each is parsed
+    /// THEN both name the file from `target_file` and read the same window.
+    #[test]
+    fn grok_read_file_names_its_file_in_target_file() {
+        let input = json!({"limit": 6, "offset": 20,
+                           "target_file": "/home/user/project/fifty.txt"});
+        let pre = grok(
+            "pre_tool_use",
+            json!({"tool_name": "read_file", "tool_input": input}),
+        );
+        let post = grok(
+            "post_tool_use",
+            json!({"tool_name": "read_file", "tool_input": input,
+                   "tool_response": {"type": "ReadFile",
+                                     "FileContent": {"content": "20\u{2192}line 20", "offset": 20,
+                                                     "limit": 6, "total_lines": 50}}}),
+        );
+        for raw in [pre, post] {
+            let payloads = parse(&raw.to_string()).expect("parses");
+            assert_eq!(payloads[0].tool, Some(Tool::Read));
+            assert_eq!(
+                payloads[0].identifier,
+                native("/home/user/project/fifty.txt")
+            );
+            assert_eq!(payloads[0].read_range, Some((20, Some(25))));
+        }
+    }
+
+    /// GIVEN a Grok shell result whose output holds a quoted value
+    /// WHEN it is parsed
+    /// THEN the scanned content is `output_for_prompt`, the text the model reads,
+    /// escaped once: serialized whole, the result escapes its quotes twice and
+    /// hides a quoted secret from the scanner.
+    #[test]
+    fn grok_shell_output_scans_the_text_the_model_reads() {
+        let text = r#"{"output":"PASSWORD=\"hunter2\"\n","exitCode":0}"#;
+        let raw = grok(
+            "post_tool_use",
+            json!({"tool_name": "run_terminal_command", "tool_input": {"command": "cat .env"},
+                   "tool_response": {"type": "Bash", "output": [80, 65],
+                                     "output_for_prompt": text, "exit_code": 0}}),
+        )
+        .to_string();
+        let payloads = parse(&raw).expect("parses");
+        let output = payloads.last().expect("non-empty");
+        assert_eq!(output.tool, Some(Tool::Bash));
+        assert_eq!(output.content, text);
+    }
+
+    /// GIVEN Grok's MCP call `echo__lookup`, the `GetDynamicTools` call that
+    /// precedes it, and its `search_replace` edit
+    /// WHEN each is parsed
+    /// THEN only the MCP call is an MCP tool; the others scan their input as is.
+    #[test]
+    fn grok_mcp_tools_are_named_server_and_tool() {
+        let mcp = grok(
+            "pre_tool_use",
+            json!({"tool_name": "echo__lookup",
+                   "tool_input": {"tool_name": "echo__lookup", "tool_input": {"text": "abc"}}}),
+        );
+        let meta = grok(
+            "pre_tool_use",
+            json!({"tool_name": "GetDynamicTools",
+                   "tool_input": {"namespace": "echo", "toolName": "lookup"}}),
+        );
+        let edit = grok(
+            "pre_tool_use",
+            json!({"tool_name": "search_replace",
+                   "tool_input": {"new_string": "there", "old_string": "world",
+                                  "file_path": "/home/user/project/notes.txt"}}),
+        );
+        for (raw, expected) in [(mcp, Tool::Mcp), (meta, Tool::Other), (edit, Tool::Other)] {
+            let payloads = parse(&raw.to_string()).expect("parses");
+            assert_eq!(payloads[0].tool, Some(expected), "{raw}");
+            assert_eq!(payloads[0].content, raw["tool_input"].to_string(), "{raw}");
         }
     }
 
