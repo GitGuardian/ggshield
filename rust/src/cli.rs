@@ -8,6 +8,7 @@ use uuid::Uuid;
 
 use crate::error::Error;
 use crate::exit_code::{ExitCode, Failure};
+use crate::subcommands::ai::{AiCommand, AiSubcommand, discover};
 use crate::subcommands::api_status::{self, ApiStatusArgs};
 use crate::subcommands::auth::{AuthCommand, AuthSubcommand};
 use crate::subcommands::auth::{login, logout};
@@ -72,6 +73,8 @@ impl CommandInfo {
 /// fail the parse and go to Python.
 #[derive(Debug, clap::Subcommand)]
 pub enum Subcommand {
+    /// Commands to work with AI agents.
+    Ai(AiCommand),
     /// Show API status and version, along with API key and instance sources.
     ApiStatus(ApiStatusArgs),
     Machine(MachineCommand),
@@ -94,6 +97,9 @@ impl Subcommand {
     pub fn run(self, matches: ArgMatches) -> Result<ExitCode, Failure> {
         let command_info = CommandInfo::new(&matches);
         match self {
+            Subcommand::Ai(AiCommand {
+                command: AiSubcommand::Discover(args),
+            }) => discover::run(args, matches, command_info),
             Self::ApiStatus(args) => api_status::run(args, matches, command_info),
             Subcommand::Machine(command) => machine::run(command, matches, command_info),
             Subcommand::Secret(SecretCommand {
