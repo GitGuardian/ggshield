@@ -288,15 +288,15 @@
       "id": "install-scripts/bats/ubuntu-22.04",
       "workflow": "install-scripts.yml",
       "candidate_saving": false,
-      "decision": "run",
-      "reason": "full suite: Rust dependencies: rust/Cargo.lock"
+      "decision": "inapplicable",
+      "reason": "install-scripts.yml path filter matches no changed file"
     },
     {
       "id": "install-scripts/bats/macos-15-intel",
       "workflow": "install-scripts.yml",
       "candidate_saving": false,
-      "decision": "run",
-      "reason": "full suite: Rust dependencies: rust/Cargo.lock"
+      "decision": "inapplicable",
+      "reason": "install-scripts.yml path filter matches no changed file"
     },
     {
       "id": "packages/build_os_packages/build_sdist",

@@ -75,7 +75,7 @@
       "workflow": "ci.yml",
       "candidate_saving": true,
       "decision": "run",
-      "input_digest": "b4ccaacab6c6ba86e0e9c641c9154c3c84e4c8eb2b9f4fa7019d6b8582a87731",
+      "input_digest": "1d4e72b391f3b4f520d8083046447a5148a210ef693fc1d418ae3e86783d6deb",
       "reason": "inputs unchanged, but no baseline result"
     },
     {
@@ -83,7 +83,7 @@
       "workflow": "ci.yml",
       "candidate_saving": true,
       "decision": "run",
-      "input_digest": "b4ccaacab6c6ba86e0e9c641c9154c3c84e4c8eb2b9f4fa7019d6b8582a87731",
+      "input_digest": "1d4e72b391f3b4f520d8083046447a5148a210ef693fc1d418ae3e86783d6deb",
       "reason": "inputs unchanged, but no baseline result"
     },
     {
@@ -91,7 +91,7 @@
       "workflow": "ci.yml",
       "candidate_saving": true,
       "decision": "run",
-      "input_digest": "b4ccaacab6c6ba86e0e9c641c9154c3c84e4c8eb2b9f4fa7019d6b8582a87731",
+      "input_digest": "1d4e72b391f3b4f520d8083046447a5148a210ef693fc1d418ae3e86783d6deb",
       "reason": "inputs unchanged, but no baseline result"
     },
     {
@@ -99,7 +99,7 @@
       "workflow": "ci.yml",
       "candidate_saving": true,
       "decision": "run",
-      "input_digest": "b4ccaacab6c6ba86e0e9c641c9154c3c84e4c8eb2b9f4fa7019d6b8582a87731",
+      "input_digest": "1d4e72b391f3b4f520d8083046447a5148a210ef693fc1d418ae3e86783d6deb",
       "reason": "inputs unchanged, but no baseline result"
     },
     {
@@ -107,7 +107,7 @@
       "workflow": "ci.yml",
       "candidate_saving": true,
       "decision": "run",
-      "input_digest": "5a2f3c45f09ee8090a2006d4961431c4751f5ae668a1317de53b34a201ec9caa",
+      "input_digest": "f5a5ae8e4b6f40e1b9e3afb69a081e422ceef4c32bdfa1bf84f90d42f07e61b3",
       "reason": "inputs unchanged, but no baseline result"
     },
     {
@@ -115,7 +115,7 @@
       "workflow": "ci.yml",
       "candidate_saving": true,
       "decision": "run",
-      "input_digest": "b4ccaacab6c6ba86e0e9c641c9154c3c84e4c8eb2b9f4fa7019d6b8582a87731",
+      "input_digest": "1d4e72b391f3b4f520d8083046447a5148a210ef693fc1d418ae3e86783d6deb",
       "reason": "inputs unchanged, but no baseline result"
     },
     {
@@ -123,7 +123,7 @@
       "workflow": "ci.yml",
       "candidate_saving": true,
       "decision": "run",
-      "input_digest": "5a2f3c45f09ee8090a2006d4961431c4751f5ae668a1317de53b34a201ec9caa",
+      "input_digest": "f5a5ae8e4b6f40e1b9e3afb69a081e422ceef4c32bdfa1bf84f90d42f07e61b3",
       "reason": "inputs unchanged, but no baseline result"
     },
     {
@@ -131,7 +131,7 @@
       "workflow": "ci.yml",
       "candidate_saving": true,
       "decision": "run",
-      "input_digest": "b4ccaacab6c6ba86e0e9c641c9154c3c84e4c8eb2b9f4fa7019d6b8582a87731",
+      "input_digest": "1d4e72b391f3b4f520d8083046447a5148a210ef693fc1d418ae3e86783d6deb",
       "reason": "inputs unchanged, but no baseline result"
     },
     {
@@ -139,96 +139,85 @@
       "workflow": "ci.yml",
       "candidate_saving": true,
       "decision": "run",
-      "input_digest": "5a2f3c45f09ee8090a2006d4961431c4751f5ae668a1317de53b34a201ec9caa",
+      "input_digest": "f5a5ae8e4b6f40e1b9e3afb69a081e422ceef4c32bdfa1bf84f90d42f07e61b3",
       "reason": "inputs unchanged, but no baseline result"
     },
     {
       "id": "rust/rust/ubuntu-22.04",
       "workflow": "rust.yml",
-      "candidate_saving": true,
-      "decision": "run",
-      "input_digest": "81aae3629ed064b1143bb57135356b29d217a6a3e17d8ae6707993eb1d4db70b",
-      "reason": "inputs unchanged, but no baseline result"
+      "candidate_saving": false,
+      "decision": "inapplicable",
+      "reason": "rust.yml path filter matches no changed file"
     },
     {
       "id": "rust/rust/macos-26",
       "workflow": "rust.yml",
-      "candidate_saving": true,
-      "decision": "run",
-      "input_digest": "81aae3629ed064b1143bb57135356b29d217a6a3e17d8ae6707993eb1d4db70b",
-      "reason": "inputs unchanged, but no baseline result"
+      "candidate_saving": false,
+      "decision": "inapplicable",
+      "reason": "rust.yml path filter matches no changed file"
     },
     {
       "id": "rust/rust/windows-2022",
       "workflow": "rust.yml",
-      "candidate_saving": true,
-      "decision": "run",
-      "input_digest": "81aae3629ed064b1143bb57135356b29d217a6a3e17d8ae6707993eb1d4db70b",
-      "reason": "inputs unchanged, but no baseline result"
+      "candidate_saving": false,
+      "decision": "inapplicable",
+      "reason": "rust.yml path filter matches no changed file"
     },
     {
       "id": "wheels/macos_windows/macos-universal2",
       "workflow": "wheels.yml",
-      "candidate_saving": true,
-      "decision": "run",
-      "input_digest": "81aae3629ed064b1143bb57135356b29d217a6a3e17d8ae6707993eb1d4db70b",
-      "reason": "inputs unchanged, but no baseline result"
+      "candidate_saving": false,
+      "decision": "inapplicable",
+      "reason": "wheels.yml path filter matches no changed file"
     },
     {
       "id": "wheels/macos_windows/windows-amd64",
       "workflow": "wheels.yml",
-      "candidate_saving": true,
-      "decision": "run",
-      "input_digest": "81aae3629ed064b1143bb57135356b29d217a6a3e17d8ae6707993eb1d4db70b",
-      "reason": "inputs unchanged, but no baseline result"
+      "candidate_saving": false,
+      "decision": "inapplicable",
+      "reason": "wheels.yml path filter matches no changed file"
     },
     {
       "id": "wheels/linux/manylinux2014_x86_64",
       "workflow": "wheels.yml",
-      "candidate_saving": true,
-      "decision": "run",
-      "input_digest": "81aae3629ed064b1143bb57135356b29d217a6a3e17d8ae6707993eb1d4db70b",
-      "reason": "inputs unchanged, but no baseline result"
+      "candidate_saving": false,
+      "decision": "inapplicable",
+      "reason": "wheels.yml path filter matches no changed file"
     },
     {
       "id": "wheels/linux/manylinux2014_aarch64",
       "workflow": "wheels.yml",
-      "candidate_saving": true,
-      "decision": "run",
-      "input_digest": "81aae3629ed064b1143bb57135356b29d217a6a3e17d8ae6707993eb1d4db70b",
-      "reason": "inputs unchanged, but no baseline result"
+      "candidate_saving": false,
+      "decision": "inapplicable",
+      "reason": "wheels.yml path filter matches no changed file"
     },
     {
       "id": "wheels/linux/musllinux_1_2_x86_64",
       "workflow": "wheels.yml",
-      "candidate_saving": true,
-      "decision": "run",
-      "input_digest": "81aae3629ed064b1143bb57135356b29d217a6a3e17d8ae6707993eb1d4db70b",
-      "reason": "inputs unchanged, but no baseline result"
+      "candidate_saving": false,
+      "decision": "inapplicable",
+      "reason": "wheels.yml path filter matches no changed file"
     },
     {
       "id": "wheels/linux/musllinux_1_2_aarch64",
       "workflow": "wheels.yml",
-      "candidate_saving": true,
-      "decision": "run",
-      "input_digest": "81aae3629ed064b1143bb57135356b29d217a6a3e17d8ae6707993eb1d4db70b",
-      "reason": "inputs unchanged, but no baseline result"
+      "candidate_saving": false,
+      "decision": "inapplicable",
+      "reason": "wheels.yml path filter matches no changed file"
     },
     {
       "id": "install-scripts/bats/ubuntu-22.04",
       "workflow": "install-scripts.yml",
-      "candidate_saving": true,
-      "decision": "run",
-      "input_digest": "66746ead3cdaf0b05d12fda3e6f91bc6a40916aa3822d922144864001fa27b78",
-      "reason": "inputs unchanged, but no baseline result"
+      "candidate_saving": false,
+      "decision": "inapplicable",
+      "reason": "install-scripts.yml path filter matches no changed file"
     },
     {
       "id": "install-scripts/bats/macos-15-intel",
       "workflow": "install-scripts.yml",
-      "candidate_saving": true,
-      "decision": "run",
-      "input_digest": "66746ead3cdaf0b05d12fda3e6f91bc6a40916aa3822d922144864001fa27b78",
-      "reason": "inputs unchanged, but no baseline result"
+      "candidate_saving": false,
+      "decision": "inapplicable",
+      "reason": "install-scripts.yml path filter matches no changed file"
     },
     {
       "id": "packages/build_os_packages/build_sdist",
@@ -242,7 +231,7 @@
       "workflow": "packages.yml",
       "candidate_saving": false,
       "decision": "run",
-      "input_digest": "4db6eb35f941ed8bfdce521073fb4e58337aecb344504c1a44733736d9b0464c",
+      "input_digest": "71644b63658ffa3aab999748d3d7b31c452b5038a44abee2819c6ea27f2c2c03",
       "reason": "needed by packages/build_os_packages/linux_package_smoke_tests/ubuntu-22.04/debian:stable-20260824"
     },
     {
@@ -250,7 +239,7 @@
       "workflow": "packages.yml",
       "candidate_saving": false,
       "decision": "run",
-      "input_digest": "4db6eb35f941ed8bfdce521073fb4e58337aecb344504c1a44733736d9b0464c",
+      "input_digest": "71644b63658ffa3aab999748d3d7b31c452b5038a44abee2819c6ea27f2c2c03",
       "reason": "needed by packages/build_os_packages/linux_package_smoke_tests/ubuntu-22.04/debian:stable-20260824"
     },
     {
@@ -258,7 +247,7 @@
       "workflow": "packages.yml",
       "candidate_saving": false,
       "decision": "run",
-      "input_digest": "4db6eb35f941ed8bfdce521073fb4e58337aecb344504c1a44733736d9b0464c",
+      "input_digest": "71644b63658ffa3aab999748d3d7b31c452b5038a44abee2819c6ea27f2c2c03",
       "reason": "needed by packages/build_os_packages/scan_vulnerabilities/scan_vulnerabilities"
     },
     {
@@ -266,7 +255,7 @@
       "workflow": "packages.yml",
       "candidate_saving": false,
       "decision": "run",
-      "input_digest": "4db6eb35f941ed8bfdce521073fb4e58337aecb344504c1a44733736d9b0464c",
+      "input_digest": "71644b63658ffa3aab999748d3d7b31c452b5038a44abee2819c6ea27f2c2c03",
       "reason": "needed by packages/build_os_packages/scan_vulnerabilities/scan_vulnerabilities"
     },
     {
@@ -274,7 +263,7 @@
       "workflow": "packages.yml",
       "candidate_saving": false,
       "decision": "run",
-      "input_digest": "4db6eb35f941ed8bfdce521073fb4e58337aecb344504c1a44733736d9b0464c",
+      "input_digest": "71644b63658ffa3aab999748d3d7b31c452b5038a44abee2819c6ea27f2c2c03",
       "reason": "needed by packages/build_os_packages/scan_vulnerabilities/scan_vulnerabilities"
     },
     {
@@ -282,7 +271,7 @@
       "workflow": "packages.yml",
       "candidate_saving": true,
       "decision": "run",
-      "input_digest": "4db6eb35f941ed8bfdce521073fb4e58337aecb344504c1a44733736d9b0464c",
+      "input_digest": "71644b63658ffa3aab999748d3d7b31c452b5038a44abee2819c6ea27f2c2c03",
       "reason": "inputs unchanged, but no baseline result"
     },
     {
@@ -290,7 +279,7 @@
       "workflow": "packages.yml",
       "candidate_saving": true,
       "decision": "run",
-      "input_digest": "4db6eb35f941ed8bfdce521073fb4e58337aecb344504c1a44733736d9b0464c",
+      "input_digest": "71644b63658ffa3aab999748d3d7b31c452b5038a44abee2819c6ea27f2c2c03",
       "reason": "inputs unchanged, but no baseline result"
     },
     {
@@ -298,7 +287,7 @@
       "workflow": "packages.yml",
       "candidate_saving": true,
       "decision": "run",
-      "input_digest": "4db6eb35f941ed8bfdce521073fb4e58337aecb344504c1a44733736d9b0464c",
+      "input_digest": "71644b63658ffa3aab999748d3d7b31c452b5038a44abee2819c6ea27f2c2c03",
       "reason": "inputs unchanged, but no baseline result"
     },
     {
@@ -306,7 +295,7 @@
       "workflow": "packages.yml",
       "candidate_saving": true,
       "decision": "run",
-      "input_digest": "4db6eb35f941ed8bfdce521073fb4e58337aecb344504c1a44733736d9b0464c",
+      "input_digest": "71644b63658ffa3aab999748d3d7b31c452b5038a44abee2819c6ea27f2c2c03",
       "reason": "inputs unchanged, but no baseline result"
     },
     {
@@ -314,7 +303,7 @@
       "workflow": "packages.yml",
       "candidate_saving": true,
       "decision": "run",
-      "input_digest": "4db6eb35f941ed8bfdce521073fb4e58337aecb344504c1a44733736d9b0464c",
+      "input_digest": "71644b63658ffa3aab999748d3d7b31c452b5038a44abee2819c6ea27f2c2c03",
       "reason": "inputs unchanged, but no baseline result"
     },
     {
@@ -322,7 +311,7 @@
       "workflow": "packages.yml",
       "candidate_saving": true,
       "decision": "run",
-      "input_digest": "4db6eb35f941ed8bfdce521073fb4e58337aecb344504c1a44733736d9b0464c",
+      "input_digest": "71644b63658ffa3aab999748d3d7b31c452b5038a44abee2819c6ea27f2c2c03",
       "reason": "inputs unchanged, but no baseline result"
     },
     {
@@ -330,7 +319,7 @@
       "workflow": "packages.yml",
       "candidate_saving": true,
       "decision": "run",
-      "input_digest": "4db6eb35f941ed8bfdce521073fb4e58337aecb344504c1a44733736d9b0464c",
+      "input_digest": "71644b63658ffa3aab999748d3d7b31c452b5038a44abee2819c6ea27f2c2c03",
       "reason": "inputs unchanged, but no baseline result"
     },
     {
@@ -338,7 +327,7 @@
       "workflow": "packages.yml",
       "candidate_saving": true,
       "decision": "run",
-      "input_digest": "4db6eb35f941ed8bfdce521073fb4e58337aecb344504c1a44733736d9b0464c",
+      "input_digest": "71644b63658ffa3aab999748d3d7b31c452b5038a44abee2819c6ea27f2c2c03",
       "reason": "inputs unchanged, but no baseline result"
     },
     {
@@ -346,7 +335,7 @@
       "workflow": "packages.yml",
       "candidate_saving": true,
       "decision": "run",
-      "input_digest": "4db6eb35f941ed8bfdce521073fb4e58337aecb344504c1a44733736d9b0464c",
+      "input_digest": "71644b63658ffa3aab999748d3d7b31c452b5038a44abee2819c6ea27f2c2c03",
       "reason": "inputs unchanged, but no baseline result"
     },
     {
@@ -354,7 +343,7 @@
       "workflow": "packages.yml",
       "candidate_saving": true,
       "decision": "run",
-      "input_digest": "4db6eb35f941ed8bfdce521073fb4e58337aecb344504c1a44733736d9b0464c",
+      "input_digest": "71644b63658ffa3aab999748d3d7b31c452b5038a44abee2819c6ea27f2c2c03",
       "reason": "inputs unchanged, but no baseline result"
     },
     {
@@ -362,7 +351,7 @@
       "workflow": "packages.yml",
       "candidate_saving": true,
       "decision": "run",
-      "input_digest": "4db6eb35f941ed8bfdce521073fb4e58337aecb344504c1a44733736d9b0464c",
+      "input_digest": "71644b63658ffa3aab999748d3d7b31c452b5038a44abee2819c6ea27f2c2c03",
       "reason": "inputs unchanged, but no baseline result"
     },
     {
@@ -370,7 +359,7 @@
       "workflow": "packages.yml",
       "candidate_saving": true,
       "decision": "run",
-      "input_digest": "4db6eb35f941ed8bfdce521073fb4e58337aecb344504c1a44733736d9b0464c",
+      "input_digest": "71644b63658ffa3aab999748d3d7b31c452b5038a44abee2819c6ea27f2c2c03",
       "reason": "inputs unchanged, but no baseline result"
     },
     {
@@ -382,8 +371,8 @@
     }
   ],
   "savings": {
-    "checks": 32,
+    "checks": 21,
     "runner_minutes": null,
-    "unmeasured_checks": 32
+    "unmeasured_checks": 21
   }
 }
