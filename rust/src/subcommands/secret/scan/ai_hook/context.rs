@@ -48,7 +48,7 @@ pub fn headers(raw: &Value, tool: Option<Tool>) -> Vec<Header> {
         ("GGShield-Tool-Name", tool_name),
         ("GGShield-Tool-Class", tool_class(tool, tool_name)),
         ("GGShield-MCP-Server", &mcp_server(tool_name)),
-        // Cursor names its session a conversation.
+        // Grok Build names its session a conversation.
         (
             "GGShield-Session-Id",
             first_str(raw, &["session_id", "conversation_id"]),

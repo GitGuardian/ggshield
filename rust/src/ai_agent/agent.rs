@@ -29,6 +29,8 @@ pub enum Agent {
     ClaudeCode,
     Codex,
     Copilot,
+    /// Grok Build, formerly Cursor, and the legacy Cursor CLI.
+    #[value(alias = "grok-build")]
     Cursor,
     Junie,
     Kiro,
@@ -94,7 +96,7 @@ impl Agent {
             Agent::ClaudeCode => "Claude Code",
             Agent::Codex => "Codex",
             Agent::Copilot => "Copilot CLI",
-            Agent::Cursor => "Cursor",
+            Agent::Cursor => "Grok Build",
             Agent::Junie => "Junie CLI",
             Agent::Kiro => "Kiro",
             Agent::Vibe => "Mistral Vibe",
@@ -393,6 +395,20 @@ mod tests {
     use tempfile::{TempDir, tempdir};
 
     use super::*;
+
+    /// GIVEN `grok-build`, the current name of Cursor's desktop app
+    /// WHEN it is given as an assistant on the command line
+    /// THEN it selects Cursor, which keeps its `cursor` id and is shown as Grok Build.
+    #[test]
+    fn grok_build_is_an_alias_of_cursor() {
+        assert_eq!(Agent::from_str("grok-build", false), Ok(Agent::Cursor));
+        assert_eq!(Agent::Cursor.name(), "cursor");
+        assert_eq!(Agent::Cursor.display_name(), "Grok Build");
+        assert_eq!(
+            serde_json::to_value(Agent::Cursor).expect("serialized"),
+            json!("cursor")
+        );
+    }
 
     /// A temporary folder with a ggshield executable, and the hook command that
     /// runs it.
