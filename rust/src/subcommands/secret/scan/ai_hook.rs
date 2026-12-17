@@ -583,6 +583,8 @@ fn scan_payloads(
                 continue;
             }
             if found.is_none() {
+                // The block message quotes this document around each match.
+                payloads[item.index].content = item.document.content.clone();
                 found = Some((item.index, result.secrets));
             } else if result.secrets.iter().any(message::is_valid) {
                 valid_elsewhere = true;
@@ -659,6 +661,8 @@ fn scannable(config: &config::Config, payload: &mut Payload) -> Option<(String, 
             return Some((content, payload.identifier.clone()));
         }
     }
+    // The document is not a slice of the file, so no line of it is offset.
+    payload.read_range = None;
     Some((
         std::mem::take(&mut payload.content),
         payload.identifier.clone(),
@@ -1801,12 +1805,14 @@ mod tests {
             agent: payload::Agent::Claude,
             cwd: String::new(),
             raw: serde_json::Value::Object(Default::default()),
-            read_range: None,
+            read_range: Some((200, None)),
         };
         assert_eq!(
             scannable(&offline_config(), &mut p),
             Some(("inline".into(), "/nonexistent/nope.txt".into()))
         );
+        // The inline content is not a slice: the block message offsets no line.
+        assert_eq!(p.read_range, None);
     }
 
     /// GIVEN a Read payload pointing at a real text file

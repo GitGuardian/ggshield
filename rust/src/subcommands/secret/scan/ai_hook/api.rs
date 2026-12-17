@@ -130,7 +130,7 @@ pub struct Secret {
     pub matches: Vec<Match>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
 pub struct Match {
     #[serde(rename = "match")]
     pub value: String,
@@ -138,6 +138,19 @@ pub struct Match {
     // sorted by match_type. The wire field is `type`.
     #[serde(rename = "type")]
     pub match_type: String,
+    // Character indices into the document, `index_end` inclusive.
+    #[serde(default, deserialize_with = "position")]
+    pub index_start: Option<usize>,
+    #[serde(default, deserialize_with = "position")]
+    pub index_end: Option<usize>,
+}
+
+/// A position the message cannot use reads as absent: failing the whole response
+/// over it would let the event through unscanned.
+fn position<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<usize>, D::Error> {
+    Ok(Option::<Value>::deserialize(deserializer)?
+        .and_then(|value| value.as_u64())
+        .and_then(|n| usize::try_from(n).ok()))
 }
 
 #[derive(Debug, Deserialize)]
@@ -1048,6 +1061,20 @@ mod tests {
          "matches": [{"match": "AKIAsomething", "type": "client_id"},
                      {"match": "s3cr3t", "type": "client_secret"}]}]}]"#;
 
+    /// GIVEN match positions, one valid and one the message cannot use
+    /// WHEN the scan result is parsed
+    /// THEN the valid one is kept, the other reads as absent and the break stays.
+    #[test]
+    fn an_unusable_match_position_reads_as_absent() {
+        let secrets = parse(
+            r#"[{"policy_breaks": [{"policy": "Secrets detection", "type": "AWS Keys",
+             "matches": [{"match": "AKIAsomething", "type": "client_id",
+                          "index_start": 3, "index_end": -1}]}]}]"#,
+        );
+        let m = &secrets[0][0].matches[0];
+        assert_eq!((m.index_start, m.index_end), (Some(3), None));
+    }
+
     /// GIVEN a policy break with two matches
     /// WHEN `ignored_matches` holds either one match value or the break's ignore sha
     /// THEN the break is dropped.
@@ -1063,10 +1090,12 @@ mod tests {
             Match {
                 value: "AKIAsomething".into(),
                 match_type: "client_id".into(),
+                ..Default::default()
             },
             Match {
                 value: "s3cr3t".into(),
                 match_type: "client_secret".into(),
+                ..Default::default()
             },
         ]);
         let by_sha = SecretConfig {
@@ -1085,20 +1114,24 @@ mod tests {
             Match {
                 value: "b".into(),
                 match_type: "client_secret".into(),
+                ..Default::default()
             },
             Match {
                 value: "a".into(),
                 match_type: "client_id".into(),
+                ..Default::default()
             },
         ]);
         let b = ignore_sha(&[
             Match {
                 value: "a".into(),
                 match_type: "client_id".into(),
+                ..Default::default()
             },
             Match {
                 value: "b".into(),
                 match_type: "client_secret".into(),
+                ..Default::default()
             },
         ]);
         assert_eq!(a, b);

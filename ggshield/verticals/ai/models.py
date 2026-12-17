@@ -225,9 +225,13 @@ class HookPayload:
                             # Unreadable or undecodable: let the scanner skip it
                             # and say why, rather than deciding here.
                             pass
+                    # The document is not a slice of the file, so no line of it
+                    # is offset.
+                    self.read_range = None
                     return file
             except (OSError, ValueError):
                 pass
+        self.read_range = None
         return StringScannable(url=self.identifier, content=self.content)
 
     @property
