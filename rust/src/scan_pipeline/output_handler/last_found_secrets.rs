@@ -38,11 +38,7 @@ impl OutputHandler for LastFoundSecretsOutputHandler {
     }
 
     fn process_scan(self, _summary: &Summary) -> Result<(), Error> {
-        if Path::new(LAST_FOUND_SECRETS_PATH).is_file()
-            && let Err(error) = add_to_gitignore()
-        {
-            warn!("the last found secrets could not be added to the .gitignore: {error}");
-        }
+        add_earlier_file_to_gitignore();
         let mut found_secrets = self.found_secrets;
         let mut ignore_shas = HashSet::new();
         found_secrets.retain(|found| ignore_shas.insert(found.value.clone()));
@@ -58,6 +54,31 @@ impl OutputHandler for LastFoundSecretsOutputHandler {
             warn!("the last found secrets could not be saved: {error}");
         }
         Ok(())
+    }
+}
+
+/// Adds a `.cache_ggshield` that an earlier scan wrote to `.gitignore`, and leaves
+/// the file itself unchanged. A failed write is logged only.
+pub struct ReadOnlyLastFoundSecretsOutputHandler;
+
+impl OutputHandler for ReadOnlyLastFoundSecretsOutputHandler {
+    fn on_event(&mut self, _event: &ScanEvent) -> Result<(), Error> {
+        Ok(())
+    }
+
+    fn process_scan(self, _summary: &Summary) -> Result<(), Error> {
+        add_earlier_file_to_gitignore();
+        Ok(())
+    }
+}
+
+/// Adds `.cache_ggshield` to `.gitignore` if an earlier scan wrote it. A failed
+/// write is logged only.
+fn add_earlier_file_to_gitignore() {
+    if Path::new(LAST_FOUND_SECRETS_PATH).is_file()
+        && let Err(error) = add_to_gitignore()
+    {
+        warn!("the last found secrets could not be added to the .gitignore: {error}");
     }
 }
 
@@ -172,6 +193,37 @@ mod tests {
 
         let content = read_file(root.path().join(".gitignore")).ok();
         assert_eq!(content.as_deref(), expected);
+    }
+
+    /// GIVEN a repository, with or without a `.cache_ggshield` of an earlier scan
+    /// WHEN a scan with a secret finishes with the handler that does not write it
+    /// THEN only an earlier file is added to the `.gitignore`, and the file is
+    /// unchanged.
+    #[parameterized(
+        earlier_file = { Some("{}"), Some("\n# Added by ggshield\n.cache_ggshield\n") },
+        no_file = { None, None },
+    )]
+    fn the_read_only_handler_only_ignores_an_earlier_file(
+        earlier: Option<&str>,
+        expected: Option<&str>,
+    ) {
+        let root = tempdir().expect("tempdir");
+        create_dir_all(root.path().join(".git")).expect("repository");
+        if let Some(content) = earlier {
+            write_files(root.path(), &[(LAST_FOUND_SECRETS_PATH, content)]);
+        }
+        let mut handler = ReadOnlyLastFoundSecretsOutputHandler;
+        let scanned = scanned("doc-1", vec![secret("AWS Keys", "a1")]);
+        handler
+            .on_event(&ScanEvent::Scanned(scanned))
+            .expect("event");
+
+        in_directory(root.path(), || handler.process_scan(&Summary::default())).expect("finished");
+
+        let gitignore = read_file(root.path().join(".gitignore")).ok();
+        assert_eq!(gitignore.as_deref(), expected);
+        let last_found_secrets = read_file(root.path().join(LAST_FOUND_SECRETS_PATH)).ok();
+        assert_eq!(last_found_secrets.as_deref(), earlier);
     }
 
     /// GIVEN scanned documents with secrets, two of them with the same hash, or none

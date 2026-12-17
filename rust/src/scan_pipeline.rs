@@ -5,6 +5,8 @@
 //! passes each event to the output handler. `output_handlers` returns the usual
 //! handlers: the one that shows progress, the one that updates `.cache_ggshield` and
 //! the one that writes the report in the format of the config.
+//! `read_only_output_handlers` returns them for a scan that does not write
+//! `.cache_ggshield`.
 
 #![allow(dead_code, reason = "some items have no user until more commands scan")]
 
