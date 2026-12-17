@@ -58,6 +58,7 @@ record_api: false # optional: api_calls.yaml is hand-written, see below
 browser: # optional: the harness answers a web login, see "OAuth logins"
   code: contract-test-code
 skip_on_windows: hidden prompts read the console on Windows # optional
+only_on_windows: click expands wildcards on Windows only # optional
 program: git # optional: runs `git <command>` instead of ggshield, see "Git hooks"
 ```
 
@@ -199,6 +200,11 @@ of `--method token`, the code of `--method oob`) read stdin instead of waiting
 for the developer. On Windows, they read the console instead: tests marked with
 `skip_on_windows: <reason>` in `test.yaml` (those that reach a hidden prompt)
 are skipped there.
+
+Tests marked with `only_on_windows: <reason>` record behaviour that exists only
+on Windows, such as click expanding wildcards in the arguments: they are
+skipped elsewhere. Recording refuses to run on Windows, so write their
+`api_calls.yaml` and `expected/` by hand (`record_api: false`).
 
 ## Comparing
 
