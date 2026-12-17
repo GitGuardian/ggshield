@@ -1,0 +1,14 @@
+  ✓ Authentication — token reaches GitGuardian
+  ✓ AI hooks — no AI coding assistants detected
+  ✓ AI hook activity — no AI coding assistants detected
+  - Git hooks — skipped: unable to find git executable in PATH/PATHEXT
+      ↳ fix: Install git and run the command again.
+  - Git hook precedence — skipped: unable to find git executable in PATH/PATHEXT
+      ↳ fix: Install git and run the command again.
+  ✓ Scope `scan` — required by the AI and git hooks
+  ✗ Scope `honeytokens:write` — honeytoken protection: needs the honeytoken product, and the Manager role for a personal access token
+      ↳ fix: on a workspace with the honeytoken product, as a Manager: use a token that has the `honeytokens:write` scope (run `ggshield auth logout` then `ggshield auth login --scopes honeytokens:write`, or create a service-account token)
+  ✗ Scope `ai-discover:send` — AI agent discovery upload: available on every plan
+      ↳ fix: use a token that has the `ai-discover:send` scope (run `ggshield auth logout` then `ggshield auth login`, or create a service-account token)
+
+2 check(s) failed — see the suggested fixes above.

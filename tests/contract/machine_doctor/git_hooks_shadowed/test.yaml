@@ -1,0 +1,8 @@
+# The current repository sets its own core.hooksPath, which takes precedence
+# over the global one: the precedence check fails.
+setup:
+  - ['git', 'init']
+  - ['git', 'config', 'core.hooksPath', '.husky']
+command: ['machine', 'doctor']
+env:
+  GG_SYSTEM_DATA_DIR: '{{data}}/system'

@@ -1,0 +1,5 @@
+# The hook command points at a ggshield that does not exist: the hook is not
+# counted as configured.
+command: ['machine', 'doctor']
+env:
+  GG_SYSTEM_DATA_DIR: '{{data}}/system'

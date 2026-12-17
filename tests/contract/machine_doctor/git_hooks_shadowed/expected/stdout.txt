@@ -1,0 +1,11 @@
+  ✓ Authentication — token reaches GitGuardian
+  ✓ AI hooks — no AI coding assistants detected
+  ✓ AI hook activity — no AI coding assistants detected
+  ✓ Git hooks — pre-commit and pre-push configured in {{data}}/git-hooks
+  ✗ Git hook precedence — core.hooksPath points to {{work}}/.husky (e.g. Husky/lefthook) — git uses it instead, so ggshield's hook will NOT run in this context
+      ↳ fix: integrate ggshield into that hook manager, or unset the overriding core.hooksPath; commits are still scanned server-side by GitGuardian
+  ✓ Scope `scan` — required by the AI and git hooks
+  ✓ Scope `honeytokens:write` — honeytoken protection: needs the honeytoken product, and the Manager role for a personal access token
+  ✓ Scope `ai-discover:send` — AI agent discovery upload: available on every plan
+
+1 check(s) failed — see the suggested fixes above.

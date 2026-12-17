@@ -1,0 +1,5 @@
+# Claude Code's settings hold the ggshield hook for one event only: partial,
+# the missing events are listed.
+command: ['machine', 'doctor']
+env:
+  GG_SYSTEM_DATA_DIR: '{{data}}/system'

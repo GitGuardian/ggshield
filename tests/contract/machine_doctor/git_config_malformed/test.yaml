@@ -1,0 +1,4 @@
+# The global git config cannot be parsed.
+command: ['machine', 'doctor']
+env:
+  GG_SYSTEM_DATA_DIR: '{{data}}/system'
