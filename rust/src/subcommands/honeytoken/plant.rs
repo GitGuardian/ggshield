@@ -13,9 +13,8 @@ use crate::cli::{CommandInfo, GGShield};
 use crate::config::Sources;
 use crate::error::{Cause, Error};
 use crate::exit_code::{ExitCode, ExitCodePolicy, Failure};
-use crate::honeytoken::{
-    Counts, HoneytokenType, Privilege, ReconcileRequest, Target, reconcile, resolve_targets,
-};
+use crate::honeytoken::{HoneytokenType, ReconcileRequest, reconcile_targets};
+use crate::machine_users::{Privilege, Target, resolve_targets};
 use crate::output::Output;
 use crate::subcommands::build_config_and_services;
 use crate::telemetry::Telemetry;
@@ -153,36 +152,14 @@ fn run_command(
         force: args.force,
         remove_only: args.remove_only,
     };
-    let privilege = Privilege::current();
-    let mut failures = Vec::new();
-    for target in &targets {
-        let reconciliation = reconcile(&client, target, &request, privilege, &services.ui);
-        for unavailable in &reconciliation.unavailable_types {
-            output.text(&format!(
-                "[{}] {} honeytokens are not available on this workspace, skipped ({})",
-                target.username,
-                unavailable.honeytoken_type.as_str(),
-                unavailable.error
-            ))?;
-        }
-        if let Some(counts) = reconciliation.counts {
-            let user = &target.username;
-            let results = format!(
-                "{} written, {} skipped, {} removed",
-                counts.written, counts.skipped, counts.removed
-            );
-            let suppressed = suppressed_writes(counts);
-            if counts.failed == 0 {
-                output.text(&format!("[{user}] reconciled — {results}{suppressed}"))?;
-            } else {
-                services.ui.info(format_args!(
-                    "[{user}] reconciled with {} failure(s) ({results}){suppressed}",
-                    counts.failed
-                ));
-            }
-        }
-        failures.extend(reconciliation.failures);
-    }
+    let failures = reconcile_targets(
+        &client,
+        &targets,
+        &request,
+        Privilege::current(),
+        &output,
+        &services.ui,
+    )?;
     if failures.is_empty() {
         Ok(ExitCode::Success)
     } else {
@@ -208,15 +185,4 @@ fn target_list(targets: &[Target], honeytoken_type: Option<HoneytokenType>) -> S
         ));
     }
     text
-}
-
-/// Returns the note on the writes that `--remove-only` skipped, if any.
-fn suppressed_writes(counts: Counts) -> String {
-    if counts.suppressed == 0 {
-        return String::new();
-    }
-    format!(
-        " (remove-only: {} planting action(s) skipped)",
-        counts.suppressed
-    )
 }

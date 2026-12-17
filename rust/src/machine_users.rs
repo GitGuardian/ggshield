@@ -1,4 +1,5 @@
-//! The users of this machine that honeytokens are planted for.
+//! The users of this machine that `honeytoken plant` and `machine setup` work
+//! for, and whether the process runs as root.
 
 use std::collections::HashSet;
 #[cfg(unix)]
@@ -13,8 +14,6 @@ use gg_machine_info::{Hostname, MachineId, User};
 use gitguardian_api::api::v1::endpoint_deployment::MachineInfo;
 
 use crate::error::{Cause, Error};
-use crate::honeytoken::error::UnknownUser;
-use crate::honeytoken::secure_file::Ownership;
 
 /// The directories under which homes of people, rather than of services, are.
 const USER_HOME_ROOTS: [&str; 7] = [
@@ -45,31 +44,22 @@ impl Privilege {
     }
 }
 
-/// A user that honeytokens are planted for.
+/// A user of this machine that a command works for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Target {
     /// The name of the user, as sent to the API.
     pub username: String,
-    /// The home directory of the user, under which the files are written.
+    /// The home directory of the user.
     pub home: PathBuf,
     /// The user id, known when the user comes from the user database.
     pub uid: Option<u32>,
 }
 
 impl Target {
-    /// Returns who the files written for the target must belong to: `None`
-    /// unless the process runs as root.
-    pub fn ownership(&self, privilege: Privilege) -> Option<Ownership> {
-        match privilege {
-            Privilege::Root => Some(Ownership { uid: self.uid }),
-            Privilege::User => None,
-        }
-    }
-
-    /// Returns the machine and the user that the deployments of the target are
-    /// for. When the operating system gives no hostname, it is `unknown`. When
-    /// the machine id can be neither read nor stored, a random one is sent, as
-    /// Python does.
+    /// Returns the machine and the user that GitGuardian records the deployments
+    /// of the target for. The hostname is `unknown` when the operating system
+    /// gives none. When the machine ID can be neither read nor stored, a random
+    /// one is sent, as Python does.
     pub fn machine_info(&self) -> MachineInfo {
         MachineInfo {
             machine_id: MachineId::current().to_string(),
@@ -80,7 +70,7 @@ impl Target {
     }
 }
 
-/// Returns the users to plant honeytokens for.
+/// Returns the users to work for.
 ///
 /// With `user_dir`, the target is the user `user`, or the current user, at that
 /// home. With `user` alone, it is that user of the user database. As root on
@@ -121,6 +111,11 @@ pub fn resolve_targets(user: Option<&str>, user_dir: Option<&Path>) -> Result<Ve
         uid: None,
     }])
 }
+
+/// A `--user` that the machine does not know.
+#[derive(Debug, thiserror::Error)]
+#[error("could not resolve home directory for user '{0}'")]
+pub struct UnknownUser(pub String);
 
 /// Returns the users whose home looks like the home of a person, sorted by name.
 fn user_homes() -> Vec<Target> {

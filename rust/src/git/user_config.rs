@@ -33,9 +33,34 @@ impl UserConfig<'_> {
 
     /// Sets `key` to `value` in the global git config.
     pub fn set_global_value(&self, key: &str, value: &OsStr) -> Result<(), GitError> {
+        self.set_value("--global", key, value)
+    }
+
+    /// The value of `key` in the system git config, or `None` if it is unset.
+    /// An unset key is a normal answer, and a failed git call is an error.
+    pub fn system_value(&self, key: &str) -> Result<Option<String>, GitError> {
+        config_value(self.runner.run(["config", "--system", "--get", key]))
+    }
+
+    /// Sets `key` to `value` in the system git config.
+    pub fn set_system_value(&self, key: &str, value: &OsStr) -> Result<(), GitError> {
+        self.set_value("--system", key, value)
+    }
+
+    /// The value of `key` that git uses in the current directory: from the
+    /// config of its repository, if any, else the global config, else the system
+    /// config. `None` if it is unset.
+    /// An unset key is a normal answer, and a failed git call is an error.
+    pub fn value(&self, key: &str) -> Result<Option<String>, GitError> {
+        config_value(self.runner.run(["config", "--get", key]))
+    }
+
+    /// Sets `key` to `value` in the config file of `scope`, `--global` or
+    /// `--system`.
+    fn set_value(&self, scope: &str, key: &str, value: &OsStr) -> Result<(), GitError> {
         self.runner.run([
             OsStr::new("config"),
-            OsStr::new("--global"),
+            OsStr::new(scope),
             OsStr::new(key),
             value,
         ])?;

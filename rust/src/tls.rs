@@ -51,11 +51,33 @@ pub fn agent(
     ca_bundle: Option<&Path>,
     timeout: Duration,
 ) -> Result<Agent, TlsError> {
-    let config = ureq::Agent::config_builder()
+    build_agent(insecure, ca_bundle, timeout, true)
+}
+
+/// Returns an agent as `agent` does, that returns a redirect as a response
+/// instead of following it.
+pub fn agent_without_redirects(
+    insecure: bool,
+    ca_bundle: Option<&Path>,
+    timeout: Duration,
+) -> Result<Agent, TlsError> {
+    build_agent(insecure, ca_bundle, timeout, false)
+}
+
+fn build_agent(
+    insecure: bool,
+    ca_bundle: Option<&Path>,
+    timeout: Duration,
+    follow_redirects: bool,
+) -> Result<Agent, TlsError> {
+    let mut config = ureq::Agent::config_builder()
         .http_status_as_error(false)
         .timeout_connect(Some(timeout))
         .timeout_per_read(Some(timeout))
         .timeout_per_write(Some(timeout));
+    if !follow_redirects {
+        config = config.max_redirects(0);
+    }
     if insecure && ca_bundle.is_none() {
         let tls = TlsConfig::builder().disable_verification(true).build();
         return Ok(ureq::Agent::new_with_config(config.tls_config(tls).build()));
@@ -428,6 +450,32 @@ mod tests {
             error.to_string().contains("UnknownIssuer"),
             "unexpected error: {error}"
         );
+    }
+
+    /// GIVEN a server that answers with a redirect
+    /// WHEN an agent without redirects calls it
+    /// THEN the redirect is the response
+    #[test]
+    fn an_agent_without_redirects_returns_the_redirect() {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+        let url = format!("http://{}/", listener.local_addr().expect("addr"));
+        std::thread::spawn(move || {
+            for mut tcp in listener.incoming().flatten() {
+                let mut reader = BufReader::new(&mut tcp);
+                let mut line = String::new();
+                while reader.read_line(&mut line).is_ok_and(|n| n > 0) && line != "\r\n" {
+                    line.clear();
+                }
+                let _ = tcp.write_all(
+                    b"HTTP/1.1 302 Found\r\nLocation: /moved\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                );
+            }
+        });
+        let agent = agent_without_redirects(false, None, TIMEOUT).expect("agent");
+
+        let response = agent.get(&url).call().expect("request");
+
+        assert_eq!(response.status(), 302);
     }
 
     /// GIVEN `insecure` and an invalid CA bundle path

@@ -19,7 +19,7 @@ use gitguardian_client::Error as ClientError;
 use gitguardian_client::ureq::Client;
 use tracing::warn;
 
-use crate::cli::CommandInfo;
+use crate::cli::{CommandInfo, InstanceArgs};
 use crate::config::{ApiKey, Config, Setting, Sources};
 use crate::error::{Cause, Error};
 use crate::exit_code::ExitCode;
@@ -43,6 +43,8 @@ const TOKEN_NOT_HELD: &str = "GitGuardian already issued a machine access token 
 /// The arguments of `ggshield machine enroll`.
 #[derive(Debug, Args)]
 pub struct EnrollArgs {
+    #[command(flatten)]
+    instance: InstanceArgs,
     /// Print help
     #[arg(short, long, action = ArgAction::Help)]
     help: Option<bool>,

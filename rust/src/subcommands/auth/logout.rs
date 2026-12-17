@@ -35,6 +35,9 @@ pub struct LogoutArgs {
     /// Remove the token from the configuration without revoking it.
     #[arg(long, overrides_with = "revoke")]
     no_revoke: bool,
+    /// URL of the instance to logout from.
+    #[arg(long, value_name = "URL")]
+    instance: Option<DashboardUrl>,
     /// Remove authentication for all instances.
     #[arg(long)]
     all: bool,

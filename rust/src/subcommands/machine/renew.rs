@@ -15,7 +15,7 @@ use gitguardian_api::http::StatusCode;
 use gitguardian_api::models::api_token::r#type::ApiTokenType;
 use gitguardian_client::Error as ClientError;
 
-use crate::cli::CommandInfo;
+use crate::cli::{CommandInfo, InstanceArgs};
 use crate::config::Config;
 use crate::error::{Cause, ENROLL_AGAIN, Error};
 use crate::exit_code::ExitCode;
@@ -34,6 +34,8 @@ const RENEWAL_RETRY_WINDOW: Duration = Duration::from_secs(180);
 /// The arguments of `ggshield machine renew`.
 #[derive(Debug, Args)]
 pub struct RenewArgs {
+    #[command(flatten)]
+    instance: InstanceArgs,
     /// Print help
     #[arg(short, long, action = ArgAction::Help)]
     help: Option<bool>,
