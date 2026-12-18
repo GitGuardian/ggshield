@@ -69,6 +69,38 @@ scripts/ci/ci_baseline.py report shadow.json
 The gate plans with `plan_checks.py` from `main` when it runs. A run whose workflow predates a check
 the planner now expects shows that check as failed, as `gate red, legacy green`.
 
+`report` merges several snapshots, a later one replacing the same run. `--min-sample N` prints
+`insufficient data` for any group with fewer than N values. `--git-dir` takes a clone with
+`origin/main`: a gate red on a revision that started before a planner change landed and was judged
+after it counts as `plan changed under the run`. `--fail-on-false-green DATE` exits 1 when the gate
+is green on a revision started since DATE that the legacy checks block.
+
+### Monitoring
+
+The `CI monitor` workflow (`ci-monitor.yml`) runs daily at 05:17 UTC and on demand. It collects the
+previous two UTC days into a `ci-snapshot-YYYY-MM-DD` artifact kept 35 days, named for the later
+day, so runs unfinished at one collection are complete in the next. It then reports the last 7 daily
+snapshots in its job summary, with groups under 10 values reported as insufficient data. It
+downloads earlier snapshots only from scheduled or dispatched runs of `ci-monitor.yml` on `main`
+(`ci_baseline.py snapshots`), since a fork pull request can run a changed workflow that uploads an
+artifact of the same name. A day without a snapshot is named in the summary and left out. It reads
+the API only, runs no pull request code and starts no other workflow. The token allows about 1,000
+calls an hour for the repository, shared with the `CI gate`, so the collector stops at 400 remaining
+and waits for the next window. A day collected costs about one call per workflow run, pull request
+and head; the busiest day since November had 576 runs.
+
+To reproduce a report, download the snapshots from the workflow's runs and run the same command:
+
+```
+gh run download <run id> --repo GitGuardian/ggshield --dir snapshots
+scripts/ci/ci_baseline.py report snapshots/*/*.json --git-dir . --min-sample 10
+```
+
+The job fails when the gate is green on a revision of the previous day that the legacy checks
+block, so each miss fails one run. That miss keeps the
+legacy checks authoritative: compare the two on the listed revision, fix the planner or the gate,
+and add a test for the case before going on with the rollout.
+
 Its tests run with the unit tests: `uv run pytest tests/unit/scripts/test_ci_baseline.py`.
 
 ## create-ghe-environment

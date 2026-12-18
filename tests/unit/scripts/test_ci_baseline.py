@@ -1,4 +1,6 @@
 import json
+import os
+import subprocess
 import urllib.error
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -912,3 +914,157 @@ def test_shadow_pairs_once_the_gate_is_a_required_check():
 
     assert (rev["legacy_verdict"], rev["required_s"]) == ("success", 100)
     assert "paired 1 (target 30)" in ci_baseline.report(snap)
+
+
+def test_merge_keeps_the_latest_snapshot_of_each_run():
+    """Daily snapshots overlap: a run still going in one is complete in the next."""
+    running = run("CI", "a", 0, [job("Lint package", 0, 5, None)], status="in_progress")
+    done = run("CI", "a", 0, [job("Lint package", 0, 5, 100)])
+    first, second = snapshot([running]), snapshot([done])
+    second["since"], second["until"] = at(86400), at(2 * 86400)
+    first["gate"], second["gate"] = {}, {"a": gate_status("success")}
+
+    merged = ci_baseline.merge([first, second])
+
+    assert merged["runs"] == [done]
+    assert (merged["since"], merged["until"]) == (at(0), at(2 * 86400))
+    assert merged["gate"] == {"a": gate_status("success")}
+
+
+def test_report_marks_small_groups_as_insufficient_data():
+    text = ci_baseline.report(snapshot(six_workflows("a")), min_sample=2)
+    assert "  last applicable job     n=1    insufficient data" in text
+    assert "insufficient data" not in ci_baseline.report(snapshot(six_workflows("a")))
+
+
+def test_shadow_tells_a_planner_change_from_a_real_red():
+    """
+    GIVEN two revisions the gate failed while the legacy checks passed
+    WHEN the planner changed on main after the first started and before the gate judged it
+    THEN only the first counts as a red the plan change caused
+    """
+    snap = snapshot(six_workflows("old") + six_workflows("new", 1000))
+    snap["gate"] = {
+        "old": gate_status("failure", "1 failed: ci/new_job", 500),
+        "new": gate_status("failure", "1 failed: perfbench/benchmark", 1500),
+    }
+    text = ci_baseline.report(snap, plan_changes=[at(300)])
+
+    assert "gate red, legacy green 2 (plan changed under the run 1)" in text
+    assert "PR #1 old (plan changed under the run) 1 failed: ci/new_job" in text
+    assert "PR #1 new 1 failed: perfbench/benchmark" in text
+
+
+def test_plan_changes_are_the_merge_times_in_utc(tmp_path: Path):
+    def git(*args: str, date: str = "2026-12-18T09:50:35+01:00") -> None:
+        env = {
+            "GIT_COMMITTER_DATE": date,
+            "GIT_AUTHOR_DATE": date,
+            # A developer's commit.gpgsign or hooks must not apply
+            "GIT_CONFIG_GLOBAL": os.devnull,
+            "GIT_CONFIG_SYSTEM": os.devnull,
+        }
+        subprocess.run(
+            [
+                "git",
+                "-C",
+                str(tmp_path),
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@t",
+                *args,
+            ],
+            check=True,
+            capture_output=True,
+            env={**os.environ, **env},
+        )
+
+    git("init", "-q", "-b", "main")
+    (tmp_path / "README").write_text("x")
+    git("add", "README")
+    git("commit", "-q", "-m", "start", date="2026-12-01T00:00:00Z")
+    planner = tmp_path / ci_baseline.PLANNER
+    planner.parent.mkdir(parents=True)
+    planner.write_text("x")
+    git("add", ".")
+    git("commit", "-q", "-m", "planner")
+
+    assert ci_baseline.plan_changes(str(tmp_path), "main") == ["2026-12-18T08:50:35Z"]
+
+
+def test_report_fails_on_a_false_green(tmp_path: Path):
+    snap = snapshot(
+        six_workflows("a", ci_jobs=[job("Lint package", 0, 5, 100, "failure")])
+    )
+    snap["gate"] = {"a": gate_status("success")}
+    path = tmp_path / "snap.json"
+    path.write_text(json.dumps(snap))
+
+    assert ci_baseline.main(["report", str(path)]) == 0
+    assert ci_baseline.main(["report", str(path), "--fail-on-false-green", at(0)]) == 1
+    # A miss reported on an earlier day fails that day's run only
+    assert ci_baseline.main(["report", str(path), "--fail-on-false-green", at(1)]) == 0
+
+
+def test_snapshots_come_only_from_the_monitor_runs_on_main():
+    """
+    GIVEN newer runs that upload a snapshot artifact without being the scheduled monitor
+    WHEN choosing where to download each snapshot from
+    THEN only scheduled or dispatched runs of ci-monitor.yml on main in this repository count
+    """
+
+    def monitor_run(run_id, **overrides):
+        return {
+            "id": run_id,
+            "event": "schedule",
+            "path": ".github/workflows/ci-monitor.yml",
+            "head_branch": "main",
+            "head_repository": {"full_name": "o/r"},
+            **overrides,
+        }
+
+    forged = [
+        monitor_run(9, event="pull_request", head_repository={"full_name": "fork/r"}),
+        monitor_run(8, event="pull_request"),
+        monitor_run(7, head_repository={"full_name": "fork/r"}),
+        monitor_run(6, head_branch="topic"),
+        monitor_run(5, path=".github/workflows/other.yml"),
+    ]
+    trusted = [monitor_run(4, event="workflow_dispatch"), monitor_run(3)]
+
+    def artifacts(*names, expired=False):
+        return {"artifacts": [{"name": n, "expired": expired} for n in names]}
+
+    pages = {
+        "/repos/o/r/actions/workflows/ci-monitor.yml/runs?branch=main&per_page=50": {
+            "data": {"workflow_runs": forged + trusted},
+            "next": None,
+        },
+        "/repos/o/r/actions/runs/4/artifacts": {
+            "data": artifacts("ci-snapshot-2", "ci-snapshot-old", expired=False),
+            "next": None,
+        },
+        "/repos/o/r/actions/runs/3/artifacts": {
+            "data": artifacts("ci-snapshot-1"),
+            "next": None,
+        },
+    }
+    pages.update(
+        {
+            f"/repos/o/r/actions/runs/{run['id']}/artifacts": {
+                "data": artifacts("ci-snapshot-1", "ci-snapshot-2", "ci-snapshot-3"),
+                "next": None,
+            }
+            for run in forged
+        }
+    )
+    get, calls = replay(pages)
+
+    found = ci_baseline.snapshot_runs(
+        get, "o/r", ["ci-snapshot-1", "ci-snapshot-2", "ci-snapshot-3"]
+    )
+
+    assert found == {"ci-snapshot-2": 4, "ci-snapshot-1": 3}
+    # The artifacts of untrusted runs are never even listed
+    assert not any(f"/runs/{run['id']}/" in url for run in forged for url in calls)

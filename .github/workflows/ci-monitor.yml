@@ -1,0 +1,83 @@
+name: CI monitor
+
+# Reports how long pull requests wait for CI, and how the shadow `CI passed`
+# gate compares with the legacy required checks (scripts/ci/ci_baseline.py).
+# It only reads the API: each day it collects the previous two UTC days into a
+# snapshot artifact, then reports the last 7 daily snapshots together.
+# See scripts/README.md for what to do when it fails.
+
+on:
+  schedule:
+    - cron: '17 5 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: ci-monitor
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  report:
+    name: CI monitor
+    runs-on: ubuntu-22.04
+    # The collector waits for the next rate limit window rather than go below its floor.
+    timeout-minutes: 150
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+      statuses: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # origin/main with its history, for the times the planner changed.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Collect the previous two days
+        # The day before is collected again, so runs unfinished at the last
+        # collection are complete in this snapshot, which replaces them.
+        # The token allows about 1,000 calls an hour for the repository, shared
+        # with the CI gate: the collector leaves it at least 400.
+        run: |
+          day=$(date -u -d yesterday +%F)
+          echo "DAY=$day" >> "$GITHUB_ENV"
+          mkdir -p snapshots
+          python3 scripts/ci/ci_baseline.py collect --repo "$GITHUB_REPOSITORY" \
+            --since "$(date -u -d '2 days ago' +%F)" --until "$(date -u +%F)" \
+            --keep-remaining 400 --output "snapshots/$day.json"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ci-snapshot-${{ env.DAY }}
+          path: snapshots/${{ env.DAY }}.json
+          retention-days: 35
+
+      - name: Fetch the six earlier snapshots
+        # Only from scheduled or dispatched runs of this file on main: a fork
+        # pull request run can upload an artifact with the same name.
+        run: |
+          names=$(for i in 2 3 4 5 6 7; do echo "ci-snapshot-$(date -u -d "-$i day" +%F)"; done)
+          python3 scripts/ci/ci_baseline.py snapshots --repo "$GITHUB_REPOSITORY" $names > runs.txt
+          while read -r run name; do
+            if [ "$run" = "-" ]; then
+              echo "No $name: the report leaves that day out." | tee -a "$GITHUB_STEP_SUMMARY"
+              continue
+            fi
+            gh run download "$run" --repo "$GITHUB_REPOSITORY" --name "$name" --dir snapshots
+          done < runs.txt
+
+      - name: Report the last 7 days
+        # Fails when the gate is green on a revision of the previous day that
+        # the legacy checks block. Snapshots sort by day, so the newest wins.
+        run: |
+          set +e
+          python3 scripts/ci/ci_baseline.py report snapshots/*.json --git-dir . \
+            --min-sample 10 --fail-on-false-green "$DAY" > report.txt
+          status=$?
+          { echo '```'; cat report.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          cat report.txt
+          exit $status
