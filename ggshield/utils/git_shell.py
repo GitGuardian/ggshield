@@ -9,7 +9,7 @@ from functools import lru_cache
 from itertools import takewhile
 from pathlib import Path
 from shutil import which
-from typing import Dict, List, Optional, Tuple, Union
+from typing import Dict, List, NamedTuple, Optional, Tuple, Union
 
 from ggshield.utils.os import getenv_int
 
@@ -63,6 +63,12 @@ _OPTION_MIN_GIT_VERSIONS: Dict[str, Tuple[int, int]] = {
 }
 
 _GIT_VERSION_RE = re.compile(r"^git version ((\d+)\.(\d+)\S*)")
+
+
+class _GitVersion(NamedTuple):
+    major_minor: Tuple[int, int]
+    # As git prints it, such as `2.45.1.windows.1`
+    text: str
 
 
 class Filemode(Enum):
@@ -332,9 +338,8 @@ def git(
 
 
 @lru_cache(None)
-def _git_version() -> Optional[Tuple[Tuple[int, int], str]]:
-    """Return the major and minor version of git and its full version, or None if
-    `git --version` cannot be read."""
+def _git_version() -> Optional[_GitVersion]:
+    """Return the version of git, or None if `git --version` cannot be read."""
     try:
         output = git(["--version"])
     except (subprocess.CalledProcessError, GitCommandTimeoutExpired, OSError):
@@ -342,7 +347,7 @@ def _git_version() -> Optional[Tuple[Tuple[int, int], str]]:
     match = _GIT_VERSION_RE.match(output)
     if match is None:
         return None
-    return (int(match.group(2)), int(match.group(3))), match.group(1)
+    return _GitVersion((int(match.group(2)), int(match.group(3))), match.group(1))
 
 
 def _check_git_version(command: List[str]) -> None:
@@ -359,8 +364,8 @@ def _check_git_version(command: List[str]) -> None:
     if required is None:
         return
     version = _git_version()
-    if version is not None and version[0] < required:
-        raise GitTooOldError(required, version[1])
+    if version is not None and version.major_minor < required:
+        raise GitTooOldError(required, version.text)
 
 
 def git_ls(wd: Optional[Union[str, Path]] = None) -> List[str]:

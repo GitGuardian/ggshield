@@ -17,6 +17,7 @@ from ggshield.utils.git_shell import (
     GitTooOldError,
     InvalidGitRefError,
     NotAGitDirectory,
+    _GitVersion,
     check_git_dir,
     check_git_ref,
     get_default_branch,
@@ -924,9 +925,9 @@ def test_gitignore_write_error(caplog, tmp_path):
 @pytest.mark.parametrize(
     ("output", "expected"),
     (
-        ("git version 1.8.3.1", ((1, 8), "1.8.3.1")),
-        ("git version 2.39.3 (Apple Git-146)", ((2, 39), "2.39.3")),
-        ("git version 2.45.1.windows.1", ((2, 45), "2.45.1.windows.1")),
+        ("git version 1.8.3.1", _GitVersion((1, 8), "1.8.3.1")),
+        ("git version 2.39.3 (Apple Git-146)", _GitVersion((2, 39), "2.39.3")),
+        ("git version 2.45.1.windows.1", _GitVersion((2, 45), "2.45.1.windows.1")),
         ("not git", None),
     ),
 )
@@ -956,7 +957,8 @@ def test_git_rejects_options_that_git_is_too_old_for(version, command, required)
     THEN git does not run and the error names the version that the option needs
     """
     with patch(
-        "ggshield.utils.git_shell._git_version", return_value=(version, "x.y.z")
+        "ggshield.utils.git_shell._git_version",
+        return_value=_GitVersion(version, "x.y.z"),
     ), patch("subprocess.run") as run:
         with pytest.raises(
             GitTooOldError,
@@ -970,9 +972,9 @@ def test_git_rejects_options_that_git_is_too_old_for(version, command, required)
     ("version", "command"),
     (
         ((1, 8), ["rev-parse", "--git-dir"]),
-        ((2, 24), ["rev-parse", "--end-of-options", "HEAD"]),
+        ((2, 24), ["cat-file", "-e", "--end-of-options", "HEAD"]),
         ((2, 11), ["ls-files", "--recurse-submodules"]),
-        (None, ["rev-parse", "--end-of-options", "HEAD"]),
+        (None, ["cat-file", "-e", "--end-of-options", "HEAD"]),
     ),
 )
 def test_git_runs_commands_that_git_supports(version, command):
@@ -981,7 +983,7 @@ def test_git_runs_commands_that_git_supports(version, command):
     WHEN git is called without the options this version rejects
     THEN the command runs
     """
-    git_version = None if version is None else (version, "x.y.z")
+    git_version = None if version is None else _GitVersion(version, "x.y.z")
     with patch("ggshield.utils.git_shell._git_version", return_value=git_version):
         git(command)
 
@@ -1016,7 +1018,8 @@ def test_get_list_commit_SHA_fails_when_git_is_too_old(tmp_path):
     repo.create_commit()
 
     with cd(str(repo.path)), patch(
-        "ggshield.utils.git_shell._git_version", return_value=((1, 8), "1.8.3.1")
+        "ggshield.utils.git_shell._git_version",
+        return_value=_GitVersion((1, 8), "1.8.3.1"),
     ):
         with pytest.raises(GitTooOldError, match="Found git 1.8.3.1"):
             get_list_commit_SHA("HEAD~1...HEAD")
