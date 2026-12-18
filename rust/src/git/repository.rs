@@ -294,6 +294,19 @@ impl Repository<'_> {
         Ok(lines(&output))
     }
 
+    /// The names of the remotes, in the order of `git remote`.
+    pub fn remotes(&self) -> Result<Vec<String>, GitError> {
+        Ok(lines(&self.runner.run(["remote"])?))
+    }
+
+    /// Fetches `branch` from `remote`. A remote or a branch that starts with `-` is
+    /// not read as an option.
+    pub fn fetch(&self, remote: &str, branch: &str) -> Result<(), GitError> {
+        self.runner
+            .run(["fetch", "--end-of-options", remote, branch])
+            .map(drop)
+    }
+
     /// The fetch URL of the `origin` remote, or else of the last remote. `None`
     /// without a remote.
     pub fn remote_url(&self) -> Result<Option<String>, GitError> {
