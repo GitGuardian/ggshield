@@ -86,7 +86,10 @@ PYTHON = Path(
 PY_SOURCES = Path(os.environ.get("GGSHIELD_PYTHON_SOURCES", REPO))
 # The dispatcher, named `ggshield`: it answers `secret scan ai-hook` natively and
 # execs `ggshield-py` for anything else, so RS_CMD carries that exact argv.
-RUST = ROOT / "target" / "release" / "ggshield"
+# GGSHIELD_RUST_BIN points at another build of it, such as the CI artifact.
+RUST = Path(
+    os.environ.get("GGSHIELD_RUST_BIN") or ROOT / "target" / "release" / "ggshield"
+)
 
 PY_CMD = [str(PYTHON), "-m", "ggshield", "secret", "scan", "ai-hook"]
 RS_CMD = [str(RUST), "secret", "scan", "ai-hook"]

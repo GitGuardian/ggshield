@@ -1,0 +1,53 @@
+name: Fetch the prebuilt dispatcher
+description: >-
+  Download, unpack and verify the release dispatcher that the build_dispatcher
+  job of this run compiled for this runner. Needs uv on PATH. Its `dir` output
+  is empty when the job must compile the dispatcher itself.
+
+inputs:
+  producer-result:
+    description: needs.build_dispatcher.result; anything but success means no artifact
+    required: true
+
+outputs:
+  dir:
+    description: The verified artifact directory, for GGSHIELD_PREBUILT_DISPATCHER
+    value: ${{ steps.unpack.outputs.dir }}
+  binary:
+    description: The verified dispatcher binary
+    value: ${{ steps.unpack.outputs.binary }}
+
+runs:
+  using: composite
+  steps:
+    # A failed download (an artifact expired before a re-run) falls back to
+    # compiling, like a skipped or failed producer.
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      if: inputs.producer-result == 'success'
+      continue-on-error: true
+      with:
+        name: ggshield-dispatcher-${{ runner.os }}-${{ runner.arch }}
+        path: ${{ runner.temp }}/dispatcher-download
+
+    - id: unpack
+      shell: bash
+      env:
+        PRODUCER_RESULT: ${{ inputs.producer-result }}
+      run: |
+        set -uo pipefail
+        tar="$RUNNER_TEMP/dispatcher-download/dispatcher.tar"
+        if [ ! -f "$tar" ] ; then
+          echo "::warning::No prebuilt dispatcher (build_dispatcher: $PRODUCER_RESULT), so this job compiles it"
+          exit 0
+        fi
+        dir="$RUNNER_TEMP/dispatcher"
+        status=0
+        binary=$(uv run --no-project python scripts/ci/dispatcher_artifact.py unpack "$tar" "$dir") || status=$?
+        case "$status" in
+          0)
+            echo "dir=$dir" >> "$GITHUB_OUTPUT"
+            echo "binary=$binary" >> "$GITHUB_OUTPUT"
+            ;;
+          3) echo "::warning::The prebuilt dispatcher does not match this runner, so this job compiles it" ;;
+          *) exit "$status" ;;
+        esac
