@@ -4064,5 +4064,9 @@
       }
     ],
     "next": null
+  },
+  "/repos/GitGuardian/ggshield/commits/25160508d33abdc9dc9a358f60c9bbf2989f2560/statuses?per_page=100": {
+    "data": [],
+    "next": null
   }
 }

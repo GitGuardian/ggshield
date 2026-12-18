@@ -101,6 +101,19 @@ def snapshot(runs, required=("Lint package",), pulls=None) -> Dict[str, Any]:
     }
 
 
+def api_status(state, description="All 9 planned checks passed", offset=200):
+    return {
+        "context": "CI passed",
+        "state": state,
+        "description": description,
+        "created_at": at(offset),
+    }
+
+
+def gate_status(state, description="All 9 planned checks passed", offset=200):
+    return {"state": state, "description": description, "decided_at": at(offset)}
+
+
 def by_sha(snap: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
     return {r["head_sha"]: r for r in ci_baseline.revisions(snap)}
 
@@ -556,8 +569,17 @@ def test_runs_are_credited_to_the_pr_open_at_the_time():
             "next": None,
         },
         "/repos/o/r/branches/main": {"data": {"protection": None}, "next": None},
+        "/repos/o/r/commits/sha1/statuses?per_page=100": {
+            "data": [api_status("success"), dict(context="other")],
+            "next": None,
+        },
     }
-    get, _ = replay(pages)
+    replayed, _ = replay(pages)
+
+    def get(url: str) -> Tuple[Any, Optional[str]]:
+        if url == "/repos/o/r/commits/sha2/statuses?per_page=100":
+            raise urllib.error.HTTPError(url, 422, "No commit found", None, None)
+        return replayed(url)
 
     snap = ci_baseline.collect(
         get,
@@ -569,6 +591,8 @@ def test_runs_are_credited_to_the_pr_open_at_the_time():
 
     assert [(r["id"], r["pr"]) for r in snap["runs"]] == [(1, 10), (2, 20)]
     assert snap["required_checks"] is None
+    # Only heads the gate judged keep a status, and only the gate's; a head gone since is skipped
+    assert snap["gate"] == {"sha1": gate_status("success")}
 
 
 def test_runner_minutes_per_revision_include_retries_and_push_runs():
@@ -753,3 +777,138 @@ def test_percentile_interpolates_between_ranks():
     assert ci_baseline.percentile([4, 1, 3, 2], 0.5) == 2.5
     assert ci_baseline.percentile(list(range(1, 11)), 0.9) == pytest.approx(9.1)
     assert ci_baseline.percentile([], 0.5) is None
+
+
+@pytest.mark.parametrize(
+    "jobs, verdict",
+    [
+        ([job("Lint package", 0, 5, 100)], "success"),
+        ([job("Lint package", 0, 5, 100, "skipped")], "success"),
+        ([job("Lint package", 0, 5, 100, "cancelled")], "failure"),
+        # A rerun replaces the first attempt
+        (
+            [
+                job("Lint package", 0, 5, 100, "failure"),
+                job("Lint package", 200, 205, 300, attempt=2),
+            ],
+            "success",
+        ),
+        (
+            [
+                job("Lint package", 0, 5, 100),
+                job("Lint package", 200, 205, None, attempt=2),
+            ],
+            None,
+        ),
+        # A required check that never reported is no verdict, never a green one
+        ([job("Other", 0, 5, 100)], None),
+    ],
+)
+def test_legacy_verdict(jobs, verdict):
+    runs = [run("CI", "a", 0, jobs)]
+    assert ci_baseline.legacy_verdict(runs, {"Lint package"}) == verdict
+
+
+def test_legacy_verdict_takes_the_latest_run():
+    """A label change repeats Changelog check: the repeat decides."""
+    runs = [
+        run("Changelog check", "a", 0, [job("check-changelog", 0, 5, 10, "failure")]),
+        run("Changelog check", "a", 60, [job("check-changelog", 60, 65, 70)]),
+    ]
+    assert ci_baseline.legacy_verdict(runs, {"check-changelog"}) == "success"
+
+
+def test_legacy_verdict_takes_a_rerun_of_an_earlier_run():
+    """A rerun of the first run, after a repeat failed, is what GitHub shows."""
+    first = job("check-changelog", 0, 5, 10, "failure")
+    rerun = job("check-changelog", 120, 125, 130, attempt=2)
+    runs = [
+        run("Changelog check", "a", 0, [first, rerun], attempts=2),
+        run(
+            "Changelog check", "a", 60, [job("check-changelog", 60, 65, 70, "failure")]
+        ),
+    ]
+    assert ci_baseline.legacy_verdict(runs, {"check-changelog"}) == "success"
+
+
+@pytest.mark.parametrize(
+    "states, decided",
+    [
+        # Newest first: a repeat of the same verdict keeps the first one's time
+        (["success", "pending", "success", "pending"], 2),
+        # A red verdict turned green is timed from the green one
+        (["success", "pending", "failure", "pending"], 0),
+        (["pending", "success"], 0),
+    ],
+)
+def test_gate_decision_times_the_first_post_of_its_verdict(states, decided):
+    statuses = [api_status(state, offset=1000 - i) for i, state in enumerate(states)]
+    statuses.insert(1, dict(context="other", state="failure"))
+    result = ci_baseline.gate_decision(statuses)
+    assert result == gate_status(states[0], offset=1000 - decided)
+
+
+@pytest.mark.parametrize(
+    "state, description, verdict",
+    [
+        ("success", "All 9 planned checks passed", "success"),
+        ("failure", "1 failed: ci/lint", "failure"),
+        ("error", "The gate failed: see its run", "failure"),
+        ("pending", "Waiting for 2: ci/lint, rust/rust", None),
+        ("failure", "Superseded: the pull request head is now abc", None),
+        ("pending", "Draft: the checks run once the pull request is ready", None),
+    ],
+)
+def test_gate_verdict(state, description, verdict):
+    assert ci_baseline.gate_verdict(gate_status(state, description)) == verdict
+
+
+def test_shadow_pairs_the_gate_with_the_legacy_checks():
+    """
+    GIVEN ready revisions the gate and the legacy checks judged alike and differently
+    WHEN reporting
+    THEN each pair is counted, each disagreement is listed, and unjudged heads are not paired
+    """
+    red_lint = [job("Lint package", 0, 5, 100, "failure")]
+    runs = (
+        six_workflows("agree")
+        + six_workflows("block", 1000)
+        + six_workflows("miss", 2000, red_lint)
+        + six_workflows("old", 3000)
+        + six_workflows("none", 4000)
+    )
+    snap = snapshot(runs)
+    snap["gate"] = {
+        "agree": gate_status("success"),
+        "block": gate_status("failure", "1 failed: perfbench/benchmark", 1300),
+        "miss": gate_status("success", offset=2300),
+        "old": gate_status("failure", "Superseded: the pull request head is now x"),
+    }
+    text = ci_baseline.report(snap)
+
+    assert "paired 3 (target 30)  working days 1 (target 5)" in text
+    assert "no gate status 1  superseded or draft 1  unfinished 0" in text
+    assert (
+        "both green 1  both red 0  gate green, legacy red 1 (target 0)"
+        "  gate red, legacy green 1"
+    ) in text
+    assert "gate red, legacy green, by gate finding: perfbench/benchmark 1" in text
+    assert "GATE GREEN, LEGACY RED: PR #1 miss " in text
+    assert "gate red, legacy green: PR #1 block " in text
+    assert "change types: python 3" in text
+    revs = by_sha(snap)
+    assert (revs["agree"]["required_s"], revs["agree"]["gate_s"]) == (100, 200)
+    # The disagreements, cut short by the gate's first failure, are not timed
+    assert "Both green, 1 timed" in text
+    assert "  gate verdict            n=1    p50=   200" in text
+
+
+def test_shadow_pairs_once_the_gate_is_a_required_check():
+    """Rollout step 2 adds CI passed to the required checks: it is not a legacy job."""
+    snap = snapshot(six_workflows("a"), required=("Lint package", "CI passed"))
+    snap["gate"] = {"a": gate_status("success")}
+
+    (rev,) = ci_baseline.revisions(snap)
+
+    assert (rev["legacy_verdict"], rev["required_s"]) == ("success", 100)
+    assert "paired 1 (target 30)" in ci_baseline.report(snap)

@@ -32,7 +32,7 @@ Measures how long ggshield pull requests wait for CI feedback, and how much runn
 reads GitHub Actions runs, jobs and steps of the CI, Packages, wheels, Rust, Performance benchmark and
 Changelog check workflows. It only reads: it never fetches logs, and authenticates with `GH_TOKEN`,
 `GITHUB_TOKEN` or `gh auth token`. Collecting costs about one API call per workflow run, and waits for
-the rate limit to reset when it runs out. `--keep-remaining N` waits for the next window
+the rate limit to reset when it runs out. It also reads one commit status per pull request head. `--keep-remaining N` waits for the next window
 before going below N calls, to leave quota for other clients of the same token.
 
 ```
@@ -50,6 +50,24 @@ required check gets no required time.
 It then prints, per `--period`, the medians for pull request CI runs whose first attempt ended in
 success or failure. A CI run is matched when the other workflows of the same head started within 30
 seconds of it and none was rerun, cancelled or unfinished.
+
+The shadow section compares the `CI passed` status (see `ci/ci_gate.py`) with the legacy required
+checks on each ready revision. The legacy verdict takes the latest job of each required check, so a
+rerun replaces its first attempt; it is green when each passed or was skipped, and has no verdict
+while one is missing or running. Superseded and draft heads, which the gate does not judge, are left
+out. It counts the pairs, lists every revision where they disagree with the gate's description, and
+times both verdicts on revisions where both are green: on a disagreement the gate stops at its first
+failure, which would flatter it. `CI passed` is never a legacy check, even once required. The first
+line tracks the shadow week: paired revisions against 30, working days against 5, and the change
+types covered.
+
+```
+scripts/ci/ci_baseline.py collect --since 2026-12-18T08:50:00Z --until 2026-12-25 --output shadow.json
+scripts/ci/ci_baseline.py report shadow.json
+```
+
+The gate plans with `plan_checks.py` from `main` when it runs. A run whose workflow predates a check
+the planner now expects shows that check as failed, as `gate red, legacy green`.
 
 Its tests run with the unit tests: `uv run pytest tests/unit/scripts/test_ci_baseline.py`.
 
@@ -140,8 +158,8 @@ to `JOB_NAMES`. The tests fail when either is missing.
 
 Rollout, with the legacy checks kept required until the last step:
 
-1. Shadow week: compare `CI passed` with the legacy required checks on every pull request.
-   Investigate each difference, in particular `CI passed` green while a legacy
+1. Shadow week: compare `CI passed` with the legacy required checks on every pull request
+   (the shadow section of `ci/ci_baseline.py report`). Investigate each difference, in particular `CI passed` green while a legacy
    check is red.
 2. In the `main` branch protection, add `CI passed` to the required checks. Keep every legacy
    check required.
