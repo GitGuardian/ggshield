@@ -53,6 +53,16 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         default=str(ROOT_DIR / "rust/target/release/ggshield"),
         help="Rust dispatcher binary used by --impl=rust.",
     )
+    group.addoption(
+        "--per-case-setup",
+        action="store_true",
+        help="Give every contract test its own access-restricted temporary folder"
+        " (icacls on Windows), and run its mock server as the stdlib's server is"
+        " (IPv4 only, host name lookup, 0.5 s shutdown poll), instead of sharing"
+        " one restricted folder per worker and serving on IPv4 and IPv6 with no"
+        " lookup and an immediate stop."
+        " For rollback and comparison.",
+    )
 
 
 def pytest_configure(config: pytest.Config) -> None:

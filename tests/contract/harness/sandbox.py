@@ -74,11 +74,13 @@ class Sandbox:
         return {name: self.root / name for name in TRACKED_FOLDERS}
 
     @classmethod
-    def create(cls, root: Path) -> Sandbox:
+    def create(cls, root: Path, inherits_access: bool = False) -> Sandbox:
+        """`inherits_access`: `root` was made in a folder that restrict_to_user()
+        already restricted, and has the same access through inheritance."""
         sandbox = cls(root)
-        if os.name == "nt":
+        if os.name == "nt" and not inherits_access:
             root.mkdir(parents=True, exist_ok=True)
-            _restrict_to_user(root)
+            restrict_to_user(root)
         for path in [*sandbox.tracked().values(), sandbox.cache]:
             path.mkdir(parents=True)
         # ggshield checks GitHub for a newer version after most commands, unless it
@@ -138,6 +140,15 @@ class Sandbox:
         return files
 
 
+def make_root(parent: Path, name: str) -> Path:
+    """A new, empty `parent/name` with the access of `parent`. Not made with
+    mode 0o700 on Windows, where Python 3.13 gives such a folder its own access
+    list instead of inheriting one."""
+    root = parent / name
+    root.mkdir(mode=0o777 if os.name == "nt" else 0o700)
+    return root
+
+
 # Well-known SIDs of SYSTEM and of the Administrators group
 _WINDOWS_TRUSTED_SIDS = ("S-1-5-18", "S-1-5-32-544")
 
@@ -151,7 +162,7 @@ def is_git_config(name: str) -> bool:
     return name.endswith("gitconfig")
 
 
-def _restrict_to_user(root: Path) -> None:
+def restrict_to_user(root: Path) -> None:
     """Let only the current user, SYSTEM and the Administrators write in `root`
     and in what is created in it later. A temporary folder can inherit write
     access for other users, such as on CI runners, or have its own (Python 3.13
