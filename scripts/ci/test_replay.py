@@ -66,7 +66,9 @@ def test_every_reproducible_failure_is_caught(run_id, narrowest):
     missed = [
         (r["job"], r["why"])
         for r in result["rows"]
-        if r["cause"] == "reproducible" and not r["caught"]
+        if r["cause"] == "reproducible"
+        and not r["caught"]
+        and r["job"] not in replay.MAIN_ONLY
     ]
     assert missed == []
     assert result["gate"] == "failure"

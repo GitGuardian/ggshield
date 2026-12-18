@@ -455,6 +455,7 @@ def test_pr_1803_fails_on_perfbench_while_the_legacy_required_jobs_pass():
         "Build dispatcher (macos-26)",
         "Build dispatcher (windows-2022)",
         "Push Docker image to Docker Hub and GitHub Packages",
+        "build_os_packages / Build packages (macos-15-intel)",
         "from sdist (${{ matrix.case }})",
         "sdist",
     ]
