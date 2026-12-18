@@ -159,6 +159,23 @@ def cd(newdir: Union[str, Path]) -> Generator[None, None, None]:
         os.chdir(prevdir)
 
 
+def is_in_cwd_not_on_path(executable: str) -> bool:
+    """True if executable is in the current directory and that directory is not on
+    PATH. Windows, and shutil.which() there, look in the current directory first.
+    """
+    # Paths are compared with their case, so a PATH entry that differs from the
+    # current directory only in case does not count as the current directory.
+    executable_dir = os.path.dirname(os.path.abspath(executable))
+    entries = os.environ.get("PATH", "").split(os.pathsep)
+    if sys.platform == "win32":
+        # An empty entry, such as from a trailing ";", does not put the current
+        # directory on PATH there: Windows searches it whatever PATH holds.
+        entries = [p for p in entries if p]
+    path_env = [os.path.abspath(p) for p in entries]
+    cwd = os.getcwd()
+    return cwd == executable_dir and cwd not in path_env
+
+
 @overload
 def getenv_int(key: str, default: None = None) -> Optional[int]: ...
 

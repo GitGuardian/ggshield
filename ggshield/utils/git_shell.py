@@ -11,7 +11,7 @@ from pathlib import Path
 from shutil import which
 from typing import Dict, List, NamedTuple, Optional, Tuple, Union
 
-from ggshield.utils.os import getenv_int
+from ggshield.utils.os import getenv_int, is_in_cwd_not_on_path
 
 
 EMPTY_SHA = "0000000000000000000000000000000000000000"
@@ -175,16 +175,10 @@ def _look_up_git() -> Union[str, GitExecutableNotFound]:
     if git_path is None:
         return GitExecutableNotFound("unable to find git executable in PATH/PATHEXT")
 
-    # lower()ing these would provide additional coverage on case-
-    # insensitive filesystems but detection is problematic
     git_path = os.path.abspath(git_path)
-    cwd = os.getcwd()
-    path_env = [
-        os.path.abspath(p) for p in os.environ.get("PATH", "").split(os.pathsep)
-    ]
 
     # git was found - ignore git in cwd if cwd not in PATH
-    if cwd == os.path.dirname(git_path) and cwd not in path_env:
+    if is_in_cwd_not_on_path(git_path):
         return GitExecutableNotFound("rejecting git executable in CWD not in PATH")
 
     logger.debug("Found git at %s", git_path)

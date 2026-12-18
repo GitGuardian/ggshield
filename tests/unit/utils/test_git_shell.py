@@ -80,6 +80,33 @@ def test_git_lookup_caches_a_failure(monkeypatch):
 
 
 @pytest.mark.parametrize(
+    ("platform", "path_suffix", "expected_reason"),
+    (
+        ("linux", "", "rejecting git executable in CWD not in PATH"),
+        ("win32", os.pathsep, "rejecting git executable in CWD not in PATH"),
+        ("linux", os.pathsep, None),
+    ),
+    ids=("cwd not on PATH", "empty PATH entry on Windows", "empty PATH entry on POSIX"),
+)
+def test_git_lookup_rejects_a_git_in_cwd_not_on_path(
+    monkeypatch, tmp_path, platform, path_suffix, expected_reason
+):
+    """
+    GIVEN a git in the current directory and a PATH that does not name it, with or
+    without an empty entry
+    WHEN git availability is checked
+    THEN that git is rejected, except on POSIX, where an empty PATH entry means
+    the current directory
+    """
+    monkeypatch.setattr(git_shell.sys, "platform", platform)
+    monkeypatch.setattr(git_shell, "which", Mock(return_value=str(tmp_path / "git")))
+    monkeypatch.setenv("PATH", str(tmp_path / "bin") + path_suffix)
+
+    with cd(tmp_path):
+        assert git_unavailable_reason() == expected_reason
+
+
+@pytest.mark.parametrize(
     ("gits_on_path", "expected"),
     (
         (["stub"], None),

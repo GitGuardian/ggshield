@@ -7,7 +7,7 @@ import shutil
 import sys
 import zipfile
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any, Iterator, Optional
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -37,6 +37,7 @@ from ggshield.core.plugin.signature import (
     SignatureVerificationMode,
 )
 from ggshield.core.plugin.trust import compute_file_sha256
+from ggshield.utils.os import cd
 
 
 MOCK_SIG_INFO = SignatureInfo(status=SignatureStatus.SKIPPED)
@@ -1726,48 +1727,81 @@ class TestGitHubArtifactEdgeCases:
 class TestGetGhToken:
     """Tests for _get_gh_token helper."""
 
-    def test_get_gh_token_success(self, tmp_path: Path) -> None:
-        """Test _get_gh_token returns token from gh CLI."""
+    @pytest.mark.parametrize(
+        ("run_kwargs", "expected"),
+        (
+            (
+                {"return_value": MagicMock(returncode=0, stdout="gh-token-123\n")},
+                "gh-token-123",
+            ),
+            ({"return_value": MagicMock(returncode=1)}, None),
+            ({"side_effect": FileNotFoundError()}, None),
+        ),
+        ids=("success", "gh fails", "gh not runnable"),
+    )
+    def test_get_gh_token(
+        self, tmp_path: Path, run_kwargs: dict, expected: Optional[str]
+    ) -> None:
+        """
+        GIVEN gh found on PATH, outside the current directory
+        WHEN the token is requested
+        THEN gh is run by its absolute path and its token is returned, or None when
+        it fails
+        """
+        gh = str(tmp_path / "bin" / "gh")
         with patch(
             "ggshield.core.plugin.downloader.get_plugins_dir", return_value=tmp_path
         ):
             downloader = PluginDownloader()
 
-            mock_result = MagicMock()
-            mock_result.returncode = 0
-            mock_result.stdout = "gh-token-123\n"
+        with patch("shutil.which", return_value=gh), patch(
+            "subprocess.run", **run_kwargs
+        ) as m_run:
+            token = downloader._get_gh_token()
 
-            with patch("subprocess.run", return_value=mock_result):
-                token = downloader._get_gh_token()
+        assert token == expected
+        assert m_run.call_args.args[0][0] == gh
 
-            assert token == "gh-token-123"
-
-    def test_get_gh_token_failure(self, tmp_path: Path) -> None:
-        """Test _get_gh_token returns None when gh CLI fails."""
+    @pytest.mark.parametrize(
+        ("gh_in_cwd", "cwd_on_path", "runs", "warns"),
+        (
+            (False, False, False, False),
+            (True, False, False, True),
+            (True, True, True, False),
+        ),
+        ids=("gh not found", "gh in cwd off PATH", "gh in cwd on PATH"),
+    )
+    def test_get_gh_token_skips_gh_in_cwd_not_on_path(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        gh_in_cwd: bool,
+        cwd_on_path: bool,
+        runs: bool,
+        warns: bool,
+    ) -> None:
+        """
+        GIVEN no gh, or a gh in the current directory, which is on PATH or not
+        WHEN the token is requested
+        THEN gh runs only if it is not in a current directory off PATH, and a
+        warning names a gh that does not run
+        """
+        path = [str(tmp_path / "bin")] + ([str(tmp_path)] if cwd_on_path else [])
+        monkeypatch.setenv("PATH", os.pathsep.join(path))
         with patch(
             "ggshield.core.plugin.downloader.get_plugins_dir", return_value=tmp_path
         ):
             downloader = PluginDownloader()
 
-            mock_result = MagicMock()
-            mock_result.returncode = 1
+        gh = str(tmp_path / "gh") if gh_in_cwd else None
+        with cd(tmp_path), patch("shutil.which", return_value=gh), patch(
+            "subprocess.run", return_value=MagicMock(returncode=0, stdout="token\n")
+        ) as m_run, patch("ggshield.core.ui.display_warning") as m_warning:
+            token = downloader._get_gh_token()
 
-            with patch("subprocess.run", return_value=mock_result):
-                token = downloader._get_gh_token()
-
-            assert token is None
-
-    def test_get_gh_token_not_installed(self, tmp_path: Path) -> None:
-        """Test _get_gh_token returns None when gh CLI not installed."""
-        with patch(
-            "ggshield.core.plugin.downloader.get_plugins_dir", return_value=tmp_path
-        ):
-            downloader = PluginDownloader()
-
-            with patch("subprocess.run", side_effect=FileNotFoundError()):
-                token = downloader._get_gh_token()
-
-            assert token is None
+        assert token == ("token" if runs else None)
+        assert m_run.called is runs
+        assert m_warning.called is warns
 
 
 class TestGetSignatureLabel:

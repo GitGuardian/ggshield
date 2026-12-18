@@ -16,6 +16,7 @@ from urllib.parse import urlparse, urlunparse
 
 import requests
 
+from ggshield.core import ui
 from ggshield.core.dirs import (
     get_cache_dir,
     get_plugin_read_dirs,
@@ -46,6 +47,7 @@ from ggshield.core.plugin.wheel_utils import (
     extract_wheel_metadata,
     sanitize_wheel_filename,
 )
+from ggshield.utils.os import is_in_cwd_not_on_path
 
 
 logger = logging.getLogger(__name__)
@@ -1438,9 +1440,20 @@ class PluginDownloader:
         """Try to get GitHub token from gh CLI."""
         import subprocess
 
+        gh = shutil.which("gh")
+        if gh is None:
+            return None
+        gh = os.path.abspath(gh)
+        if is_in_cwd_not_on_path(gh):
+            ui.display_warning(
+                f"ggshield does not run {gh}: it is in the current directory,"
+                " which is not on PATH."
+            )
+            return None
+
         try:
             result = subprocess.run(
-                ["gh", "auth", "token"],
+                [gh, "auth", "token"],
                 capture_output=True,
                 text=True,
                 timeout=5,
