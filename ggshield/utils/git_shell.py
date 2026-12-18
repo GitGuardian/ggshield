@@ -6,9 +6,10 @@ import subprocess
 import sys
 from enum import Enum
 from functools import lru_cache
+from itertools import takewhile
 from pathlib import Path
 from shutil import which
-from typing import List, Optional, Union
+from typing import Dict, List, Optional, Tuple, Union
 
 from ggshield.utils.os import getenv_int
 
@@ -45,6 +46,23 @@ class GitExecutableNotFound(GitError):
 
 class GitCommandTimeoutExpired(GitError):
     pass
+
+
+class GitTooOldError(GitError):
+    def __init__(self, required: Tuple[int, int], found: str):
+        super().__init__(
+            f"This command needs git {required[0]}.{required[1]} or newer."
+            f" Found git {found}."
+        )
+
+
+# Options that older git rejects, with the first git version that accepts them.
+_OPTION_MIN_GIT_VERSIONS: Dict[str, Tuple[int, int]] = {
+    "--end-of-options": (2, 24),
+    "--recurse-submodules": (2, 11),
+}
+
+_GIT_VERSION_RE = re.compile(r"^git version ((\d+)\.(\d+)\S*)")
 
 
 class Filemode(Enum):
@@ -263,6 +281,7 @@ def git(
     if cwd is None:
         cwd = Path.cwd()
 
+    _check_git_version(command)
     try:
         logger.debug("command=%s timeout=%d", command, timeout)
         result = subprocess.run(
@@ -310,6 +329,38 @@ def git(
         raise GitCommandTimeoutExpired(
             'Command "{}" timed out'.format(" ".join(command))
         )
+
+
+@lru_cache(None)
+def _git_version() -> Optional[Tuple[Tuple[int, int], str]]:
+    """Return the major and minor version of git and its full version, or None if
+    `git --version` cannot be read."""
+    try:
+        output = git(["--version"])
+    except (subprocess.CalledProcessError, GitCommandTimeoutExpired, OSError):
+        return None
+    match = _GIT_VERSION_RE.match(output)
+    if match is None:
+        return None
+    return (int(match.group(2)), int(match.group(3))), match.group(1)
+
+
+def _check_git_version(command: List[str]) -> None:
+    # Paths after `--` are not options
+    options = takewhile(lambda arg: arg != "--", command)
+    required = max(
+        (
+            _OPTION_MIN_GIT_VERSIONS[arg]
+            for arg in options
+            if arg in _OPTION_MIN_GIT_VERSIONS
+        ),
+        default=None,
+    )
+    if required is None:
+        return
+    version = _git_version()
+    if version is not None and version[0] < required:
+        raise GitTooOldError(required, version[1])
 
 
 def git_ls(wd: Optional[Union[str, Path]] = None) -> List[str]:

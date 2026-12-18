@@ -56,7 +56,7 @@ The Linux packages run on glibc 2.17 (RHEL 7) or newer, although they are built 
 - The `build` step fails if a file in the bundle needs a newer glibc, libstdc++ or libgcc_s than RHEL 7's. It uses `objdump`, from binutils.
 - The `rhel7_package_smoke_test` job installs the rpm in CentOS 7.
 
-On RHEL 7, the system git (1.8.3) is too old for commands that read git history or refs: they pass `--end-of-options` (git 2.24) or `ls-files --recurse-submodules` (git 2.11). `secret scan pre-commit` works, except during a merge: use `--scan-all-merge-files` there. `secret scan path` works without `--use-gitignore`. `secret scan pre-push` exits without scanning. Commands that do not call git, such as `secret scan archive` and `docset`, are not affected. `machine scan` works with the satori 0.68.0 plugin. The package build does not check plugin wheels against glibc 2.17.
+On RHEL 7, the system git (1.8.3) is too old for commands that read git history or refs: they pass `--end-of-options` (git 2.24) or `ls-files --recurse-submodules` (git 2.11). Before ggshield runs git with one of these options, it reads the git version. If git is too old, the command stops with "This command needs git 2.24 or newer. Found git 1.8.3.1." This applies to `secret scan pre-push`, `repo`, `commit-range`, `ci` and `pre-receive`. `secret scan pre-commit` works, except during a merge: use `--scan-all-merge-files` there. `secret scan path` works without `--use-gitignore`. Commands that do not call git, such as `secret scan archive` and `docset`, are not affected. `machine scan` works with the satori 0.68.0 plugin. The package build does not check plugin wheels against glibc 2.17.
 
 ## Signing
 

@@ -6,7 +6,7 @@ use std::ffi::{OsStr, OsString};
 use std::io::{self, ErrorKind, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
-use std::sync::LazyLock;
+use std::sync::{LazyLock, OnceLock};
 use std::thread::{JoinHandle, spawn};
 use std::time::Duration;
 
@@ -24,6 +24,12 @@ pub const MAX_FILES_PER_GIT_COMMAND: usize = 100;
 /// The git of the Xcode Command Line Tools, on macOS.
 const MACOS_COMMAND_LINE_TOOLS_GIT: &str = "/Library/Developer/CommandLineTools/usr/bin/git";
 
+/// Options that older git rejects, with the first git version that accepts them.
+const OPTION_MIN_VERSIONS: [(&str, (u32, u32)); 2] = [
+    ("--end-of-options", (2, 24)),
+    ("--recurse-submodules", (2, 11)),
+];
+
 /// A line of `git remote -v` that gives the fetch URL of a remote.
 static REMOTE_FETCH_LINE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^(.*)\t(.*) \(fetch\)$").expect("valid remote line pattern"));
@@ -38,6 +44,17 @@ static REMOTE_FETCH_LINE: LazyLock<Regex> =
 #[derive(Debug)]
 pub struct Git {
     options: GitOptions,
+    /// Read the first time a command needs a recent git. `None` if `git
+    /// --version` could not be read.
+    version: OnceLock<Option<GitVersion>>,
+}
+
+/// The version of git, from `git --version`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct GitVersion {
+    major_minor: (u32, u32),
+    /// As git prints it, such as `2.45.1.windows.1`.
+    text: String,
 }
 
 /// The settings of every git command.
@@ -66,6 +83,8 @@ pub enum GitError {
     Failed { command: String, status: i32 },
     #[error("Command \"{0}\" timed out")]
     TimedOut(String),
+    #[error("This command needs git {}.{} or newer. Found git {found}.", .required.0, .required.1)]
+    TooOld { required: (u32, u32), found: String },
     /// Git does not know a revision of the command.
     #[error("Command '{0}' named an unknown revision.")]
     BadRevision(String),
@@ -118,7 +137,10 @@ pub(super) enum ConfigFiles {
 impl Git {
     /// Returns the git whose commands run with `options`.
     pub fn new(options: GitOptions) -> Self {
-        Self { options }
+        Self {
+            options,
+            version: OnceLock::new(),
+        }
     }
 
     /// The repository of the current directory. See [`Git::repository`].
@@ -357,6 +379,7 @@ impl Runner<'_> {
             .map(|argument| argument.to_string_lossy())
             .collect::<Vec<_>>()
             .join(" ");
+        self.check_version(&arguments)?;
         debug!(command = %command_line, timeout = ?self.git.options.timeout, "running git");
 
         let mut command = Command::new(&self.executable);
@@ -397,6 +420,62 @@ impl Runner<'_> {
             stderr,
         })
     }
+}
+
+impl Runner<'_> {
+    /// Fails if `arguments` hold an option that this git is too old for. Paths
+    /// after `--` are not options. The version is read once, and only for such an
+    /// option.
+    fn check_version(&self, arguments: &[OsString]) -> Result<(), GitError> {
+        let Some(required) = arguments
+            .iter()
+            .take_while(|argument| argument.as_os_str() != OsStr::new("--"))
+            .filter_map(|argument| {
+                OPTION_MIN_VERSIONS
+                    .iter()
+                    .find(|(option, _)| argument.as_os_str() == OsStr::new(option))
+                    .map(|(_, version)| *version)
+            })
+            .max()
+        else {
+            return Ok(());
+        };
+        let version = self.git.version.get_or_init(|| {
+            let output = self.output(["--version"]).ok()?;
+            output
+                .status
+                .success()
+                .then(|| parse_version(&output.stdout))
+                .flatten()
+        });
+        match version {
+            Some(version) if version.major_minor < required => Err(GitError::TooOld {
+                required,
+                found: version.text.clone(),
+            }),
+            _ => Ok(()),
+        }
+    }
+}
+
+/// Returns the version that `git --version` printed, or `None` if `output` is
+/// not a git version.
+fn parse_version(output: &str) -> Option<GitVersion> {
+    let text = output
+        .strip_prefix("git version ")?
+        .split_whitespace()
+        .next()?;
+    let mut numbers = text.split('.');
+    let major = numbers.next()?.parse().ok()?;
+    let minor: String = numbers
+        .next()?
+        .chars()
+        .take_while(char::is_ascii_digit)
+        .collect();
+    Some(GitVersion {
+        major_minor: (major, minor.parse().ok()?),
+        text: text.to_string(),
+    })
 }
 
 /// What a git command printed, and how it ended.
@@ -573,6 +652,25 @@ mod tests {
 
     use super::*;
 
+    /// GIVEN what `git --version` printed
+    /// WHEN the version is read from it
+    /// THEN its major and minor numbers and its text are returned, or `None` if
+    /// it is not a git version.
+    #[parameterized(
+        old = { "git version 1.8.3.1", Some(((1, 8), "1.8.3.1")) },
+        apple = { "git version 2.39.3 (Apple Git-146)", Some(((2, 39), "2.39.3")) },
+        windows = { "git version 2.45.1.windows.1", Some(((2, 45), "2.45.1.windows.1")) },
+        not_git = { "not git", None },
+        no_minor = { "git version 2", None },
+    )]
+    fn the_version_of_git_is_read(output: &str, expected: Option<((u32, u32), &str)>) {
+        let expected = expected.map(|(major_minor, text)| GitVersion {
+            major_minor,
+            text: text.to_string(),
+        });
+        assert_eq!(parse_version(output), expected);
+    }
+
     /// GIVEN a line of `git ls-files --stage -z` or `git ls-tree -z`
     /// WHEN its path and a field before the path are read
     /// THEN the path is kept as it is, whitespace included.
@@ -590,5 +688,116 @@ mod tests {
         expected: Option<(&str, &str)>,
     ) {
         assert_eq!(path_and_field(line, index), expected);
+    }
+
+    /// A runner of a fake git that prints `version` for `--version` and writes
+    /// its arguments to the `ran` file of `directory` for any other command.
+    #[cfg(unix)]
+    fn fake_git_runner<'git>(git: &'git Git, directory: &Path, version: &str) -> Runner<'git> {
+        use std::os::unix::fs::PermissionsExt;
+
+        let executable = directory.join("git");
+        std::fs::write(
+            &executable,
+            format!(
+                "#!/bin/sh\nshift 4\nif [ \"$1\" = --version ]; then echo 'git version {version}'; \
+                 else echo \"$@\" >> \"$(dirname \"$0\")/ran\"; fi\n"
+            ),
+        )
+        .expect("write the fake git");
+        std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o755))
+            .expect("make the fake git executable");
+        // A child that another test thread forks holds the script open for writing
+        // until it execs: once one run succeeds, no writer is left.
+        for _ in 0..100 {
+            match Command::new(&executable)
+                .args(["-c", "", "-c", "", "--version"])
+                .stdout(Stdio::null())
+                .status()
+            {
+                Err(error) if error.kind() == ErrorKind::ExecutableFileBusy => {
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                result => {
+                    result.expect("run the fake git");
+                    break;
+                }
+            }
+        }
+        Runner {
+            git,
+            executable,
+            directory: directory.to_path_buf(),
+            config: ConfigFiles::Isolated,
+        }
+    }
+
+    #[cfg(unix)]
+    fn test_git() -> Git {
+        Git::new(GitOptions {
+            timeout: Duration::from_secs(10),
+            global_config: OsString::new(),
+        })
+    }
+
+    /// GIVEN a git older than the first version that accepts an option
+    /// WHEN a command with that option runs
+    /// THEN git does not run it and the error names the version the option needs.
+    #[cfg(unix)]
+    #[parameterized(
+        end_of_options = { "1.8.3.1", &["rev-list", "--end-of-options", "HEAD"], (2, 24) },
+        last_without_it = { "2.23.4", &["show", "--end-of-options", "HEAD"], (2, 24) },
+        recurse_submodules = { "2.10.0", &["ls-files", "--recurse-submodules"], (2, 11) },
+    )]
+    fn a_git_too_old_for_an_option_does_not_run_it(
+        version: &str,
+        arguments: &[&str],
+        required: (u32, u32),
+    ) {
+        let directory = tempfile::tempdir().expect("temporary directory");
+        let git = test_git();
+        let runner = fake_git_runner(&git, directory.path(), version);
+
+        let error = runner.run(arguments).expect_err("git is too old");
+
+        assert!(
+            matches!(&error, GitError::TooOld { required: r, found } if *r == required && found == version),
+            "{error:?}"
+        );
+        assert_eq!(
+            error.to_string(),
+            format!(
+                "This command needs git {}.{} or newer. Found git {version}.",
+                required.0, required.1
+            )
+        );
+        assert!(!directory.path().join("ran").exists());
+    }
+
+    /// GIVEN a git version, or an output of `git --version` that is not one
+    /// WHEN commands run without the options this version rejects
+    /// THEN they run, and the version is read only for a command with such an
+    /// option.
+    #[cfg(unix)]
+    #[parameterized(
+        old_without_option = { "1.8.3.1", &["rev-parse", "--git-dir"] },
+        recent_enough = { "2.24.0", &["rev-list", "--end-of-options", "HEAD"] },
+        unreadable = { "unknown", &["rev-list", "--end-of-options", "HEAD"] },
+        path_named_like_option = { "1.8.3.1", &["diff", "--", "--end-of-options"] },
+    )]
+    fn a_command_that_git_supports_runs(version: &str, arguments: &[&str]) {
+        let directory = tempfile::tempdir().expect("temporary directory");
+        let git = test_git();
+        let runner = fake_git_runner(&git, directory.path(), version);
+
+        runner.run(arguments).expect("the command runs");
+
+        let ran = std::fs::read_to_string(directory.path().join("ran")).expect("git ran");
+        assert_eq!(ran.trim_end(), arguments.join(" "));
+        let needs_version = arguments
+            .iter()
+            .take_while(|argument| **argument != "--")
+            .any(|argument| *argument == "--end-of-options");
+        assert_eq!(git.version.get().is_some(), needs_version);
     }
 }
