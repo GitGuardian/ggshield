@@ -1,0 +1,527 @@
+{
+  "_source": "ci_gate.py --pr 1803 --record (GitHub REST API), recorded 2026-12-17; plan omitted",
+  "snapshot": {
+    "pull_request": {
+      "number": 1803,
+      "draft": false,
+      "html_url": "https://github.com/GitGuardian/ggshield/pull/1803",
+      "labels": [
+        {
+          "name": "skip-changelog"
+        }
+      ],
+      "head": {
+        "sha": "ed70212c6a7c16144f9d653d2005d511d1d14d2a",
+        "repo": {
+          "full_name": "GitGuardian/ggshield",
+          "fork": false
+        }
+      },
+      "base": {
+        "sha": "dd54ac53217b09a3ff467b9841029f46fa60cde9",
+        "repo": {
+          "full_name": "GitGuardian/ggshield",
+          "fork": false
+        }
+      }
+    },
+    "runs": [
+      {
+        "id": 50164214782,
+        "name": "Rust",
+        "path": ".github/workflows/rust.yml",
+        "event": "pull_request",
+        "head_sha": "ed70212c6a7c16144f9d653d2005d511d1d14d2a",
+        "status": "completed",
+        "conclusion": "success",
+        "run_number": 395,
+        "run_attempt": 1,
+        "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50164214782",
+        "created_at": "2026-12-17T21:40:36Z",
+        "head_repository": {
+          "full_name": "GitGuardian/ggshield"
+        }
+      },
+      {
+        "id": 50164214908,
+        "name": "Performance benchmark",
+        "path": ".github/workflows/perfbench.yml",
+        "event": "pull_request",
+        "head_sha": "ed70212c6a7c16144f9d653d2005d511d1d14d2a",
+        "status": "completed",
+        "conclusion": "failure",
+        "run_number": 4669,
+        "run_attempt": 1,
+        "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50164214908",
+        "created_at": "2026-12-17T21:40:36Z",
+        "head_repository": {
+          "full_name": "GitGuardian/ggshield"
+        }
+      },
+      {
+        "id": 50164214820,
+        "name": "Changelog check",
+        "path": ".github/workflows/changelog-check.yml",
+        "event": "pull_request",
+        "head_sha": "ed70212c6a7c16144f9d653d2005d511d1d14d2a",
+        "status": "completed",
+        "conclusion": "success",
+        "run_number": 5628,
+        "run_attempt": 1,
+        "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50164214820",
+        "created_at": "2026-12-17T21:40:36Z",
+        "head_repository": {
+          "full_name": "GitGuardian/ggshield"
+        }
+      },
+      {
+        "id": 50164215142,
+        "name": "wheels",
+        "path": ".github/workflows/wheels.yml",
+        "event": "pull_request",
+        "head_sha": "ed70212c6a7c16144f9d653d2005d511d1d14d2a",
+        "status": "completed",
+        "conclusion": "success",
+        "run_number": 652,
+        "run_attempt": 1,
+        "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50164215142",
+        "created_at": "2026-12-17T21:40:36Z",
+        "head_repository": {
+          "full_name": "GitGuardian/ggshield"
+        }
+      },
+      {
+        "id": 50164215187,
+        "name": "CI",
+        "path": ".github/workflows/ci.yml",
+        "event": "pull_request",
+        "head_sha": "ed70212c6a7c16144f9d653d2005d511d1d14d2a",
+        "status": "completed",
+        "conclusion": "success",
+        "run_number": 5522,
+        "run_attempt": 1,
+        "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50164215187",
+        "created_at": "2026-12-17T21:40:36Z",
+        "head_repository": {
+          "full_name": "GitGuardian/ggshield"
+        }
+      },
+      {
+        "id": 50164214986,
+        "name": "Packages",
+        "path": ".github/workflows/packages.yml",
+        "event": "pull_request",
+        "head_sha": "ed70212c6a7c16144f9d653d2005d511d1d14d2a",
+        "status": "completed",
+        "conclusion": "success",
+        "run_number": 728,
+        "run_attempt": 1,
+        "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50164214986",
+        "created_at": "2026-12-17T21:40:36Z",
+        "head_repository": {
+          "full_name": "GitGuardian/ggshield"
+        }
+      }
+    ],
+    "jobs": {
+      "50164214782": [
+        {
+          "name": "Rust (windows-2022)",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50164214782/job/154694973473"
+        },
+        {
+          "name": "Rust (ubuntu-22.04)",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50164214782/job/154694973889"
+        },
+        {
+          "name": "Rust (macos-26)",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50164214782/job/154694973968"
+        }
+      ],
+      "50164214908": [
+        {
+          "name": "Run performance benchmark",
+          "status": "completed",
+          "conclusion": "failure",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50164214908/job/154694965053"
+        }
+      ],
+      "50164214820": [
+        {
+          "name": "check-changelog",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50164214820/job/154694965186"
+        }
+      ],
+      "50164215142": [
+        {
+          "name": "wheel macos-universal2",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50164215142/job/154694965765"
+        },
+        {
+          "name": "wheel windows-amd64",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50164215142/job/154694966416"
+        },
+        {
+          "name": "wheel manylinux2014_x86_64",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50164215142/job/154694966475"
+        },
+        {
+          "name": "wheel manylinux2014_aarch64",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50164215142/job/154694966491"
+        },
+        {
+          "name": "wheel musllinux_1_2_aarch64",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50164215142/job/154694966500"
+        },
+        {
+          "name": "wheel musllinux_1_2_x86_64",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50164215142/job/154694966721"
+        },
+        {
+          "name": "from sdist (${{ matrix.case }})",
+          "status": "completed",
+          "conclusion": "skipped",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50164215142/job/154694969201"
+        },
+        {
+          "name": "sdist",
+          "status": "completed",
+          "conclusion": "skipped",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50164215142/job/154694969236"
+        }
+      ],
+      "50164215187": [
+        {
+          "name": "Test GitHub action for `secret scan`",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50164215187/job/154696581344"
+        },
+        {
+          "name": "Build dispatcher for the contract shards (windows-2022)",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50164215187/job/154696582054"
+        },
+        {
+          "name": "Lint package",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50164215187/job/154696582089"
+        },
+        {
+          "name": "Build dispatcher (ubuntu-22.04)",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50164215187/job/154696582168"
+        },
+        {
+          "name": "Build and Test (macos-26, 3.13)",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50164215187/job/154696582333"
+        },
+        {
+          "name": "Build and Test (macos-26, 3.9)",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50164215187/job/154696582344"
+        },
+        {
+          "name": "Build and Test (windows-2022, 3.9)",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50164215187/job/154696582594"
+        },
+        {
+          "name": "Build and Test (windows-2022, 3.13)",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50164215187/job/154696582875"
+        },
+        {
+          "name": "Build dispatcher (windows-2022)",
+          "status": "completed",
+          "conclusion": "skipped",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50164215187/job/154696585210"
+        },
+        {
+          "name": "Build dispatcher (macos-26)",
+          "status": "completed",
+          "conclusion": "skipped",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50164215187/job/154696585271"
+        },
+        {
+          "name": "AI hook equivalence (Rust/Python)",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50164215187/job/154699695275"
+        },
+        {
+          "name": "Functional tests (API)",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50164215187/job/154699695325"
+        },
+        {
+          "name": "AI hook equivalence shard (2/3)",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50164215187/job/154699695386"
+        },
+        {
+          "name": "AI hook equivalence shard (1/3)",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50164215187/job/154699695394"
+        },
+        {
+          "name": "AI hook equivalence shard (0/3)",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50164215187/job/154699695413"
+        },
+        {
+          "name": "Build and Test (ubuntu-22.04, 3.12)",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50164215187/job/154699695450"
+        },
+        {
+          "name": "Build and Test (ubuntu-22.04, 3.10)",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50164215187/job/154699695465"
+        },
+        {
+          "name": "Build and Test (ubuntu-22.04, 3.9)",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50164215187/job/154699695466"
+        },
+        {
+          "name": "Build and Test (ubuntu-22.04, 3.13)",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50164215187/job/154699695514"
+        },
+        {
+          "name": "Build and Test (ubuntu-22.04, 3.11)",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50164215187/job/154699695554"
+        },
+        {
+          "name": "Contract shard (windows-2022, 1/6)",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50164215187/job/154699695596"
+        },
+        {
+          "name": "Contract shard (windows-2022, 5/6)",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50164215187/job/154699695629"
+        },
+        {
+          "name": "Contract shard (windows-2022, 0/6)",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50164215187/job/154699695646"
+        },
+        {
+          "name": "Contract shard (ubuntu-22.04, 1/2)",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50164215187/job/154699695647"
+        },
+        {
+          "name": "Contract shard (windows-2022, 4/6)",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50164215187/job/154699695662"
+        },
+        {
+          "name": "Contract shard (windows-2022, 2/6)",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50164215187/job/154699695689"
+        },
+        {
+          "name": "Contract shard (windows-2022, 3/6)",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50164215187/job/154699695766"
+        },
+        {
+          "name": "Contract shard (ubuntu-22.04, 0/2)",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50164215187/job/154699695817"
+        },
+        {
+          "name": "AI hook equivalence shards result",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50164215187/job/154703433570"
+        },
+        {
+          "name": "Contract shards result",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50164215187/job/154706073253"
+        },
+        {
+          "name": "Push Docker image to Docker Hub and GitHub Packages",
+          "status": "completed",
+          "conclusion": "skipped",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50164215187/job/154717371038"
+        }
+      ],
+      "50164214986": [
+        {
+          "name": "build_os_packages / Build packages (ubuntu-24.04-arm, rockylinux/rockylinux:8.10@sha256:e8a49c5403b687db05d4d67333fa4...",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50164214986/job/154695265743"
+        },
+        {
+          "name": "build_os_packages / Build packages (macos-15-intel)",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50164214986/job/154695266179"
+        },
+        {
+          "name": "build_os_packages / build_sdist",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50164214986/job/154695266356"
+        },
+        {
+          "name": "build_os_packages / Build packages (windows-2022)",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50164214986/job/154695266448"
+        },
+        {
+          "name": "build_os_packages / Build packages (ubuntu-22.04, rockylinux/rockylinux:8.10@sha256:e8a49c5403b687db05d4d67333fa45808...",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50164214986/job/154695266504"
+        },
+        {
+          "name": "build_os_packages / Build packages (macos-26)",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50164214986/job/154695266580"
+        },
+        {
+          "name": "build_os_packages / rhel7_package_smoke_test (ubuntu-24.04-arm)",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50164214986/job/154700575348"
+        },
+        {
+          "name": "build_os_packages / rhel7_package_smoke_test (ubuntu-22.04)",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50164214986/job/154700575468"
+        },
+        {
+          "name": "build_os_packages / linux_package_smoke_tests (ubuntu-22.04, ubuntu:26.04)",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50164214986/job/154700575640"
+        },
+        {
+          "name": "build_os_packages / linux_package_smoke_tests (ubuntu-24.04-arm, ubuntu:26.04)",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50164214986/job/154700575674"
+        },
+        {
+          "name": "build_os_packages / linux_package_smoke_tests (ubuntu-24.04-arm, debian:stable-20260824)",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50164214986/job/154700575686"
+        },
+        {
+          "name": "build_os_packages / linux_package_smoke_tests (ubuntu-22.04, debian:stable-20260824)",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50164214986/job/154700575737"
+        },
+        {
+          "name": "build_os_packages / linux_package_smoke_tests (ubuntu-22.04, rockylinux/rockylinux:8)",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50164214986/job/154700575747"
+        },
+        {
+          "name": "build_os_packages / linux_package_smoke_tests (ubuntu-24.04-arm, rockylinux/rockylinux:8)",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50164214986/job/154700575764"
+        },
+        {
+          "name": "build_os_packages / linux_package_smoke_tests (ubuntu-24.04-arm, opensuse/leap:16.0)",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50164214986/job/154700575801"
+        },
+        {
+          "name": "build_os_packages / linux_package_smoke_tests (ubuntu-22.04, opensuse/leap:16.0)",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50164214986/job/154700575817"
+        },
+        {
+          "name": "build_os_packages / linux_package_smoke_tests (ubuntu-24.04-arm, rockylinux/rockylinux:9)",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50164214986/job/154700575848"
+        },
+        {
+          "name": "build_os_packages / linux_package_smoke_tests (ubuntu-22.04, rockylinux/rockylinux:9)",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50164214986/job/154700575929"
+        },
+        {
+          "name": "build_os_packages / scan_vulnerabilities / Scan built packages for vulnerabilities",
+          "status": "completed",
+          "conclusion": "success",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50164214986/job/154720513276"
+        }
+      ]
+    },
+    "label_events": [
+      {
+        "event": "labeled",
+        "created_at": "2026-12-17T21:08:54Z",
+        "label": "skip-changelog"
+      }
+    ]
+  },
+  "name_status_z": "M\u0000.github/workflows/ci.yml\u0000M\u0000.gitignore\u0000M\u0000rust/tests/equivalence.py\u0000A\u0000scripts/ci/contract_durations.json\u0000A\u0000scripts/ci/contract_scale.py\u0000A\u0000scripts/ci/shard_plugin.py\u0000A\u0000scripts/ci/shards.py\u0000A\u0000tests/unit/scripts/test_contract_scale.py\u0000A\u0000tests/unit/scripts/test_equivalence_shards.py\u0000A\u0000tests/unit/scripts/test_shards.py\u0000"
+}

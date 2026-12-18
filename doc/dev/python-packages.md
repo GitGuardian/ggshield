@@ -45,4 +45,6 @@ An editable install, such as the one `uv sync` creates, does not contain the Rus
 
 Set `GGSHIELD_BUILD_RUST=1` to build a platform wheel as the release does: from the sources, signed when the signing secrets are present, and on macOS for both architectures, which requires `rustup`. The Docker image, the wheel check in `ci.yml` and `scripts/run-functional-tests` use it, so that they ship and test the Rust code of the commit.
 
+In CI, the `build_dispatcher_*` jobs of `ci.yml` compile the release executable once per OS (only on Linux for pull requests, where the macOS and Windows jobs compile their own) and pack it with a manifest of what it was built for (`scripts/ci/dispatcher_artifact.py`). The other jobs build their wheel with `GGSHIELD_BUILD_RUST=1 GGSHIELD_PREBUILT_DISPATCHER=<unpacked artifact>`: the build verifies the artifact and puts it in the wheel without compiling. A damaged artifact, or one from another workflow run, fails the build. One built for another OS, target, toolchain, version or source tree is ignored, and the build compiles. Set the repository variable `GGSHIELD_CI_DISPATCHER` to `source` to have every job compile instead.
+
 `hatch_build.py` implements these rules.

@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 # Run the functional tests in a clean virtualenv. This way the tests will fail
 # if all required dependencies are not installed by the package.
+#
+# Usage: run-functional-tests [--wheel WHEEL] [PYTEST_ARGS...]
+#
+# By default it builds the wheel into dist/. --wheel installs that wheel
+# instead, built and checked earlier, and leaves dist/ alone.
 set -euo pipefail
 
 ENV_DIR=.functestenv
@@ -37,14 +42,8 @@ create_venv() {
 install_packages() {
     log_progress "Installing packages"
 
-    # Get the path to the generated .whl. We don't know its exact name,
-    # so use `ls` to find it. There should be only one file since we
-    # remove all the existing .whl files in `build_wheel()`.
-    local whl_path
-    whl_path="$(ls dist/*.whl)"
-
     # Install ggshield and test dependencies
-    pip install "$whl_path" pytest pytest-xdist pytest-voluptuous jsonschema pytest-rerunfailures
+    pip install "$1" pytest pytest-xdist pytest-voluptuous jsonschema pytest-rerunfailures
 }
 
 run_tests() {
@@ -52,7 +51,26 @@ run_tests() {
     pytest --disable-pytest-warnings -n auto --reruns 2 --reruns-delay 5 tests/functional "$@"
 }
 
-build_wheel
+wheel=""
+if [ "${1:-}" = --wheel ] ; then
+    wheel="${2:-}"
+    shift $(( $# < 2 ? $# : 2 ))
+    if [[ "$wheel" != *.whl || ! -f "$wheel" ]] ; then
+        echo "run-functional-tests: --wheel needs an existing .whl file, got '$wheel'" >&2
+        exit 2
+    fi
+    # An unquoted glob matching several wheels lands the others here.
+    if [[ "${1:-}" == *.whl ]] ; then
+        echo "run-functional-tests: --wheel takes exactly one wheel, got '$wheel' and '$1'" >&2
+        exit 2
+    fi
+    log_progress "Using prebuilt wheel $wheel"
+else
+    build_wheel
+    # There is only one file since build_wheel() removes the others.
+    wheel="$(ls dist/*.whl)"
+fi
+
 create_venv
-install_packages
+install_packages "$wheel"
 run_tests "$@"

@@ -11,6 +11,6 @@ sys.path.insert(0, str(PERFBENCH_DIR))
 SBOM_DIR = Path(__file__).parents[3] / "scripts" / "sbom"
 sys.path.insert(0, str(SBOM_DIR))
 
-# Same for the CI scripts
+# The CI helpers are standalone scripts too
 CI_DIR = Path(__file__).parents[3] / "scripts" / "ci"
 sys.path.insert(0, str(CI_DIR))
