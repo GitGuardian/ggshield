@@ -1,0 +1,13 @@
+# The key is refused (401): its detail is printed.
+command:
+  [
+    honeytoken,
+    create-with-context,
+    --type,
+    AWS,
+    --name,
+    contract-honeytoken,
+    --language,
+    python,
+  ]
+record_api: false

@@ -1,0 +1,11 @@
+exit_code: 0
+stdout:
+  matches:
+  - '\AHoneytoken created and placed in the following context:\n- file: \{\{work\}\}/aws_config\.py\n-
+    language: python\n\nYour honeytoken "ggshield-[A-Za-z0-9]{8}" is accessible in
+    your workspace: https://dashboard\.gitguardian\.com/workspace/1/honeytokens/d45a123f-b15d-4fea-abf6-ff2a8479de5b\n\Z'
+stderr: full
+files:
+  work/aws_config.py: full
+file_modes:
+  work/aws_config.py: '0644'

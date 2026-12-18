@@ -1,0 +1,4 @@
+# An empty current folder sends an empty extension list.
+command:
+  [honeytoken, create-with-context, --type, AWS, --name, contract-honeytoken]
+record_api: false

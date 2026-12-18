@@ -1,0 +1,5 @@
+# Files without an extension (Makefile, .env) are not counted. Only the
+# last suffix of a file counts: archive.tar.gz gives .gz.
+command:
+  [honeytoken, create-with-context, --type, AWS, --name, contract-honeytoken]
+record_api: false

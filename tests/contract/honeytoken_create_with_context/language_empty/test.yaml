@@ -1,0 +1,14 @@
+# --language '' counts as no language: it is sent as "", and the
+# extensions of the current folder are inferred and sent too.
+command:
+  [
+    honeytoken,
+    create-with-context,
+    --type,
+    AWS,
+    --name,
+    contract-honeytoken,
+    --language,
+    '',
+  ]
+record_api: false

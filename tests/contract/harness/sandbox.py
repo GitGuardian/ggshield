@@ -26,9 +26,10 @@ import shutil
 import stat
 import subprocess
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, Dict, List, Tuple
+from typing import Callable, Dict, Iterator, List, Tuple
 
 from . import machine_identity
 from .files import decode_text, write_utf8
@@ -125,17 +126,44 @@ class Sandbox:
 
     def snapshot(self) -> Dict[str, FileState]:
         """Every file in the tracked folders, keyed `<folder>/<posix path>`.
-        In a .git folder, only what ggshield writes is kept (see _is_tracked)."""
+        In a .git folder, only what ggshield writes is kept (see _is_tracked).
+        Symbolic links are left out: a file written through one is reported at
+        its target. Folders that can't be read (set up with chmod) are skipped;
+        a file that can't be read raises PermissionError."""
         files: Dict[str, FileState] = {}
         for name, root in self.tracked().items():
             for path in root.rglob("*"):
                 relative = path.relative_to(root).as_posix()
+                if path.is_symlink():
+                    continue
                 if path.is_file() and _is_tracked(relative):
                     files[f"{name}/{relative}"] = (
                         path.read_bytes(),
                         stat.S_IMODE(path.stat().st_mode),
                     )
         return files
+
+    @contextmanager
+    def permissions_restored(self) -> Iterator[None]:
+        """Run the block, then give back the permissions setup steps took
+        away, whatever happens in it."""
+        try:
+            yield
+        finally:
+            self.restore_permissions()
+
+    def restore_permissions(self) -> None:
+        """Give back the permissions setup steps took away (chmod), so the
+        sandbox can be inspected and removed: folders get the owner's read,
+        write and search bits back, other bits are kept. Not on Windows, where
+        setup steps can't change permissions."""
+        if not CHECKS_PERMISSIONS:
+            return
+        for folder, subfolders, _ in os.walk(self.root):
+            for name in subfolders:
+                path = Path(folder) / name
+                if not path.is_symlink():
+                    path.chmod(stat.S_IMODE(path.stat().st_mode) | 0o700)
 
 
 # Well-known SIDs of SYSTEM and of the Administrators group

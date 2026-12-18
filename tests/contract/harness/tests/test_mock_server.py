@@ -1,12 +1,15 @@
 """Tests of the contract test mock server itself (no ggshield involved)."""
 
 import json
+import re
+import time
 from pathlib import Path
 
 import pytest
 import requests
+import yaml
 
-from tests.contract.harness import text
+from tests.contract.harness import api_calls, text
 from tests.contract.harness.api_calls import Call, Request, Response
 from tests.contract.harness.mock_server import (
     MockServer,
@@ -368,3 +371,85 @@ def test_scan_paths_with_backslashes_match_on_windows_only(
         ]
     else:
         assert len(mock.errors) == 1
+
+
+def test_delayed_answer_reaches_the_client_timeout() -> None:
+    """
+    GIVEN a recorded answer with a delay of 2 seconds
+    WHEN the client gives up after 0.5 seconds
+    THEN it gets a read timeout, the call counts as made, and the mock stops
+      without waiting for the delay
+    """
+    call = Call(
+        request=Request(method="GET", uri="/v1/health"),
+        response=Response(status=200, body="{}", delay=2),
+    )
+    start = time.monotonic()
+    with ReplayMockServer([call]) as mock:
+        with pytest.raises(requests.ReadTimeout):
+            requests.get(f"{mock.url}/exposed/v1/health", timeout=0.5)
+
+    assert mock.unused() == []
+    assert mock.errors == []
+    assert time.monotonic() - start < 2
+
+
+def test_delay_is_loaded_and_saved(tmp_path: Path) -> None:
+    """
+    GIVEN an api_calls.yaml with a delay on one answer
+    WHEN it is loaded and saved again
+    THEN the delay is kept, and an answer without one gets none
+    """
+    path = tmp_path / "api_calls.yaml"
+    path.write_text(
+        "calls:\n"
+        "- request: {method: GET, uri: /v1/health}\n"
+        "  response: {status: 200, body: '{}', delay: 3}\n"
+        "- request: {method: GET, uri: /v1/quota}\n"
+        "  response: {status: 200, body: '{}'}\n"
+    )
+
+    calls = api_calls.load(path)
+    api_calls.save(path, calls)
+
+    assert [call.response.delay for call in api_calls.load(path)] == [3.0, 0.0]
+    saved = yaml.safe_load(path.read_text())["calls"]
+    assert [call["response"].get("delay") for call in saved] == [3, None]
+
+
+@pytest.mark.parametrize("delay", [-1, "3s", True])
+def test_invalid_delay_is_reported_with_the_file(tmp_path: Path, delay) -> None:
+    """
+    GIVEN an api_calls.yaml with a negative delay, a text, or a boolean
+    WHEN it is loaded
+    THEN the error names the file, the call and the value
+    """
+    path = tmp_path / "api_calls.yaml"
+    path.write_text(
+        "calls:\n"
+        "- request: {method: GET, uri: /v1/health}\n"
+        f"  response: {{status: 200, delay: {json.dumps(delay)}}}\n"
+    )
+
+    message = re.escape(f"{path}: call 0: `delay` must be a number")
+    with pytest.raises(ValueError, match=message):
+        api_calls.load(path)
+
+
+def test_request_sent_again_after_a_delayed_answer_is_reported() -> None:
+    """
+    GIVEN a recorded answer with a delay of 1 second
+    WHEN the client gives up after 0.3 seconds and sends the request again
+    THEN the second request is reported as not in api_calls.yaml
+    """
+    call = Call(
+        request=Request(method="GET", uri="/v1/health"),
+        response=Response(status=200, body="{}", delay=1),
+    )
+    with ReplayMockServer([call]) as mock:
+        with pytest.raises(requests.ReadTimeout):
+            requests.get(f"{mock.url}/exposed/v1/health", timeout=0.3)
+        requests.get(f"{mock.url}/exposed/v1/health", timeout=10)
+
+    assert len(mock.errors) == 1
+    assert mock.errors[0].startswith("Request not in api_calls.yaml")

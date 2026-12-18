@@ -23,6 +23,25 @@ def test_valid_spec_has_no_error() -> None:
     assert spec.validate(data) == []
 
 
+def test_posix_setup_steps_are_valid_with_skip_on_windows() -> None:
+    """
+    GIVEN setup steps running ln, chmod and mkfifo, in a test skipped on Windows
+    WHEN the spec is validated
+    THEN there is no error, and the test restricts permissions
+    """
+    data = {
+        "command": ["quota"],
+        "setup": [["ln", "-s", "a", "b"], ["chmod", "000", "c"], ["mkfifo", "d"]],
+        "skip_on_windows": "POSIX file types and permissions",
+    }
+
+    assert spec.validate(data) == []
+    assert spec.Spec(command=["quota"], setup=data["setup"]).changes_permissions()
+    assert not spec.Spec(
+        command=["quota"], setup=[["ln", "-s", "a", "b"]]
+    ).changes_permissions()
+
+
 @pytest.mark.parametrize("cwd", [None, "", "."])
 def test_cwd_naming_work_itself_is_valid(cwd) -> None:
     """
@@ -62,7 +81,13 @@ def test_cwd_naming_work_itself_is_valid(cwd) -> None:
         ({"command": ["quota"], "setup": [[]]}, "setup step 0 must be a non-empty"),
         (
             {"command": ["quota"], "setup": [["sh", "-c", "git init"]]},
-            "setup step 0 must run one of ['git'], got 'sh'",
+            "setup step 0 must run one of ['chmod', 'git', 'ln', 'mkfifo'],"
+            " got 'sh'",
+        ),
+        (
+            {"command": ["quota"], "setup": [["ln", "-s", "a", "b"]]},
+            "setup runs ['ln'], which exist on POSIX only: `skip_on_windows`"
+            " must give the reason",
         ),
         (
             {"command": ["quota"], "setup": [["git", "commit", "-m", 1]]},

@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from tests.contract.harness import expected
+from tests.contract.harness import expected, expected_files
 from tests.contract.harness.expected_files import BinaryFileWritten, WrittenFiles
 from tests.contract.harness.placeholders import Placeholders
 
@@ -289,3 +289,65 @@ def test_git_folder_is_stored_under_another_name(tmp_path: Path) -> None:
     assert not (expected_dir / "files/work/.git").exists()
     assert "work/.git/hooks/pre-commit" in (expected_dir / "expected.yaml").read_text()
     assert expected.compare(expected_dir, outputs) == []
+
+
+def test_bytes_mode_keeps_line_endings_and_encoding(tmp_path: Path) -> None:
+    """
+    GIVEN a file set to `bytes` in expected.yaml, written with CRLF in cp1252
+    WHEN its changes are collected, recorded, then compared with other bytes
+    THEN it is kept as written, and a run that differs only in line endings
+      fails with both versions shown
+    """
+    expected_dir = tmp_path / "expected"
+    expected_dir.mkdir()
+    (expected_dir / "expected.yaml").write_text(
+        "exit_code: 0\nfiles:\n  work/settings.ini: bytes\n"
+    )
+    content = "région = eu\r\n".encode("cp1252")
+    raw_keys = expected_files.bytes_keys(expected_dir)
+    written = WrittenFiles.from_changes(
+        {"work/settings.ini": (content, 0o644)}, [], lambda text: text, raw_keys
+    )
+
+    expected.record(expected_dir, expected.Outputs(0, "", "", written=written))
+
+    assert raw_keys == {"work/settings.ini"}
+    assert (expected_dir / "files/work/settings.ini").read_bytes() == content
+    assert yaml.safe_load((expected_dir / "expected.yaml").read_text())["files"] == {
+        "work/settings.ini": "bytes"
+    }
+    assert (
+        expected.compare(expected_dir, expected.Outputs(0, "", "", written=written))
+        == []
+    )
+    lf_only = WrittenFiles(
+        raw={"work/settings.ini": "région = eu\n".encode("cp1252")},
+        permissions=written.permissions,
+    )
+    failures = expected.compare(
+        expected_dir, expected.Outputs(0, "", "", written=lf_only)
+    )
+    assert len(failures) == 1
+    assert failures[0].startswith("file work/settings.ini (compared as bytes)")
+    assert "\\r\\n" in failures[0] and "\\xe9" in failures[0]
+
+
+def test_unexpected_bytes_file_is_shown_line_by_line(tmp_path: Path) -> None:
+    """
+    GIVEN a recording without written files
+    WHEN a run writes a file compared as bytes
+    THEN the failure shows its lines as bytes literals, line endings included
+    """
+    expected_dir = tmp_path / "expected"
+    expected.record(expected_dir, expected.Outputs(0, "", ""))
+    written = WrittenFiles(raw={"work/settings.ini": b"a\r\nb\r\n"})
+
+    failures = expected.compare(
+        expected_dir, expected.Outputs(0, "", "", written=written)
+    )
+
+    assert failures == [
+        "file work/settings.ini: written, but not expected:\n"
+        "    b'a\\r\\n'\n"
+        "    b'b\\r\\n'\n"
+    ]
