@@ -1037,7 +1037,7 @@ def test_snapshots_come_only_from_the_monitor_runs_on_main():
         return {"artifacts": [{"name": n, "expired": expired} for n in names]}
 
     pages = {
-        "/repos/o/r/actions/workflows/ci-monitor.yml/runs?branch=main&per_page=50": {
+        "/repos/o/r/actions/workflows/ci-monitor.yml/runs?branch=main&per_page=100": {
             "data": {"workflow_runs": forged + trusted},
             "next": None,
         },
@@ -1100,7 +1100,7 @@ def test_regressions_against_the_previous_window(end, regressed):
     baseline = ci_baseline.revisions(snapshot(revisions_ending_at(100, 10, 0)))
     current = ci_baseline.revisions(snapshot(revisions_ending_at(end, 10, 0)))
 
-    lines = ci_baseline.regressions(current, baseline, min_sample=10)
+    lines = ci_baseline.regressions(current, [baseline], 10, "the previous window")
 
     assert [
         line.split(":")[0].strip() for line in lines[1:] if line != "  none"
@@ -1112,18 +1112,77 @@ def test_regressions_need_the_minimum_sample_in_both_windows():
     baseline = ci_baseline.revisions(snapshot(revisions_ending_at(100, 9, 0)))
     current = ci_baseline.revisions(snapshot(revisions_ending_at(200, 10, 0)))
 
-    lines = ci_baseline.regressions(current, baseline, min_sample=10)
+    lines = ci_baseline.regressions(current, [baseline], 10, "the previous window")
 
     assert lines[1:] == ["  none"]
     assert "(5 groups with insufficient data)" in lines[0]
 
 
-def run_regressions(tmp_path: Path, runs, since: int) -> int:
+def test_regressions_compare_with_the_best_window_that_has_the_sample():
+    fast_but_small = ci_baseline.revisions(snapshot(revisions_ending_at(50, 9, 0)))
+    usual = ci_baseline.revisions(snapshot(revisions_ending_at(100, 10, 0)))
+    slow = ci_baseline.revisions(snapshot(revisions_ending_at(125, 10, 0)))
+    current = ci_baseline.revisions(snapshot(revisions_ending_at(125, 10, 0)))
+
+    lines = ci_baseline.regressions(current, [fast_but_small, usual, slow], 10, "x")
+
+    assert "  feedback p90, all: 125 against 100 (+25%)" in lines
+
+
+def run_regressions(
+    tmp_path: Path, runs, since: int, baseline_since: int = 0, until: int = 86400
+) -> int:
     path = tmp_path / "snap.json"
     path.write_text(json.dumps(snapshot(runs)))
     return ci_baseline.main(
-        ["regressions", str(path), "--baseline-since", at(0), "--since", at(since)]
-        + ["--until", at(86400)]
+        ["regressions", str(path), "--reference-since", at(0)]
+        + ["--baseline-since", at(baseline_since), "--since", at(since)]
+        + ["--until", at(until)]
+    )
+
+
+WEEK = 7 * 86400
+
+
+def weekly(*p90s: int) -> List[Dict[str, Any]]:
+    """Ten revisions a week, week k ending its required job p90s[k] seconds after it starts."""
+    runs: List[Dict[str, Any]] = []
+    for week, end in enumerate(p90s):
+        runs += revisions_ending_at(end, 10, week * WEEK)
+    return runs
+
+
+def sections(out: str) -> Dict[str, List[str]]:
+    return {block.split(":")[0]: block.splitlines()[1:] for block in out.split("\n\n")}
+
+
+@pytest.mark.parametrize("week, alerts", [(1, False), (2, True), (3, True)])
+def test_a_slow_drift_alerts_against_the_best_week(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], week, alerts
+):
+    # 15% slower each week never crosses 20% week over week
+    runs = weekly(100, 115, 132, 152)
+    code = run_regressions(
+        tmp_path, runs, week * WEEK, (week - 1) * WEEK, (week + 1) * WEEK
+    )
+
+    found = sections(capsys.readouterr().out)
+    assert found["Regressions against the 7 days before"] == ["  none"]
+    best = found[f"Regressions against the best 7 days since {at(0)[:10]}"]
+    assert any(line.startswith("  feedback p90, all") for line in best) == alerts
+    assert code == (1 if alerts else 0)
+
+
+def test_an_unfixed_regression_keeps_alerting(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+):
+    runs = weekly(100, 130, 130)
+    assert run_regressions(tmp_path, runs, 2 * WEEK, WEEK, 3 * WEEK) == 1
+
+    found = sections(capsys.readouterr().out)
+    assert found["Regressions against the 7 days before"] == ["  none"]
+    assert "  feedback p90, all: 130 against 100 (+30%)" in (
+        found[f"Regressions against the best 7 days since {at(0)[:10]}"]
     )
 
 

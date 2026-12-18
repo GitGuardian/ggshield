@@ -57,11 +57,12 @@ jobs:
           path: snapshots/${{ env.DAY }}.json
           retention-days: 35
 
-      - name: Fetch the 14 earlier snapshots
+      - name: Fetch the 30 earlier snapshots
         # Only from scheduled or dispatched runs of this file on main: a fork
-        # pull request run can upload an artifact with the same name.
+        # pull request run can upload an artifact with the same name. The oldest
+        # was uploaded 30 days ago, within the 35-day retention.
         run: |
-          names=$(for i in $(seq 2 15); do echo "ci-snapshot-$(date -u -d "-$i day" +%F)"; done)
+          names=$(for i in $(seq 2 31); do echo "ci-snapshot-$(date -u -d "-$i day" +%F)"; done)
           cut="ci-snapshot-$(date -u -d '-7 day' +%F)"
           python3 scripts/ci/ci_baseline.py snapshots --repo "$GITHUB_REPOSITORY" $names > runs.txt
           while read -r run name; do
@@ -86,10 +87,11 @@ jobs:
           cat report.txt
           exit $status
 
-      - name: Compare with the 7 days before
+      - name: Compare with the 7 days before and the best 7 days of 30
         # Its own step, so a regression and a false green fail apart. Fails while
         # p90 feedback time or median runner-minutes per revision is more than 20%
-        # above the 7 days before, in a group with at least 10 revisions in each.
+        # above the 7 days before, or above the best 7 days of the last 30, in a
+        # group with at least 10 revisions in each window compared.
         # Both windows end before yesterday, the last day collected only once, and
         # older snapshots come first so the recollected copy of a run wins.
         if: success() || failure()
@@ -98,6 +100,7 @@ jobs:
           # Until 8 days of snapshots exist, the baseline is empty: insufficient data.
           shopt -s nullglob
           python3 scripts/ci/ci_baseline.py regressions baseline/*.json snapshots/*.json \
+            --reference-since "$(date -u -d '31 days ago' +%F)" \
             --baseline-since "$(date -u -d '15 days ago' +%F)" \
             --since "$(date -u -d '8 days ago' +%F)" \
             --until "$(date -u -d '1 day ago' +%F)" --min-sample 10 > regressions.txt

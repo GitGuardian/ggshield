@@ -934,7 +934,9 @@ def snapshot_runs(get: Transport, repo: str, names: List[str]) -> Dict[str, int]
     Only scheduled or dispatched runs of the monitor's own file count: a fork pull request can run
     a changed workflow that uploads an artifact of any name.
     """
-    url = f"/repos/{repo}/actions/workflows/ci-monitor.yml/runs?branch=main&per_page=50"
+    url = (
+        f"/repos/{repo}/actions/workflows/ci-monitor.yml/runs?branch=main&per_page=100"
+    )
     runs, _ = get(url)
     found: Dict[str, int] = {}
     for run in runs["workflow_runs"]:
@@ -954,14 +956,22 @@ def snapshot_runs(get: Transport, repo: str, names: List[str]) -> Dict[str, int]
 
 
 def regressions(
-    current: List[Dict[str, Any]], baseline: List[Dict[str, Any]], min_sample: int
+    current: List[Dict[str, Any]],
+    references: List[List[Dict[str, Any]]],
+    min_sample: int,
+    against: str,
 ) -> List[str]:
-    """Groups whose p90 feedback time or median runner-minutes rose above the threshold."""
+    """Groups whose p90 feedback time or median runner-minutes rose above the threshold.
+
+    Each group compares with the lowest value among the reference windows that have
+    `min_sample` revisions in it.
+    """
 
     def measures(revs: List[Dict[str, Any]]) -> Dict[str, List[float]]:
-        timed = [r for r in revs if r["ready"] and r["complete"]]
         out: Dict[str, List[float]] = {}
-        for r in timed:
+        for r in revs:
+            if not (r["ready"] and r["complete"]):
+                continue
             for kind in ["all"] + [f"change type {k}" for k in r["change_types"]]:
                 out.setdefault(f"feedback p90, {kind}", []).append(r["last_job_s"])
                 out.setdefault(f"runner-minutes median, {kind}", []).append(
@@ -971,21 +981,26 @@ def regressions(
                 out.setdefault(f"feedback p90, OS {os_name}", []).append(end)
         return out
 
-    now, before = measures(current), measures(baseline)
+    now = measures(current)
+    refs = [measures(window) for window in references]
     lines, small = [], 0
-    for name in sorted(set(now) | set(before)):
-        if min(len(now.get(name, [])), len(before.get(name, []))) < min_sample:
+    for name in sorted(set(now).union(*refs)):
+        p = 0.9 if name.startswith("feedback p90") else 0.5
+        bases = [
+            percentile(ref[name], p) or 0.0
+            for ref in refs
+            if len(ref.get(name, [])) >= min_sample
+        ]
+        if len(now.get(name, [])) < min_sample or not bases:
             small += 1
             continue
-        p = 0.9 if name.startswith("feedback p90") else 0.5
-        value = percentile(now[name], p) or 0.0
-        base = percentile(before[name], p) or 0.0
+        value, base = percentile(now[name], p) or 0.0, min(bases)
         if base and value > base * (1 + REGRESSION):
             lines.append(
                 f"  {name}: {value:.0f} against {base:.0f} (+{value / base - 1:.0%})"
             )
     header = (
-        f"Regressions against the previous window: more than {REGRESSION:.0%},"
+        f"Regressions against {against}: more than {REGRESSION:.0%},"
         f" at least {min_sample} revisions in each ({small} groups with insufficient data)"
     )
     return [header] + (lines or ["  none"])
@@ -1057,6 +1072,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         "snapshot", nargs="+", help="snapshots covering both windows, merged"
     )
     for flag, what in (
+        ("--reference-since", "start of the days whose best 7 days are the reference"),
         ("--baseline-since", "start of the baseline window"),
         ("--since", "end of the baseline window and start of the current one"),
         ("--until", "end of the current window"),
@@ -1107,9 +1123,25 @@ def main(argv: Optional[List[str]] = None) -> int:
         baseline = [
             r for r in revs if args.baseline_since <= r["started_at"] < args.since
         ]
-        found = regressions(current, baseline, max(args.min_sample, 1))
-        print("\n".join(found))
-        return 1 if found[1:] != ["  none"] else 0
+        # Every 7-day window from --reference-since, a day apart, the current one included.
+        windows = []
+        start, end = parse_bound(args.reference_since), parse_bound(args.until)
+        while start + timedelta(days=7) <= end:
+            low, high = format_time(start), format_time(start + timedelta(days=7))
+            windows.append([r for r in revs if low <= r["started_at"] < high])
+            start += timedelta(days=1)
+        minimum = max(args.min_sample, 1)
+        found = [
+            regressions(current, [baseline], minimum, "the 7 days before"),
+            regressions(
+                current,
+                windows,
+                minimum,
+                f"the best 7 days since {args.reference_since[:10]}",
+            ),
+        ]
+        print("\n\n".join("\n".join(lines) for lines in found))
+        return 1 if any(lines[1:] != ["  none"] for lines in found) else 0
     changes = plan_changes(args.git_dir) if args.git_dir else []
     print(report(snapshot, args.period, args.min_sample, changes))
     if args.json:
