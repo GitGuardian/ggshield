@@ -957,7 +957,13 @@ def test_shadow_tells_a_planner_change_from_a_real_red():
 
 def test_plan_changes_are_the_merge_times_in_utc(tmp_path: Path):
     def git(*args: str, date: str = "2026-12-18T09:50:35+01:00") -> None:
-        env = {"GIT_COMMITTER_DATE": date, "GIT_AUTHOR_DATE": date}
+        env = {
+            "GIT_COMMITTER_DATE": date,
+            "GIT_AUTHOR_DATE": date,
+            # A developer's commit.gpgsign or hooks must not apply
+            "GIT_CONFIG_GLOBAL": os.devnull,
+            "GIT_CONFIG_SYSTEM": os.devnull,
+        }
         subprocess.run(
             [
                 "git",
@@ -999,3 +1005,66 @@ def test_report_fails_on_a_false_green(tmp_path: Path):
     assert ci_baseline.main(["report", str(path), "--fail-on-false-green", at(0)]) == 1
     # A miss reported on an earlier day fails that day's run only
     assert ci_baseline.main(["report", str(path), "--fail-on-false-green", at(1)]) == 0
+
+
+def test_snapshots_come_only_from_the_monitor_runs_on_main():
+    """
+    GIVEN newer runs that upload a snapshot artifact without being the scheduled monitor
+    WHEN choosing where to download each snapshot from
+    THEN only scheduled or dispatched runs of ci-monitor.yml on main in this repository count
+    """
+
+    def monitor_run(run_id, **overrides):
+        return {
+            "id": run_id,
+            "event": "schedule",
+            "path": ".github/workflows/ci-monitor.yml",
+            "head_branch": "main",
+            "head_repository": {"full_name": "o/r"},
+            **overrides,
+        }
+
+    forged = [
+        monitor_run(9, event="pull_request", head_repository={"full_name": "fork/r"}),
+        monitor_run(8, event="pull_request"),
+        monitor_run(7, head_repository={"full_name": "fork/r"}),
+        monitor_run(6, head_branch="topic"),
+        monitor_run(5, path=".github/workflows/other.yml"),
+    ]
+    trusted = [monitor_run(4, event="workflow_dispatch"), monitor_run(3)]
+
+    def artifacts(*names, expired=False):
+        return {"artifacts": [{"name": n, "expired": expired} for n in names]}
+
+    pages = {
+        "/repos/o/r/actions/workflows/ci-monitor.yml/runs?branch=main&per_page=50": {
+            "data": {"workflow_runs": forged + trusted},
+            "next": None,
+        },
+        "/repos/o/r/actions/runs/4/artifacts": {
+            "data": artifacts("ci-snapshot-2", "ci-snapshot-old", expired=False),
+            "next": None,
+        },
+        "/repos/o/r/actions/runs/3/artifacts": {
+            "data": artifacts("ci-snapshot-1"),
+            "next": None,
+        },
+    }
+    pages.update(
+        {
+            f"/repos/o/r/actions/runs/{run['id']}/artifacts": {
+                "data": artifacts("ci-snapshot-1", "ci-snapshot-2", "ci-snapshot-3"),
+                "next": None,
+            }
+            for run in forged
+        }
+    )
+    get, calls = replay(pages)
+
+    found = ci_baseline.snapshot_runs(
+        get, "o/r", ["ci-snapshot-1", "ci-snapshot-2", "ci-snapshot-3"]
+    )
+
+    assert found == {"ci-snapshot-2": 4, "ci-snapshot-1": 3}
+    # The artifacts of untrusted runs are never even listed
+    assert not any(f"/runs/{run['id']}/" in url for run in forged for url in calls)

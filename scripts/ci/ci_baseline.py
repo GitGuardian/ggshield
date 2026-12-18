@@ -39,6 +39,7 @@ FAILURES = ("failure", "timed_out")
 # The commit status of the candidate gate (ci_gate.py), in shadow mode
 GATE_CONTEXT = "CI passed"
 PLANNER = "scripts/ci/plan_checks.py"
+MONITOR = ".github/workflows/ci-monitor.yml"
 # Conclusions that satisfy a required check; any other blocks the merge
 PASSING = ("success", "skipped", "neutral")
 
@@ -925,6 +926,31 @@ def plan_changes(git_dir: str, ref: str = "origin/main") -> List[str]:
     ]
 
 
+def snapshot_runs(get: Transport, repo: str, names: List[str]) -> Dict[str, int]:
+    """The newest run of the monitor on main that holds each named snapshot artifact.
+
+    Only scheduled or dispatched runs of the monitor's own file count: a fork pull request can run
+    a changed workflow that uploads an artifact of any name.
+    """
+    url = f"/repos/{repo}/actions/workflows/ci-monitor.yml/runs?branch=main&per_page=50"
+    runs, _ = get(url)
+    found: Dict[str, int] = {}
+    for run in runs["workflow_runs"]:
+        trusted = (
+            run["event"] in ("schedule", "workflow_dispatch")
+            and run["path"] == MONITOR
+            and run["head_branch"] == "main"
+            and (run.get("head_repository") or {}).get("full_name") == repo
+        )
+        if not trusted or len(found) == len(names):
+            continue
+        artifacts, _ = get(f"/repos/{repo}/actions/runs/{run['id']}/artifacts")
+        for artifact in artifacts["artifacts"]:
+            if artifact["name"] in names and not artifact["expired"]:
+                found.setdefault(artifact["name"], run["id"])
+    return found
+
+
 def false_greens(snapshot: Dict[str, Any], since: str) -> int:
     """Revisions started since `since` where the gate is green and the legacy checks block."""
     return sum(
@@ -956,6 +982,12 @@ def main(argv: Optional[List[str]] = None) -> int:
         default=0,
         help="wait for the next rate limit window rather than go below this many calls",
     )
+    snaps = sub.add_parser(
+        "snapshots",
+        help="print the monitor run holding each snapshot artifact, or - when none does",
+    )
+    snaps.add_argument("--repo", default="GitGuardian/ggshield")
+    snaps.add_argument("name", nargs="+", help="artifact names")
     rep = sub.add_parser("report", help="print baseline numbers from snapshots")
     rep.add_argument("snapshot", nargs="+", help="one or more snapshots, merged")
     rep.add_argument(
@@ -995,6 +1027,12 @@ def main(argv: Optional[List[str]] = None) -> int:
             json.dump(snapshot, fp, indent=1)
         os.replace(args.output + ".tmp", args.output)
         print(f"wrote {len(snapshot['runs'])} runs to {args.output}", file=sys.stderr)
+        return 0
+
+    if args.command == "snapshots":
+        found = snapshot_runs(github_transport(), args.repo, args.name)
+        for name in args.name:
+            print(found.get(name, "-"), name)
         return 0
 
     snapshots = []

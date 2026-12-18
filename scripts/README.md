@@ -79,13 +79,15 @@ is green on a revision started since DATE that the legacy checks block.
 
 The `CI monitor` workflow (`ci-monitor.yml`) runs daily at 05:17 UTC and on demand. It collects the
 previous two UTC days into a `ci-snapshot-YYYY-MM-DD` artifact kept 35 days, named for the later
-day, so runs unfinished at one collection are complete in the next. It then reports the last 7
-daily snapshots in its job summary, with groups under 10 values reported as insufficient data. A day
-without a snapshot is named in the summary and left out. It reads the API only, runs no pull request
-code and starts no other workflow. The token allows about 1,000 calls an hour for the repository,
-shared with the `CI gate`, so the collector stops at 400 remaining and waits for the next window. A
-day collected costs about one call per workflow run, pull request and head; the busiest day since November had
-576 runs.
+day, so runs unfinished at one collection are complete in the next. It then reports the last 7 daily
+snapshots in its job summary, with groups under 10 values reported as insufficient data. It
+downloads earlier snapshots only from scheduled or dispatched runs of `ci-monitor.yml` on `main`
+(`ci_baseline.py snapshots`), since a fork pull request can run a changed workflow that uploads an
+artifact of the same name. A day without a snapshot is named in the summary and left out. It reads
+the API only, runs no pull request code and starts no other workflow. The token allows about 1,000
+calls an hour for the repository, shared with the `CI gate`, so the collector stops at 400 remaining
+and waits for the next window. A day collected costs about one call per workflow run, pull request
+and head; the busiest day since November had 576 runs.
 
 To reproduce a report, download the snapshots from the workflow's runs and run the same command:
 

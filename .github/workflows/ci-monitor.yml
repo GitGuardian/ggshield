@@ -57,19 +57,18 @@ jobs:
           retention-days: 35
 
       - name: Fetch the six earlier snapshots
+        # Only from scheduled or dispatched runs of this file on main: a fork
+        # pull request run can upload an artifact with the same name.
         run: |
-          for i in 2 3 4 5 6 7; do
-            day=$(date -u -d "-$i day" +%F)
-            id=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=ci-snapshot-$day" \
-              --jq '[.artifacts[] | select(.expired | not)][0].id // empty')
-            if [ -z "$id" ]; then
-              echo "No snapshot for $day: the report leaves that day out." | tee -a "$GITHUB_STEP_SUMMARY"
+          names=$(for i in 2 3 4 5 6 7; do echo "ci-snapshot-$(date -u -d "-$i day" +%F)"; done)
+          python3 scripts/ci/ci_baseline.py snapshots --repo "$GITHUB_REPOSITORY" $names > runs.txt
+          while read -r run name; do
+            if [ "$run" = "-" ]; then
+              echo "No $name: the report leaves that day out." | tee -a "$GITHUB_STEP_SUMMARY"
               continue
             fi
-            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > snapshot.zip
-            unzip -o -q snapshot.zip -d snapshots
-            rm snapshot.zip
-          done
+            gh run download "$run" --repo "$GITHUB_REPOSITORY" --name "$name" --dir snapshots
+          done < runs.txt
 
       - name: Report the last 7 days
         # Fails when the gate is green on a revision of the previous day that
