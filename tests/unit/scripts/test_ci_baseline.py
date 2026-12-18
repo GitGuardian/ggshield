@@ -1,5 +1,6 @@
 import json
 import os
+import random
 import subprocess
 import urllib.error
 from datetime import datetime, timedelta, timezone
@@ -1100,7 +1101,7 @@ def test_regressions_against_the_previous_window(end, regressed):
     baseline = ci_baseline.revisions(snapshot(revisions_ending_at(100, 10, 0)))
     current = ci_baseline.revisions(snapshot(revisions_ending_at(end, 10, 0)))
 
-    lines = ci_baseline.regressions(current, [baseline], 10, "the previous window")
+    lines = ci_baseline.regressions(current, baseline, 10, "the previous window")
 
     assert [
         line.split(":")[0].strip() for line in lines[1:] if line != "  none"
@@ -1112,21 +1113,10 @@ def test_regressions_need_the_minimum_sample_in_both_windows():
     baseline = ci_baseline.revisions(snapshot(revisions_ending_at(100, 9, 0)))
     current = ci_baseline.revisions(snapshot(revisions_ending_at(200, 10, 0)))
 
-    lines = ci_baseline.regressions(current, [baseline], 10, "the previous window")
+    lines = ci_baseline.regressions(current, baseline, 10, "the previous window")
 
     assert lines[1:] == ["  none"]
     assert "(5 groups with insufficient data)" in lines[0]
-
-
-def test_regressions_compare_with_the_best_window_that_has_the_sample():
-    fast_but_small = ci_baseline.revisions(snapshot(revisions_ending_at(50, 9, 0)))
-    usual = ci_baseline.revisions(snapshot(revisions_ending_at(100, 10, 0)))
-    slow = ci_baseline.revisions(snapshot(revisions_ending_at(125, 10, 0)))
-    current = ci_baseline.revisions(snapshot(revisions_ending_at(125, 10, 0)))
-
-    lines = ci_baseline.regressions(current, [fast_but_small, usual, slow], 10, "x")
-
-    assert "  feedback p90, all: 125 against 100 (+25%)" in lines
 
 
 def run_regressions(
@@ -1156,34 +1146,76 @@ def sections(out: str) -> Dict[str, List[str]]:
     return {block.split(":")[0]: block.splitlines()[1:] for block in out.split("\n\n")}
 
 
-@pytest.mark.parametrize("week, alerts", [(1, False), (2, True), (3, True)])
-def test_a_slow_drift_alerts_against_the_best_week(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str], week, alerts
-):
-    # 15% slower each week never crosses 20% week over week
-    runs = weekly(100, 115, 132, 152)
-    code = run_regressions(
-        tmp_path, runs, week * WEEK, (week - 1) * WEEK, (week + 1) * WEEK
-    )
-
-    found = sections(capsys.readouterr().out)
-    assert found["Regressions against the 7 days before"] == ["  none"]
-    best = found[f"Regressions against the best 7 days since {at(0)[:10]}"]
-    assert any(line.startswith("  feedback p90, all") for line in best) == alerts
-    assert code == (1 if alerts else 0)
-
-
-def test_an_unfixed_regression_keeps_alerting(
+def test_the_reference_pools_the_days_from_reference_since(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ):
-    runs = weekly(100, 130, 130)
-    assert run_regressions(tmp_path, runs, 2 * WEEK, WEEK, 3 * WEEK) == 1
+    # A slow week before --reference-since stays out of the pooled reference
+    runs = weekly(200, 100, 100, 100, 130)
+    path = tmp_path / "snap.json"
+    path.write_text(json.dumps(snapshot(runs)))
+    args = ["regressions", str(path), "--baseline-since", at(3 * WEEK)]
+    args += ["--since", at(4 * WEEK), "--until", at(5 * WEEK)]
 
+    assert ci_baseline.main(args + ["--reference-since", at(WEEK)]) == 1
     found = sections(capsys.readouterr().out)
-    assert found["Regressions against the 7 days before"] == ["  none"]
     assert "  feedback p90, all: 130 against 100 (+30%)" in (
-        found[f"Regressions against the best 7 days since {at(0)[:10]}"]
+        found["Regressions against the 21 days before"]
     )
+    ci_baseline.main(args + ["--reference-since", at(0)])
+    assert sections(capsys.readouterr().out)[
+        "Regressions against the 28 days before"
+    ] == ["  none"]
+
+
+def simulated(level, days: int = 90, per_day: int = 12, seed: int = 1):
+    """Revisions of CI with lognormal noise around level(day), one list per day."""
+    rng = random.Random(seed)
+    return [
+        [
+            {
+                "ready": True,
+                "complete": True,
+                "change_types": ["python"],
+                "last_job_s": s,
+                "total_runner_s": 3 * s,
+                "platform_last_job_s": {"ubuntu-22.04": s},
+            }
+            for s in (
+                600 * level(d) * rng.lognormvariate(0, 0.5) for _ in range(per_day)
+            )
+        ]
+        for d in range(days)
+    ]
+
+
+def alert_days(data, first: int) -> List[bool]:
+    """Whether the pooled comparison alerts, for each current window from day `first`."""
+    flat = lambda days: [r for day in days for r in day]  # noqa: E731
+    return [
+        ci_baseline.regressions(flat(data[t : t + 7]), flat(data[t - 23 : t]), 10, "x")[
+            1:
+        ]
+        != ["  none"]
+        for t in range(first, len(data) - 7)
+    ]
+
+
+def test_steady_noisy_ci_rarely_alerts():
+    alerts = alert_days(simulated(lambda d: 1.0), 23)
+    assert sum(alerts) / len(alerts) < 0.15
+
+
+def test_a_slow_drift_alerts_on_most_days():
+    # 15% slower each week, which never crosses 20% week over week
+    alerts = alert_days(simulated(lambda d: 1.15 ** (d / 7)), 23)
+    assert sum(alerts) / len(alerts) > 0.5
+
+
+def test_an_unfixed_regression_keeps_alerting_into_its_second_week():
+    # 30% slower from day 40; the week-over-week check covers the first week
+    alerts = alert_days(simulated(lambda d: 1.3 if d >= 40 else 1.0), 23)
+    second_week = alerts[47 - 23 : 54 - 23]
+    assert sum(second_week) >= 5
 
 
 def test_regressions_cli_fails_only_on_a_regression(

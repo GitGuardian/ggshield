@@ -87,10 +87,10 @@ jobs:
           cat report.txt
           exit $status
 
-      - name: Compare with the 7 days before and the best 7 days of 30
+      - name: Compare with the 7 days before and the 23 days before them
         # Its own step, so a regression and a false green fail apart. Fails while
         # p90 feedback time or median runner-minutes per revision is more than 20%
-        # above the 7 days before, or above the best 7 days of the last 30, in a
+        # above the 7 days before, or above the 23 days before them, in a
         # group with at least 10 revisions in each window compared.
         # Both windows end before yesterday, the last day collected only once, and
         # older snapshots come first so the recollected copy of a run wins.

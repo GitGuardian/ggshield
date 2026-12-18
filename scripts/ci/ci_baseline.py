@@ -957,15 +957,11 @@ def snapshot_runs(get: Transport, repo: str, names: List[str]) -> Dict[str, int]
 
 def regressions(
     current: List[Dict[str, Any]],
-    references: List[List[Dict[str, Any]]],
+    baseline: List[Dict[str, Any]],
     min_sample: int,
     against: str,
 ) -> List[str]:
-    """Groups whose p90 feedback time or median runner-minutes rose above the threshold.
-
-    Each group compares with the lowest value among the reference windows that have
-    `min_sample` revisions in it.
-    """
+    """Groups whose p90 feedback time or median runner-minutes rose above the threshold."""
 
     def measures(revs: List[Dict[str, Any]]) -> Dict[str, List[float]]:
         out: Dict[str, List[float]] = {}
@@ -981,20 +977,15 @@ def regressions(
                 out.setdefault(f"feedback p90, OS {os_name}", []).append(end)
         return out
 
-    now = measures(current)
-    refs = [measures(window) for window in references]
+    now, before = measures(current), measures(baseline)
     lines, small = [], 0
-    for name in sorted(set(now).union(*refs)):
-        p = 0.9 if name.startswith("feedback p90") else 0.5
-        bases = [
-            percentile(ref[name], p) or 0.0
-            for ref in refs
-            if len(ref.get(name, [])) >= min_sample
-        ]
-        if len(now.get(name, [])) < min_sample or not bases:
+    for name in sorted(set(now) | set(before)):
+        if min(len(now.get(name, [])), len(before.get(name, []))) < min_sample:
             small += 1
             continue
-        value, base = percentile(now[name], p) or 0.0, min(bases)
+        p = 0.9 if name.startswith("feedback p90") else 0.5
+        value = percentile(now[name], p) or 0.0
+        base = percentile(before[name], p) or 0.0
         if base and value > base * (1 + REGRESSION):
             lines.append(
                 f"  {name}: {value:.0f} against {base:.0f} (+{value / base - 1:.0%})"
@@ -1072,7 +1063,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         "snapshot", nargs="+", help="snapshots covering both windows, merged"
     )
     for flag, what in (
-        ("--reference-since", "start of the days whose best 7 days are the reference"),
+        ("--reference-since", "start of the pooled reference, which ends at --since"),
         ("--baseline-since", "start of the baseline window"),
         ("--since", "end of the baseline window and start of the current one"),
         ("--until", "end of the current window"),
@@ -1123,22 +1114,15 @@ def main(argv: Optional[List[str]] = None) -> int:
         baseline = [
             r for r in revs if args.baseline_since <= r["started_at"] < args.since
         ]
-        # Every 7-day window from --reference-since, a day apart, the current one included.
-        windows = []
-        start, end = parse_bound(args.reference_since), parse_bound(args.until)
-        while start + timedelta(days=7) <= end:
-            low, high = format_time(start), format_time(start + timedelta(days=7))
-            windows.append([r for r in revs if low <= r["started_at"] < high])
-            start += timedelta(days=1)
+        # One pooled reference: a minimum over many windows is biased low by noise.
+        reference = [
+            r for r in revs if args.reference_since <= r["started_at"] < args.since
+        ]
+        days = (parse_bound(args.since) - parse_bound(args.reference_since)).days
         minimum = max(args.min_sample, 1)
         found = [
-            regressions(current, [baseline], minimum, "the 7 days before"),
-            regressions(
-                current,
-                windows,
-                minimum,
-                f"the best 7 days since {args.reference_since[:10]}",
-            ),
+            regressions(current, baseline, minimum, "the 7 days before"),
+            regressions(current, reference, minimum, f"the {days} days before"),
         ]
         print("\n\n".join("\n".join(lines) for lines in found))
         return 1 if any(lines[1:] != ["  none"] for lines in found) else 0
