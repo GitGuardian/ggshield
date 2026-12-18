@@ -25,6 +25,7 @@ Needs Python 3.10 or later, PyInstaller to read the PYZ archive, and cargo when
 
 import argparse
 import hashlib
+import importlib
 import json
 import os
 import platform
@@ -227,10 +228,11 @@ class DistributionIndex:
 
 
 def list_pyz_modules(executable: Path) -> List[str]:
-    # Only in the `standalone` dependency group, hence the late import
-    from PyInstaller.archive.readers import CArchiveReader  # type: ignore
+    # Only in the `standalone` dependency group: a dynamic import type-checks the same
+    # with or without it installed
+    readers = importlib.import_module("PyInstaller.archive.readers")
 
-    archive = CArchiveReader(str(executable))
+    archive = readers.CArchiveReader(str(executable))
     modules: List[str] = []
     for name in archive.toc:
         if name.endswith(".pyz"):
