@@ -1068,3 +1068,93 @@ def test_snapshots_come_only_from_the_monitor_runs_on_main():
     assert found == {"ci-snapshot-2": 4, "ci-snapshot-1": 3}
     # The artifacts of untrusted runs are never even listed
     assert not any(f"/runs/{run['id']}/" in url for run in forged for url in calls)
+
+
+def revisions_ending_at(end: int, count: int, start: int) -> List[Dict[str, Any]]:
+    """`count` revisions whose required job ends `end` seconds after it is created."""
+    runs = []
+    for i in range(count):
+        t = start + i * 1000
+        runs += six_workflows(
+            f"s{start}-{i}", t, [job("Lint package", t, t + 5, t + end)]
+        )
+    return runs
+
+
+@pytest.mark.parametrize(
+    "end, regressed",
+    [
+        (
+            130,
+            [
+                "feedback p90, OS ubuntu",
+                "feedback p90, all",
+                "feedback p90, change type python",
+            ],
+        ),
+        # 19% is under the threshold
+        (119, []),
+    ],
+)
+def test_regressions_against_the_previous_window(end, regressed):
+    baseline = ci_baseline.revisions(snapshot(revisions_ending_at(100, 10, 0)))
+    current = ci_baseline.revisions(snapshot(revisions_ending_at(end, 10, 0)))
+
+    lines = ci_baseline.regressions(current, baseline, min_sample=10)
+
+    assert [
+        line.split(":")[0].strip() for line in lines[1:] if line != "  none"
+    ] == regressed
+    assert "(0 groups with insufficient data)" in lines[0]
+
+
+def test_regressions_need_the_minimum_sample_in_both_windows():
+    baseline = ci_baseline.revisions(snapshot(revisions_ending_at(100, 9, 0)))
+    current = ci_baseline.revisions(snapshot(revisions_ending_at(200, 10, 0)))
+
+    lines = ci_baseline.regressions(current, baseline, min_sample=10)
+
+    assert lines[1:] == ["  none"]
+    assert "(5 groups with insufficient data)" in lines[0]
+
+
+def run_regressions(tmp_path: Path, runs, since: int) -> int:
+    path = tmp_path / "snap.json"
+    path.write_text(json.dumps(snapshot(runs)))
+    return ci_baseline.main(
+        ["regressions", str(path), "--baseline-since", at(0), "--since", at(since)]
+        + ["--until", at(86400)]
+    )
+
+
+def test_regressions_cli_fails_only_on_a_regression(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+):
+    before = revisions_ending_at(100, 10, 0)
+
+    assert (
+        run_regressions(tmp_path, before + revisions_ending_at(130, 10, 50000), 40000)
+        == 1
+    )
+    assert "  feedback p90, all: 130 against 100 (+30%)" in capsys.readouterr().out
+    assert (
+        run_regressions(tmp_path, before + revisions_ending_at(110, 10, 50000), 40000)
+        == 0
+    )
+    # Revisions from --until on are left out
+    late = revisions_ending_at(130, 10, 90000)
+    assert run_regressions(tmp_path, before + late, 40000) == 0
+    # Without a baseline in its window, nothing compares
+    assert (
+        run_regressions(tmp_path, before + revisions_ending_at(130, 10, 50000), 0) == 0
+    )
+
+
+def test_a_revision_belongs_to_the_window_it_started_in(tmp_path: Path):
+    # Each baseline revision repeats after the cut, slower: still the same revisions.
+    runs = revisions_ending_at(100, 10, 0)
+    for i in range(10):
+        t = 50000 + i * 1000
+        runs += six_workflows(f"s0-{i}", t, [job("Lint package", t, t + 5, t + 300)])
+
+    assert run_regressions(tmp_path, runs, 40000) == 0

@@ -40,6 +40,8 @@ FAILURES = ("failure", "timed_out")
 GATE_CONTEXT = "CI passed"
 PLANNER = "scripts/ci/plan_checks.py"
 MONITOR = ".github/workflows/ci-monitor.yml"
+# A rise above this fraction over the baseline window is a regression
+REGRESSION = 0.20
 # Conclusions that satisfy a required check; any other blocks the merge
 PASSING = ("success", "skipped", "neutral")
 
@@ -951,6 +953,44 @@ def snapshot_runs(get: Transport, repo: str, names: List[str]) -> Dict[str, int]
     return found
 
 
+def regressions(
+    current: List[Dict[str, Any]], baseline: List[Dict[str, Any]], min_sample: int
+) -> List[str]:
+    """Groups whose p90 feedback time or median runner-minutes rose above the threshold."""
+
+    def measures(revs: List[Dict[str, Any]]) -> Dict[str, List[float]]:
+        timed = [r for r in revs if r["ready"] and r["complete"]]
+        out: Dict[str, List[float]] = {}
+        for r in timed:
+            for kind in ["all"] + [f"change type {k}" for k in r["change_types"]]:
+                out.setdefault(f"feedback p90, {kind}", []).append(r["last_job_s"])
+                out.setdefault(f"runner-minutes median, {kind}", []).append(
+                    r["total_runner_s"] / 60
+                )
+            for os_name, end in r["platform_last_job_s"].items():
+                out.setdefault(f"feedback p90, OS {os_name}", []).append(end)
+        return out
+
+    now, before = measures(current), measures(baseline)
+    lines, small = [], 0
+    for name in sorted(set(now) | set(before)):
+        if min(len(now.get(name, [])), len(before.get(name, []))) < min_sample:
+            small += 1
+            continue
+        p = 0.9 if name.startswith("feedback p90") else 0.5
+        value = percentile(now[name], p) or 0.0
+        base = percentile(before[name], p) or 0.0
+        if base and value > base * (1 + REGRESSION):
+            lines.append(
+                f"  {name}: {value:.0f} against {base:.0f} (+{value / base - 1:.0%})"
+            )
+    header = (
+        f"Regressions against the previous window: more than {REGRESSION:.0%},"
+        f" at least {min_sample} revisions in each ({small} groups with insufficient data)"
+    )
+    return [header] + (lines or ["  none"])
+
+
 def false_greens(snapshot: Dict[str, Any], since: str) -> int:
     """Revisions started since `since` where the gate is green and the legacy checks block."""
     return sum(
@@ -1008,6 +1048,26 @@ def main(argv: Optional[List[str]] = None) -> int:
         "among revisions started since this date",
     )
     rep.add_argument("--json", help="also write per-revision metrics to this file")
+    reg = sub.add_parser(
+        "regressions",
+        help="compare revisions started between --since and --until with those of the "
+        "window before, exit 1 on a regression",
+    )
+    reg.add_argument(
+        "snapshot", nargs="+", help="snapshots covering both windows, merged"
+    )
+    for flag, what in (
+        ("--baseline-since", "start of the baseline window"),
+        ("--since", "end of the baseline window and start of the current one"),
+        ("--until", "end of the current window"),
+    ):
+        reg.add_argument(
+            flag,
+            required=True,
+            type=lambda value: format_time(parse_bound(value)),
+            help=f"{what}, YYYY-MM-DD",
+        )
+    reg.add_argument("--min-sample", type=int, default=10)
     rep.add_argument(
         "--period",
         action="append",
@@ -1040,6 +1100,16 @@ def main(argv: Optional[List[str]] = None) -> int:
         with open(path) as fp:
             snapshots.append(json.load(fp))
     snapshot = merge(snapshots)
+    if args.command == "regressions":
+        # Whole revisions, built before the cut: a revision's runs can span the boundary.
+        revs = revisions(snapshot)
+        current = [r for r in revs if args.since <= r["started_at"] < args.until]
+        baseline = [
+            r for r in revs if args.baseline_since <= r["started_at"] < args.since
+        ]
+        found = regressions(current, baseline, max(args.min_sample, 1))
+        print("\n".join(found))
+        return 1 if found[1:] != ["  none"] else 0
     changes = plan_changes(args.git_dir) if args.git_dir else []
     print(report(snapshot, args.period, args.min_sample, changes))
     if args.json:
