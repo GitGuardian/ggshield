@@ -13,6 +13,11 @@ sides must produce but whose value is allowed to differ (see `same_request`).
 
   python3 tests/equivalence.py            # equivalence only
   python3 tests/equivalence.py --bench N  # also time both, N iterations/side
+  python3 tests/equivalence.py --list     # the group IDs
+  python3 tests/equivalence.py --shard 0/3 --report r0.json  # one runner's share
+  python3 tests/equivalence.py --aggregate r0.json r1.json r2.json  # the verdict
+
+Shards run on separate hosts: the groups write fixed /tmp paths.
 
 Sixteen matrices:
   agents   6 assistants x their own payload shapes x {clean, secret}
@@ -56,6 +61,7 @@ Python, by replaying the stored verdict in Rust) and the comparison is
 meaningless.
 """
 
+import argparse
 import json
 import os
 import re
@@ -86,7 +92,10 @@ PYTHON = Path(
 PY_SOURCES = Path(os.environ.get("GGSHIELD_PYTHON_SOURCES", REPO))
 # The dispatcher, named `ggshield`: it answers `secret scan ai-hook` natively and
 # execs `ggshield-py` for anything else, so RS_CMD carries that exact argv.
-RUST = ROOT / "target" / "release" / "ggshield"
+# GGSHIELD_RUST_BIN points at another build of it, such as the CI artifact.
+RUST = Path(
+    os.environ.get("GGSHIELD_RUST_BIN") or ROOT / "target" / "release" / "ggshield"
+)
 
 PY_CMD = [str(PYTHON), "-m", "ggshield", "secret", "scan", "ai-hook"]
 RS_CMD = [str(RUST), "secret", "scan", "ai-hook"]
@@ -1510,9 +1519,11 @@ def as_json(raw):
 # Rust removes the secrets it finds from some agents' session files
 # and says so in one sentence of the block message; Python does neither. Only
 # that sentence is dropped from Rust's verdict, so every other word still has to
-# match. Remove with the Python ai-hook, which is being retired.
+# match. The sentence follows a hard break, or a bare newline in the plain text
+# of agents that show the message raw. Remove with the Python ai-hook, which is
+# being retired.
 SESSION_CLEANUP = re.compile(
-    r"  \nggshield also removes (it|them) from the agent's session"
+    r"(  )?\nggshield also removes (it|them) from the agent's session"
     r" (file on disk|log on disk once the turn ends"
     r"|files on disk once the session is closed, if that is within 30 minutes)\."
 )
@@ -2806,23 +2817,28 @@ def compare_on_error(tmp):
                     print(f"        ^ {side}: {'; '.join(problems)}")
     finally:
         mock.kill()
+    return failures
 
-    # The API itself unreachable: the warning names each side's own connection
-    # error, so only the exit code and the verdict are compared.
-    print("\nsecret.ai_hook_failure_policy with the API unreachable (shape only):")
+
+def compare_on_error_unreachable(tmp, mode):
+    """The API itself unreachable: the warning names each side's own connection
+    error, so only the exit code and the verdict are compared."""
+    failures = []
+    print(
+        f"\nsecret.ai_hook_failure_policy={mode} with the API unreachable (shape only):"
+    )
     dead_port = free_port()
-    for mode, _ in MODES:
-        for agent in agent_payloads():
-            payload = agent_payloads()[agent]["pre_bash"]
-            seen = {}
-            for side, cmd in (("python", PY_CMD), ("rust", RS_CMD)):
-                workdir = make_workdir(tmp, f"onerr-dead-{mode}-{agent}-{side}")
-                proc, _ = run(cmd, payload, dead_port, workdir, {POLICY_ENV: mode})
-                seen[side] = (proc.returncode, verdict_of(proc.stdout))
-            ok = seen["python"] == seen["rust"] == (0, mode)
-            print(f"  [{'OK  ' if ok else 'FAIL'}] {mode}/{agent}: {seen}")
-            if not ok:
-                failures.append(f"on_error/api_unreachable/{mode}/{agent}")
+    for agent in agent_payloads():
+        payload = agent_payloads()[agent]["pre_bash"]
+        seen = {}
+        for side, cmd in (("python", PY_CMD), ("rust", RS_CMD)):
+            workdir = make_workdir(tmp, f"onerr-dead-{mode}-{agent}-{side}")
+            proc, _ = run(cmd, payload, dead_port, workdir, {POLICY_ENV: mode})
+            seen[side] = (proc.returncode, verdict_of(proc.stdout))
+        ok = seen["python"] == seen["rust"] == (0, mode)
+        print(f"  [{'OK  ' if ok else 'FAIL'}] {mode}/{agent}: {seen}")
+        if not ok:
+            failures.append(f"on_error/api_unreachable/{mode}/{agent}")
     return failures
 
 
@@ -3171,7 +3187,281 @@ def bench(tmp, iterations):
                 )
 
 
+# Every comparison main() runs, with a stable ID and its cost in seconds (one
+# serial run), used to balance --shard. A group keeps its stateful sequences
+# (cache, debounce, verify) together, and uses fixed /tmp paths, so shards run
+# on separate runners, never side by side on one host.
+GROUPS = [
+    ("agents", lambda tmp, sha: compare_agents(tmp), 99),
+    ("config", lambda tmp, sha: compare_configs(tmp, sha), 21),
+    ("range", lambda tmp, sha: compare_read_ranges(tmp), 13),
+    ("content", lambda tmp, sha: compare_content(tmp), 6),
+    ("mention", lambda tmp, sha: compare_mentions(tmp), 3),
+    ("valid_elsewhere", lambda tmp, sha: compare_valid_elsewhere(tmp), 1),
+    ("batch", lambda tmp, sha: compare_batches(tmp), 1),
+    ("cache", lambda tmp, sha: compare_verdict_cache(tmp), 8),
+    ("dotenv", lambda tmp, sha: compare_dotenv(tmp), 5),
+    ("machine_identity", lambda tmp, sha: compare_machine_identity(tmp), 3),
+    ("context", lambda tmp, sha: compare_hook_context(tmp), 6),
+    ("probe", lambda tmp, sha: compare_probe(tmp), 2),
+    ("status", lambda tmp, sha: compare_status(tmp), 1),
+    ("exclude", lambda tmp, sha: compare_exclusions(tmp), 4),
+    ("verify", lambda tmp, sha: compare_verify(tmp), 7),
+    ("extra", lambda tmp, sha: extra_cases(tmp), 37),
+    ("on_error", lambda tmp, sha: compare_on_error(tmp), 47),
+    (
+        "on_error_unreachable_allow",
+        lambda tmp, sha: compare_on_error_unreachable(tmp, "allow"),
+        116,
+    ),
+    (
+        "on_error_unreachable_block",
+        lambda tmp, sha: compare_on_error_unreachable(tmp, "block"),
+        116,
+    ),
+    ("kiro", lambda tmp, sha: check_kiro(tmp), 1),
+    ("junie", lambda tmp, sha: check_junie(tmp), 1),
+]
+
+
+def shard_groups(shard, shards):
+    """The group IDs of one shard: heaviest group to the lightest shard."""
+    loads, buckets = [0] * shards, [[] for _ in range(shards)]
+    for gid, _, cost in sorted(GROUPS, key=lambda g: (-g[2], g[0])):
+        k = min(range(shards), key=lambda i: (loads[i], i))
+        loads[k] += cost
+        buckets[k].append(gid)
+    return buckets[shard]
+
+
+def aggregate(paths):
+    """The failures of every shard report, or None when a group did not run
+    exactly once."""
+    reports = [json.loads(Path(p).read_text()) for p in paths]
+    ran = [gid for report in reports for gid in report["groups"]]
+    problems = [
+        f"group {gid}: ran {ran.count(gid)} times"
+        for gid, _, _ in GROUPS
+        if ran.count(gid) != 1
+    ]
+    problems += [
+        f"unknown group {gid}" for gid in sorted(set(ran) - {g[0] for g in GROUPS})
+    ]
+    for line in problems:
+        print(line)
+    if problems:
+        print(f"\nRESULT: {len(problems)} SHARD ACCOUNTING PROBLEM(S)")
+        return None
+    print(f"{len(GROUPS)} groups from {len(reports)} shard report(s)")
+    return [failure for report in reports for failure in report["failures"]]
+
+
+def judge(failures):
+    # Expected, tracked divergences: the gate stays green for these but
+    # still reddens on anything new. Every entry needs a reason and a
+    # removal condition.
+    #
+    # Two kinds live here. The first two are Python bugs the Rust hook does
+    # not reproduce, and they go away when Python is fixed. The rest are
+    # deliberate Rust-side improvements that are not being back-ported,
+    # because the Python ai-hook is being retired: Rust is the reference
+    # implementation now. They all go away with it. Anything new still has
+    # to be justified here, so the gate keeps catching accidental drift in
+    # the parsing, the request body and the other agents' contracts.
+    quoted_command = (
+        "Rust also sends the Bash command, in the request that scans its output, "
+        "when the agent cannot replace that output: the leak notification quotes "
+        "the command, and censors the secrets found in it. Python scans the output "
+        "alone. Remove with the Python ai-hook, which is being retired; Rust is the "
+        "reference implementation and this change is not back-ported."
+    )
+    known_divergences = {
+        "clean/cursor/post_bash": quoted_command,
+        "clean/vscode/post_bash": quoted_command,
+        "secret/cursor/post_bash": quoted_command,
+        "secret/vscode/post_bash": quoted_command,
+        "secret/vibe/post_bash": (
+            "Vibe already replaced `tool_output_text` with the reason, so the "
+            "secret reached the model on neither side. Rust says the output "
+            "was withheld; Python still tells the user to revoke. Remove with "
+            "the Python ai-hook, which is being retired; Rust is the reference "
+            "implementation and this change is not back-ported."
+        ),
+        "secret/vibe/post_bash_failed": (
+            "Vibe already replaced `tool_output_text` with the reason, so the "
+            "secret reached the model on neither side. Rust says the output "
+            "was withheld; Python still tells the user to revoke. Remove with "
+            "the Python ai-hook, which is being retired; Rust is the reference "
+            "implementation and this change is not back-ported."
+        ),
+        "secret/codex/post_bash": (
+            "Codex already replaces a blocked tool result, so the secret "
+            "never reached the model on either side. Rust says so; Python "
+            "still tells the user the secret was exposed and to revoke it. "
+            "Remove with the Python ai-hook, which is being retired; Rust "
+            "is the reference implementation and this change is not "
+            "back-ported."
+        ),
+        "secret/copilot/post_bash": (
+            "Copilot CLI already replaces a blocked tool result, so the "
+            "secret never reached the model on either side. Rust says so; "
+            "Python still tells the user the secret was exposed and to "
+            "revoke it. Remove with the Python ai-hook, which is being "
+            "retired; Rust is the reference implementation and this change "
+            "is not back-ported."
+        ),
+        "secret/copilot_desktop/post_bash": (
+            "Copilot CLI already replaces a blocked tool result, so the "
+            "secret never reached the model on either side. Rust says so; "
+            "Python still tells the user the secret was exposed and to "
+            "revoke it. Remove with the Python ai-hook, which is being "
+            "retired; Rust is the reference implementation and this change "
+            "is not back-ported."
+        ),
+        "secret/claude/post_bash": (
+            "Rust returns `hookSpecificOutput.updatedToolOutput`, so the "
+            "command output holding the secret is replaced before Claude reads "
+            "it, and the message says the output was withheld instead of "
+            "telling the user to revoke. Python passes the output through with "
+            "a warning beside it. Remove with the Python ai-hook, which is "
+            "being retired; Rust is the reference implementation and this "
+            "change is not back-ported."
+        ),
+        "secret/claude/user_prompt": (
+            "Claude Code reads `additionalContext` only under "
+            "`hookSpecificOutput`, so the top-level copy Python still emits has "
+            "never reached the model. Rust drops it; `reason` already carries "
+            "the same text. Remove with the Python ai-hook, which is being "
+            "retired; Rust is the reference implementation and this change is "
+            "not back-ported."
+        ),
+        "mention/relative": (
+            "Claude Code reads `additionalContext` only under "
+            "`hookSpecificOutput`, so the top-level copy Python still emits has "
+            "never reached the model. Rust drops it; `reason` already carries "
+            "the same text. Remove with the Python ai-hook, which is being "
+            "retired; Rust is the reference implementation and this change is "
+            "not back-ported."
+        ),
+        "mention/absolute": (
+            "Claude Code reads `additionalContext` only under "
+            "`hookSpecificOutput`, so the top-level copy Python still emits has "
+            "never reached the model. Rust drops it; `reason` already carries "
+            "the same text. Remove with the Python ai-hook, which is being "
+            "retired; Rust is the reference implementation and this change is "
+            "not back-ported."
+        ),
+        "mention/dot_segments": (
+            "Claude Code reads `additionalContext` only under "
+            "`hookSpecificOutput`, so the top-level copy Python still emits has "
+            "never reached the model. Rust drops it; `reason` already carries "
+            "the same text. Remove with the Python ai-hook, which is being "
+            "retired; Rust is the reference implementation and this change is "
+            "not back-ported."
+        ),
+        "mention/parent_segment": (
+            "Claude Code reads `additionalContext` only under "
+            "`hookSpecificOutput`, so the top-level copy Python still emits has "
+            "never reached the model. Rust drops it; `reason` already carries "
+            "the same text. Remove with the Python ai-hook, which is being "
+            "retired; Rust is the reference implementation and this change is "
+            "not back-ported."
+        ),
+        "batch/many_mentions": (
+            "Claude Code reads `additionalContext` only under "
+            "`hookSpecificOutput`, so the top-level copy Python still emits has "
+            "never reached the model. Rust drops it; `reason` already carries "
+            "the same text. Remove with the Python ai-hook, which is being "
+            "retired; Rust is the reference implementation and this change is "
+            "not back-ported."
+        ),
+        "cache/a_blocking_verdict_is_never_cached": (
+            "Claude Code reads `additionalContext` only under "
+            "`hookSpecificOutput`, so the top-level copy Python still emits has "
+            "never reached the model. Rust drops it; `reason` already carries "
+            "the same text. Remove with the Python ai-hook, which is being "
+            "retired; Rust is the reference implementation and this change is "
+            "not back-ported."
+        ),
+        "unreadable/mention": (
+            "Claude Code reads `additionalContext` only under "
+            "`hookSpecificOutput`, so the top-level copy Python still emits has "
+            "never reached the model. Rust drops it; `reason` already carries "
+            "the same text. Remove with the Python ai-hook, which is being "
+            "retired; Rust is the reference implementation and this change is "
+            "not back-ported."
+        ),
+        "on_error/no_token/block/claude/user_prompt": (
+            "Claude Code reads `additionalContext` only under "
+            "`hookSpecificOutput`, so the top-level copy Python still emits has "
+            "never reached the model. Rust drops it and suppresses the "
+            "original prompt, as for a secret. Remove with the Python ai-hook, "
+            "which is being retired; Rust is the reference implementation and "
+            "this change is not back-ported."
+        ),
+        "on_error/no_token/block/claude/post_edit": (
+            "Claude Code reads `additionalContext` only under "
+            "`hookSpecificOutput`, so the top-level copy Python still emits has "
+            "never reached the model. Rust drops it; `reason` already carries "
+            "the same text. Remove with the Python ai-hook, which is being "
+            "retired; Rust is the reference implementation and this change is "
+            "not back-ported."
+        ),
+        "on_error/no_token/block/claude/post_bash": (
+            "Rust returns `hookSpecificOutput.updatedToolOutput`, so the "
+            "unscanned command output is replaced by the warning before "
+            "Claude reads it. Python blocks with the warning beside the "
+            "output. Remove with the Python ai-hook, which is being retired; "
+            "Rust is the reference implementation and this change is not "
+            "back-ported."
+        ),
+    }
+
+    # The unchecked-secret pass of the agents matrix diverges for the same
+    # reasons as its valid-secret twin.
+    def known_reason(name):
+        twin = name.replace("secret-unknown/", "secret/", 1)
+        return known_divergences.get(name) or known_divergences.get(twin)
+
+    known = [f for f in failures if known_reason(f)]
+    unexpected = [f for f in failures if not known_reason(f)]
+    for name in known:
+        print(f"\nKNOWN DIVERGENCE (expected, tracked): {name}")
+        print(f"  reason: {known_reason(name)}")
+    if unexpected:
+        print(f"\nRESULT: {len(unexpected)} UNEXPECTED DIFFERENCES")
+        for name in unexpected:
+            print(f"  - {name}")
+        return 1
+    if known:
+        print(f"\nRESULT: OK ({len(known)} known divergence(s), 0 unexpected)")
+    else:
+        print("\nRESULT: EQUIVALENT")
+    return 0
+
+
 def main():
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--bench", type=int, metavar="N")
+    parser.add_argument("--list", action="store_true", help="print the group IDs")
+    parser.add_argument("--shard", metavar="K/N", help="run shard K (0-based) of N")
+    parser.add_argument("--report", help="write the groups run and raw failures here")
+    parser.add_argument("--aggregate", nargs="*", metavar="REPORT")
+    args = parser.parse_args()
+    if args.list:
+        print("\n".join(gid for gid, _, _ in GROUPS))
+        return 0
+    if args.aggregate is not None:
+        failures = aggregate(args.aggregate)
+        return 1 if failures is None else judge(failures)
+    groups = GROUPS
+    if args.shard:
+        shard, shards = (int(x) for x in args.shard.split("/"))
+        if not 0 <= shard < shards:
+            parser.error("--shard K/N needs 0 <= K < N")
+        wanted = shard_groups(shard, shards)
+        groups = [g for g in GROUPS if g[0] in wanted]
+
     if not RUST.exists():
         sys.exit(f"build it first: cargo build --release ({RUST} missing)")
     if not PYTHON.exists():
@@ -3180,213 +3470,26 @@ def main():
     sys.path.insert(0, str(ROOT / "tests"))
     import mock_api
 
+    # The config matrix uses the `pre_read` payload, which scans
+    # READ_FILE, so the ignore sha must be the one for that file.
+    ignore_sha = mock_api.ignore_sha(f"AWS_KEY={CLIENT_ID}\n")
     tmp = Path(tempfile.mkdtemp(prefix="ggshield-hook-eq-"))
     try:
-        failures = compare_agents(tmp)
-        # The config matrix uses the `pre_read` payload, which scans
-        # READ_FILE — so the ignore sha must be the one for that file.
-        failures += compare_configs(tmp, mock_api.ignore_sha(f"AWS_KEY={CLIENT_ID}\n"))
-        failures += compare_read_ranges(tmp)
-        failures += compare_content(tmp)
-        failures += compare_mentions(tmp)
-        failures += compare_valid_elsewhere(tmp)
-        failures += compare_batches(tmp)
-        failures += compare_verdict_cache(tmp)
-        failures += compare_dotenv(tmp)
-        failures += compare_machine_identity(tmp)
-        failures += compare_hook_context(tmp)
-        failures += compare_probe(tmp)
-        failures += compare_status(tmp)
-        failures += compare_exclusions(tmp)
-        failures += compare_verify(tmp)
-        failures += extra_cases(tmp)
-        failures += compare_on_error(tmp)
-        failures += check_kiro(tmp)
-        failures += check_junie(tmp)
-        if "--bench" in sys.argv:
-            n = int(sys.argv[sys.argv.index("--bench") + 1])
-            bench(tmp, n)
-        # Expected, tracked divergences: the gate stays green for these but
-        # still reddens on anything new. Every entry needs a reason and a
-        # removal condition.
-        #
-        # Two kinds live here. The first two are Python bugs the Rust hook does
-        # not reproduce, and they go away when Python is fixed. The rest are
-        # deliberate Rust-side improvements that are not being back-ported,
-        # because the Python ai-hook is being retired: Rust is the reference
-        # implementation now. They all go away with it. Anything new still has
-        # to be justified here, so the gate keeps catching accidental drift in
-        # the parsing, the request body and the other agents' contracts.
-        quoted_command = (
-            "Rust also sends the Bash command, in the request that scans its output, "
-            "when the agent cannot replace that output: the leak notification quotes "
-            "the command, and censors the secrets found in it. Python scans the output "
-            "alone. Remove with the Python ai-hook, which is being retired; Rust is the "
-            "reference implementation and this change is not back-ported."
-        )
-        known_divergences = {
-            "clean/cursor/post_bash": quoted_command,
-            "clean/vscode/post_bash": quoted_command,
-            "secret/cursor/post_bash": quoted_command,
-            "secret/vscode/post_bash": quoted_command,
-            "secret/vibe/post_bash": (
-                "Vibe already replaced `tool_output_text` with the reason, so the "
-                "secret reached the model on neither side. Rust says the output "
-                "was withheld; Python still tells the user to revoke. Remove with "
-                "the Python ai-hook, which is being retired; Rust is the reference "
-                "implementation and this change is not back-ported."
-            ),
-            "secret/vibe/post_bash_failed": (
-                "Vibe already replaced `tool_output_text` with the reason, so the "
-                "secret reached the model on neither side. Rust says the output "
-                "was withheld; Python still tells the user to revoke. Remove with "
-                "the Python ai-hook, which is being retired; Rust is the reference "
-                "implementation and this change is not back-ported."
-            ),
-            "secret/codex/post_bash": (
-                "Codex already replaces a blocked tool result, so the secret "
-                "never reached the model on either side. Rust says so; Python "
-                "still tells the user the secret was exposed and to revoke it. "
-                "Remove with the Python ai-hook, which is being retired; Rust "
-                "is the reference implementation and this change is not "
-                "back-ported."
-            ),
-            "secret/copilot/post_bash": (
-                "Copilot CLI already replaces a blocked tool result, so the "
-                "secret never reached the model on either side. Rust says so; "
-                "Python still tells the user the secret was exposed and to "
-                "revoke it. Remove with the Python ai-hook, which is being "
-                "retired; Rust is the reference implementation and this change "
-                "is not back-ported."
-            ),
-            "secret/copilot_desktop/post_bash": (
-                "Copilot CLI already replaces a blocked tool result, so the "
-                "secret never reached the model on either side. Rust says so; "
-                "Python still tells the user the secret was exposed and to "
-                "revoke it. Remove with the Python ai-hook, which is being "
-                "retired; Rust is the reference implementation and this change "
-                "is not back-ported."
-            ),
-            "secret/claude/post_bash": (
-                "Rust returns `hookSpecificOutput.updatedToolOutput`, so the "
-                "command output holding the secret is replaced before Claude reads "
-                "it, and the message says the output was withheld instead of "
-                "telling the user to revoke. Python passes the output through with "
-                "a warning beside it. Remove with the Python ai-hook, which is "
-                "being retired; Rust is the reference implementation and this "
-                "change is not back-ported."
-            ),
-            "secret/claude/user_prompt": (
-                "Claude Code reads `additionalContext` only under "
-                "`hookSpecificOutput`, so the top-level copy Python still emits has "
-                "never reached the model. Rust drops it; `reason` already carries "
-                "the same text. Remove with the Python ai-hook, which is being "
-                "retired; Rust is the reference implementation and this change is "
-                "not back-ported."
-            ),
-            "mention/relative": (
-                "Claude Code reads `additionalContext` only under "
-                "`hookSpecificOutput`, so the top-level copy Python still emits has "
-                "never reached the model. Rust drops it; `reason` already carries "
-                "the same text. Remove with the Python ai-hook, which is being "
-                "retired; Rust is the reference implementation and this change is "
-                "not back-ported."
-            ),
-            "mention/absolute": (
-                "Claude Code reads `additionalContext` only under "
-                "`hookSpecificOutput`, so the top-level copy Python still emits has "
-                "never reached the model. Rust drops it; `reason` already carries "
-                "the same text. Remove with the Python ai-hook, which is being "
-                "retired; Rust is the reference implementation and this change is "
-                "not back-ported."
-            ),
-            "mention/dot_segments": (
-                "Claude Code reads `additionalContext` only under "
-                "`hookSpecificOutput`, so the top-level copy Python still emits has "
-                "never reached the model. Rust drops it; `reason` already carries "
-                "the same text. Remove with the Python ai-hook, which is being "
-                "retired; Rust is the reference implementation and this change is "
-                "not back-ported."
-            ),
-            "mention/parent_segment": (
-                "Claude Code reads `additionalContext` only under "
-                "`hookSpecificOutput`, so the top-level copy Python still emits has "
-                "never reached the model. Rust drops it; `reason` already carries "
-                "the same text. Remove with the Python ai-hook, which is being "
-                "retired; Rust is the reference implementation and this change is "
-                "not back-ported."
-            ),
-            "batch/many_mentions": (
-                "Claude Code reads `additionalContext` only under "
-                "`hookSpecificOutput`, so the top-level copy Python still emits has "
-                "never reached the model. Rust drops it; `reason` already carries "
-                "the same text. Remove with the Python ai-hook, which is being "
-                "retired; Rust is the reference implementation and this change is "
-                "not back-ported."
-            ),
-            "cache/a_blocking_verdict_is_never_cached": (
-                "Claude Code reads `additionalContext` only under "
-                "`hookSpecificOutput`, so the top-level copy Python still emits has "
-                "never reached the model. Rust drops it; `reason` already carries "
-                "the same text. Remove with the Python ai-hook, which is being "
-                "retired; Rust is the reference implementation and this change is "
-                "not back-ported."
-            ),
-            "unreadable/mention": (
-                "Claude Code reads `additionalContext` only under "
-                "`hookSpecificOutput`, so the top-level copy Python still emits has "
-                "never reached the model. Rust drops it; `reason` already carries "
-                "the same text. Remove with the Python ai-hook, which is being "
-                "retired; Rust is the reference implementation and this change is "
-                "not back-ported."
-            ),
-            "on_error/no_token/block/claude/user_prompt": (
-                "Claude Code reads `additionalContext` only under "
-                "`hookSpecificOutput`, so the top-level copy Python still emits has "
-                "never reached the model. Rust drops it and suppresses the "
-                "original prompt, as for a secret. Remove with the Python ai-hook, "
-                "which is being retired; Rust is the reference implementation and "
-                "this change is not back-ported."
-            ),
-            "on_error/no_token/block/claude/post_edit": (
-                "Claude Code reads `additionalContext` only under "
-                "`hookSpecificOutput`, so the top-level copy Python still emits has "
-                "never reached the model. Rust drops it; `reason` already carries "
-                "the same text. Remove with the Python ai-hook, which is being "
-                "retired; Rust is the reference implementation and this change is "
-                "not back-ported."
-            ),
-            "on_error/no_token/block/claude/post_bash": (
-                "Rust returns `hookSpecificOutput.updatedToolOutput`, so the "
-                "unscanned command output is replaced by the warning before "
-                "Claude reads it. Python blocks with the warning beside the "
-                "output. Remove with the Python ai-hook, which is being retired; "
-                "Rust is the reference implementation and this change is not "
-                "back-ported."
-            ),
-        }
-
-        # The unchecked-secret pass of the agents matrix diverges for the same
-        # reasons as its valid-secret twin.
-        def known_reason(name):
-            twin = name.replace("secret-unknown/", "secret/", 1)
-            return known_divergences.get(name) or known_divergences.get(twin)
-
-        known = [f for f in failures if known_reason(f)]
-        unexpected = [f for f in failures if not known_reason(f)]
-        for name in known:
-            print(f"\nKNOWN DIVERGENCE (expected, tracked): {name}")
-            print(f"  reason: {known_reason(name)}")
-        if unexpected:
-            print(f"\nRESULT: {len(unexpected)} UNEXPECTED DIFFERENCES")
-            for name in unexpected:
-                print(f"  - {name}")
-            return 1
-        if known:
-            print(f"\nRESULT: OK ({len(known)} known divergence(s), 0 unexpected)")
-        else:
-            print("\nRESULT: EQUIVALENT")
-        return 0
+        failures = []
+        for gid, compare, _ in groups:
+            started = time.perf_counter()
+            failures += compare(tmp, ignore_sha)
+            print(f"[group {gid}: {time.perf_counter() - started:.1f}s]")
+        if args.bench:
+            bench(tmp, args.bench)
+        if args.report:
+            # A shard only records; the aggregate applies the known divergences.
+            Path(args.report).write_text(
+                json.dumps({"groups": [g[0] for g in groups], "failures": failures})
+            )
+            print(f"{len(failures)} raw difference(s): {failures}")
+            return 0
+        return judge(failures)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
         shutil.rmtree(EXCL_ROOT, ignore_errors=True)

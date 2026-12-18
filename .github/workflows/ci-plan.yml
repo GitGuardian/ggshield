@@ -1,0 +1,70 @@
+name: CI plan
+
+# Report only: plans the checks this pull request needs from its complete diff,
+# with scripts/ci/plan_checks.py. No workflow reads the plan yet, and this job
+# never blocks a merge. See scripts/README.md.
+
+on:
+  pull_request:
+    # labeled/unlabeled: the ci:full label forces a full plan.
+    types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled]
+
+concurrency:
+  group: ci-plan-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions: {}
+
+env:
+  UV_VERSION: 0.10.8
+
+jobs:
+  plan:
+    name: Plan checks (report only)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The tested merge commit with its whole history: base and head are its parents.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Plan the checks
+        continue-on-error: true
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          # The base branch policy decides. This file comes from the pull request, so a plan that
+          # gates merges must be derived again where the pull request cannot edit the workflow.
+          planner="$RUNNER_TEMP/plan_checks.py"
+          policy="base"
+          if ! git show "$BASE_SHA:scripts/ci/plan_checks.py" > "$planner"; then
+            # Only until the planner reaches the base branch.
+            cp scripts/ci/plan_checks.py "$planner"
+            policy="head"
+          fi
+          python3 "$planner" --event "$GITHUB_EVENT_PATH" --merge-sha "$GITHUB_SHA" \
+            --policy-source "$policy" --output "$RUNNER_TEMP/ci-plan.json" --summary "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the plan
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ci-plan
+          path: ${{ runner.temp }}/ci-plan.json
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          python-version: '3.12'
+
+      - name: Test the planner
+        # Also fails when a workflow job or matrix cell is missing from the planner inventory.
+        run: |
+          uv sync --locked --group tests
+          uv run pytest scripts/ci -p no:cacheprovider

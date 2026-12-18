@@ -24,7 +24,7 @@ unittest:
 	uv run pytest --disable-pytest-warnings -vvv tests/unit
 
 functest:
-	scripts/run-functional-tests $(FUNCTEST_ARGS)
+	scripts/run-functional-tests $(if $(FUNCTEST_WHEEL),--wheel $(FUNCTEST_WHEEL)) $(FUNCTEST_ARGS)
 
 coverage:
 	uv run coverage run --source ggshield -m pytest --disable-pytest-warnings tests/unit

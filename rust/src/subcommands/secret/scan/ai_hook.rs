@@ -583,6 +583,8 @@ fn scan_payloads(
                 continue;
             }
             if found.is_none() {
+                // The block message quotes this document around each match.
+                payloads[item.index].content = item.document.content.clone();
                 found = Some((item.index, result.secrets));
             } else if result.secrets.iter().any(message::is_valid) {
                 valid_elsewhere = true;
@@ -659,6 +661,8 @@ fn scannable(config: &config::Config, payload: &mut Payload) -> Option<(String, 
             return Some((content, payload.identifier.clone()));
         }
     }
+    // The document is not a slice of the file, so no line of it is offset.
+    payload.read_range = None;
     Some((
         std::mem::take(&mut payload.content),
         payload.identifier.clone(),
@@ -1132,6 +1136,20 @@ mod tests {
                 leak_title,
                 "Codex got access to 1 secret by reading a file".to_string()
             )
+        );
+    }
+
+    /// GIVEN a block on a Cursor payload
+    /// WHEN the banner is built
+    /// THEN it names the app Grok Build.
+    #[test]
+    fn the_notification_names_cursor_as_grok_build() {
+        let mut p = text_payload("id", "");
+        p.agent = payload::Agent::Cursor;
+        let result = HookResult::block(&p, "nope".into(), 1);
+        assert_eq!(
+            notification(&result, false, "", true).0,
+            "ggshield blocked 1 secret in Grok Build"
         );
     }
 
@@ -1787,12 +1805,14 @@ mod tests {
             agent: payload::Agent::Claude,
             cwd: String::new(),
             raw: serde_json::Value::Object(Default::default()),
-            read_range: None,
+            read_range: Some((200, None)),
         };
         assert_eq!(
             scannable(&offline_config(), &mut p),
             Some(("inline".into(), "/nonexistent/nope.txt".into()))
         );
+        // The inline content is not a slice: the block message offsets no line.
+        assert_eq!(p.read_range, None);
     }
 
     /// GIVEN a Read payload pointing at a real text file
