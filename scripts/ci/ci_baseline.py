@@ -19,7 +19,7 @@ import urllib.request
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
-from typing import Any, Callable, Dict, Iterator, List, Optional, Set, Tuple
+from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence, Set, Tuple
 
 
 API = "https://api.github.com"
@@ -38,6 +38,7 @@ RETRIES = 5
 FAILURES = ("failure", "timed_out")
 # The commit status of the candidate gate (ci_gate.py), in shadow mode
 GATE_CONTEXT = "CI passed"
+PLANNER = "scripts/ci/plan_checks.py"
 # Conclusions that satisfy a required check; any other blocks the merge
 PASSING = ("success", "skipped", "neutral")
 
@@ -580,10 +581,12 @@ def revisions(snapshot: Dict[str, Any]) -> List[Dict[str, Any]]:
     return result
 
 
-def summarize(values: List[Optional[float]]) -> str:
+def summarize(values: List[Optional[float]], min_sample: int = 1) -> str:
     kept = [v for v in values if v is not None]
     if not kept:
         return "n=0    p50=     - p90=     -"
+    if len(kept) < min_sample:
+        return f"n={len(kept):<4} insufficient data"
     return f"n={len(kept):<4} p50={percentile(kept, 0.5):6.0f} p90={percentile(kept, 0.9):6.0f}"
 
 
@@ -709,13 +712,19 @@ def ci_table(snapshot: Dict[str, Any], periods: List[Tuple[str, str]]) -> List[s
 def report(
     snapshot: Dict[str, Any],
     periods: Optional[List[Tuple[str, str]]] = None,
+    min_sample: int = 1,
+    plan_changes: Sequence[str] = (),
 ) -> str:
+    """plan_changes: when each change to the planner landed on main."""
     revs = revisions(snapshot)
     ready = [r for r in revs if r["ready"]]
     timed = [r for r in ready if r["complete"]]
 
+    def stats(values: List[Optional[float]]) -> str:
+        return summarize(values, min_sample)
+
     def row(label: str, key: str, group: List[Dict[str, Any]] = timed) -> str:
-        return f"  {label:<24}{summarize([r[key] for r in group])}"
+        return f"  {label:<24}{stats([r[key] for r in group])}"
 
     out = [
         f"{snapshot['repo']}  {snapshot['since']} .. {snapshot['until']}",
@@ -735,9 +744,9 @@ def report(
         row("dependency, summed", "dependency_s"),
         row("execution, summed", "execution_s"),
         f"  {'approval wait > 60s':<24}"
-        + summarize([r["approval_wait_s"] for r in timed if r["approval_wait_s"] > 60]),
+        + stats([r["approval_wait_s"] for r in timed if r["approval_wait_s"] > 60]),
         f"  {'runner-minutes, summed':<24}"
-        + summarize([r["total_runner_s"] / 60 for r in timed])
+        + stats([r["total_runner_s"] / 60 for r in timed])
         + "  per revision, all workflows and attempts",
         f"  runner-minutes          {sum(r['all_attempts_execution_s'] for r in revs) / 60:.0f} all attempts, "
         f"{sum(r['cancelled_execution_s'] for r in revs) / 60:.0f} cancelled",
@@ -756,7 +765,7 @@ def report(
     out.append("Last job on each platform")
     for name in sorted({p for r in timed for p in r["platform_last_job_s"]}):
         out.append(
-            f"  {name:<24}{summarize([r['platform_last_job_s'].get(name) for r in timed])}"
+            f"  {name:<24}{stats([r['platform_last_job_s'].get(name) for r in timed])}"
         )
 
     matched = matched_sample(revs)
@@ -782,12 +791,16 @@ def report(
         f"  median runner-minutes   {minutes_median([r['total_runner_s'] for r in matched])}"
         f"  (60% target {minutes_median([r['total_runner_s'] * 0.4 for r in matched])})",
     ]
-    out += shadow(ready)
+    out += shadow(ready, stats, plan_changes)
     out += ci_table(snapshot, periods or [(snapshot["since"], snapshot["until"])])
     return "\n".join(out)
 
 
-def shadow(ready: List[Dict[str, Any]]) -> List[str]:
+def shadow(
+    ready: List[Dict[str, Any]],
+    stats: Callable[[List[Optional[float]]], str] = summarize,
+    plan_changes: Sequence[str] = (),
+) -> List[str]:
     """The gate against the legacy required checks, on the ready revisions both judged."""
     judged = [r for r in ready if r["gate"]]
     # The gate does not judge a superseded head or a draft
@@ -803,6 +816,13 @@ def shadow(ready: List[Dict[str, Any]]) -> List[str]:
     ]
     blocks = [
         r for r in paired if r["legacy_verdict"] == "success" != r["gate_verdict"]
+    ]
+    # The gate plans with the planner on main when it runs: a run older than a planner change
+    # it is judged under can lack a check the new plan expects
+    skewed = [
+        r
+        for r in blocks
+        if any(r["started_at"] < t <= r["gate"]["decided_at"] for t in plan_changes)
     ]
     findings: Counter = Counter()
     for r in blocks:
@@ -824,11 +844,12 @@ def shadow(ready: List[Dict[str, Any]]) -> List[str]:
         f"no gate status {len(ready) - len(judged)}  superseded or draft {len(passed_over)}  "
         f"unfinished {len(judged) - len(paired) - len(passed_over)}",
         f"  both green {pairs[('success', 'success')]}  both red {pairs[('failure', 'failure')]}  "
-        f"gate green, legacy red {len(false_green)} (target 0)  gate red, legacy green {len(blocks)}",
+        f"gate green, legacy red {len(false_green)} (target 0)  gate red, legacy green {len(blocks)}"
+        f" (plan changed under the run {len(skewed)})",
         "  change types: "
         + (", ".join(f"{k} {n}" for k, n in sorted(types.items())) or "none"),
-        f"  {'required checks':<24}{summarize([r['required_s'] for r in both])}",
-        f"  {'gate verdict':<24}{summarize([r['gate_s'] for r in both])}",
+        f"  {'required checks':<24}{stats([r['required_s'] for r in both])}",
+        f"  {'gate verdict':<24}{stats([r['gate_s'] for r in both])}",
     ]
     if findings:
         out.append(
@@ -840,7 +861,9 @@ def shadow(ready: List[Dict[str, Any]]) -> List[str]:
         ("gate red, legacy green", blocks),
     ):
         out += [
-            f"  {label}: PR #{r['pr']} {r['head_sha'][:9]} {r['gate']['description']}  {r['url']}"
+            f"  {label}: PR #{r['pr']} {r['head_sha'][:9]}"
+            + (" (plan changed under the run)" if r in skewed else "")
+            + f" {r['gate']['description']}  {r['url']}"
             for r in group
         ]
     return out
@@ -853,6 +876,57 @@ def minutes_median(values: List[float]) -> str:
 def parse_period(value: str) -> Tuple[str, str]:
     start, end = value.split("..")
     return format_time(parse_bound(start)), format_time(parse_bound(end))
+
+
+def merge(snapshots: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """One snapshot from several, such as daily ones; a later snapshot wins for the same run."""
+    runs = {run["id"]: run for snap in snapshots for run in snap["runs"]}
+    return {
+        "repo": snapshots[-1]["repo"],
+        "since": min(snap["since"] for snap in snapshots),
+        "until": max(snap["until"] for snap in snapshots),
+        "required_checks": snapshots[-1]["required_checks"],
+        "runs": sorted(runs.values(), key=lambda r: r["created_at"]),
+        "pulls": {n: p for snap in snapshots for n, p in snap["pulls"].items()},
+        "gate": {
+            sha: g for snap in snapshots for sha, g in (snap.get("gate") or {}).items()
+        },
+    }
+
+
+def plan_changes(git_dir: str, ref: str = "origin/main") -> List[str]:
+    """When each change to the planner landed on ref: merge commits carry the merge time."""
+    out = subprocess.run(
+        [
+            "git",
+            "-C",
+            git_dir,
+            "log",
+            "--first-parent",
+            "--format=%cI",
+            ref,
+            "--",
+            PLANNER,
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+    return [
+        format_time(datetime.fromisoformat(line).astimezone(timezone.utc))
+        for line in out.split()
+    ]
+
+
+def false_greens(snapshot: Dict[str, Any], since: str) -> int:
+    """Revisions started since `since` where the gate is green and the legacy checks block."""
+    return sum(
+        r["ready"]
+        and r["started_at"] >= since
+        and r["gate_verdict"] == "success"
+        and r["legacy_verdict"] == "failure"
+        for r in revisions(snapshot)
+    )
 
 
 def main(argv: Optional[List[str]] = None) -> int:
@@ -875,8 +949,25 @@ def main(argv: Optional[List[str]] = None) -> int:
         default=0,
         help="wait for the next rate limit window rather than go below this many calls",
     )
-    rep = sub.add_parser("report", help="print baseline numbers from a snapshot")
-    rep.add_argument("snapshot")
+    rep = sub.add_parser("report", help="print baseline numbers from snapshots")
+    rep.add_argument("snapshot", nargs="+", help="one or more snapshots, merged")
+    rep.add_argument(
+        "--min-sample",
+        type=int,
+        default=1,
+        help="print insufficient data instead of p50/p90 below this many values",
+    )
+    rep.add_argument(
+        "--git-dir",
+        help="a clone with origin/main, to count gate reds caused by a planner change",
+    )
+    rep.add_argument(
+        "--fail-on-false-green",
+        metavar="SINCE",
+        type=lambda value: format_time(parse_bound(value)),
+        help="exit 1 when the gate is green on a revision the legacy checks block, "
+        "among revisions started since this date",
+    )
     rep.add_argument("--json", help="also write per-revision metrics to this file")
     rep.add_argument(
         "--period",
@@ -899,13 +990,18 @@ def main(argv: Optional[List[str]] = None) -> int:
         print(f"wrote {len(snapshot['runs'])} runs to {args.output}", file=sys.stderr)
         return 0
 
-    with open(args.snapshot) as fp:
-        snapshot = json.load(fp)
-    print(report(snapshot, args.period))
+    snapshots = []
+    for path in args.snapshot:
+        with open(path) as fp:
+            snapshots.append(json.load(fp))
+    snapshot = merge(snapshots)
+    changes = plan_changes(args.git_dir) if args.git_dir else []
+    print(report(snapshot, args.period, args.min_sample, changes))
     if args.json:
         with open(args.json, "w") as fp:
             json.dump(revisions(snapshot), fp, indent=1)
-    return 0
+    since = args.fail_on_false_green
+    return 1 if since and false_greens(snapshot, since) else 0
 
 
 if __name__ == "__main__":

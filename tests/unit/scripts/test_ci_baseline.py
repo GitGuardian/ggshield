@@ -1,4 +1,6 @@
 import json
+import os
+import subprocess
 import urllib.error
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -898,3 +900,88 @@ def test_shadow_pairs_the_gate_with_the_legacy_checks():
     assert "change types: python 3" in text
     revs = by_sha(snap)
     assert (revs["agree"]["required_s"], revs["agree"]["gate_s"]) == (100, 200)
+
+
+def test_merge_keeps_the_latest_snapshot_of_each_run():
+    """Daily snapshots overlap: a run still going in one is complete in the next."""
+    running = run("CI", "a", 0, [job("Lint package", 0, 5, None)], status="in_progress")
+    done = run("CI", "a", 0, [job("Lint package", 0, 5, 100)])
+    first, second = snapshot([running]), snapshot([done])
+    second["since"], second["until"] = at(86400), at(2 * 86400)
+    first["gate"], second["gate"] = {}, {"a": gate_status("success")}
+
+    merged = ci_baseline.merge([first, second])
+
+    assert merged["runs"] == [done]
+    assert (merged["since"], merged["until"]) == (at(0), at(2 * 86400))
+    assert merged["gate"] == {"a": gate_status("success")}
+
+
+def test_report_marks_small_groups_as_insufficient_data():
+    text = ci_baseline.report(snapshot(six_workflows("a")), min_sample=2)
+    assert "  last applicable job     n=1    insufficient data" in text
+    assert "insufficient data" not in ci_baseline.report(snapshot(six_workflows("a")))
+
+
+def test_shadow_tells_a_planner_change_from_a_real_red():
+    """
+    GIVEN two revisions the gate failed while the legacy checks passed
+    WHEN the planner changed on main after the first started and before the gate judged it
+    THEN only the first counts as a red the plan change caused
+    """
+    snap = snapshot(six_workflows("old") + six_workflows("new", 1000))
+    snap["gate"] = {
+        "old": gate_status("failure", "1 failed: ci/new_job", 500),
+        "new": gate_status("failure", "1 failed: perfbench/benchmark", 1500),
+    }
+    text = ci_baseline.report(snap, plan_changes=[at(300)])
+
+    assert "gate red, legacy green 2 (plan changed under the run 1)" in text
+    assert "PR #1 old (plan changed under the run) 1 failed: ci/new_job" in text
+    assert "PR #1 new 1 failed: perfbench/benchmark" in text
+
+
+def test_plan_changes_are_the_merge_times_in_utc(tmp_path: Path):
+    def git(*args: str, date: str = "2026-12-18T09:50:35+01:00") -> None:
+        env = {"GIT_COMMITTER_DATE": date, "GIT_AUTHOR_DATE": date}
+        subprocess.run(
+            [
+                "git",
+                "-C",
+                str(tmp_path),
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@t",
+                *args,
+            ],
+            check=True,
+            capture_output=True,
+            env={**os.environ, **env},
+        )
+
+    git("init", "-q", "-b", "main")
+    (tmp_path / "README").write_text("x")
+    git("add", "README")
+    git("commit", "-q", "-m", "start", date="2026-12-01T00:00:00Z")
+    planner = tmp_path / ci_baseline.PLANNER
+    planner.parent.mkdir(parents=True)
+    planner.write_text("x")
+    git("add", ".")
+    git("commit", "-q", "-m", "planner")
+
+    assert ci_baseline.plan_changes(str(tmp_path), "main") == ["2026-12-18T08:50:35Z"]
+
+
+def test_report_fails_on_a_false_green(tmp_path: Path):
+    snap = snapshot(
+        six_workflows("a", ci_jobs=[job("Lint package", 0, 5, 100, "failure")])
+    )
+    snap["gate"] = {"a": gate_status("success")}
+    path = tmp_path / "snap.json"
+    path.write_text(json.dumps(snap))
+
+    assert ci_baseline.main(["report", str(path)]) == 0
+    assert ci_baseline.main(["report", str(path), "--fail-on-false-green", at(0)]) == 1
+    # A miss reported on an earlier day fails that day's run only
+    assert ci_baseline.main(["report", str(path), "--fail-on-false-green", at(1)]) == 0
