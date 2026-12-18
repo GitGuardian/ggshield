@@ -3,7 +3,7 @@ import os
 from pathlib import Path
 from typing import Optional, Set
 
-from dotenv import dotenv_values, load_dotenv
+from dotenv import dotenv_values
 
 from ggshield.core import ui
 from ggshield.utils.git_shell import get_git_root, is_git_available, is_git_dir
@@ -15,6 +15,18 @@ TRACKED_ENV_VARS = {
     "GITGUARDIAN_API_URL",
     "GITGUARDIAN_API_KEY",
     "GITGUARDIAN_GIT_REMOTE_FALLBACK_URL",
+}
+
+# A .env must not choose the programs and libraries ggshield starts.
+DOT_ENV_IGNORED_VARS = {
+    "PATH",
+    "PATHEXT",
+    "SYSTEMROOT",
+    "COMSPEC",
+    "LD_PRELOAD",
+    "LD_LIBRARY_PATH",
+    "DYLD_INSERT_LIBRARIES",
+    "DYLD_LIBRARY_PATH",
 }
 
 logger = logging.getLogger(__name__)
@@ -55,7 +67,7 @@ def find_repository_dot_env() -> Optional[Path]:
 
 def load_dot_env(*, search: bool = True) -> Set[str]:
     """
-    Loads .env file into os.environ.
+    Loads .env file into os.environ, except DOT_ENV_IGNORED_VARS, with a warning.
     Without `search`, only the file named by GITGUARDIAN_DOTENV_PATH is loaded.
     Return the list of env vars that were set by the dotenv file
     among env vars in TRACKED_ENV_VARS
@@ -63,6 +75,12 @@ def load_dot_env(*, search: bool = True) -> Set[str]:
     dont_load_env = getenv_bool("GITGUARDIAN_DONT_LOAD_ENV")
     if dont_load_env:
         logger.debug("Not loading .env, GITGUARDIAN_DONT_LOAD_ENV is set")
+        return set()
+
+    # python-dotenv's own opt-out: load_dotenv() checks it, dotenv_values() does not
+    dotenv_disabled = os.getenv("PYTHON_DOTENV_DISABLED", "").casefold()
+    if dotenv_disabled in {"1", "true", "t", "yes", "y"}:
+        logger.debug("Not loading .env, PYTHON_DOTENV_DISABLED is set")
         return set()
 
     dot_env_path = _find_dot_env(search=search)
@@ -73,6 +91,22 @@ def load_dot_env(*, search: bool = True) -> Set[str]:
 
     dot_env_path = dot_env_path.absolute()
     logger.debug("Loading environment file %s", dot_env_path)
-    load_dotenv(dot_env_path, override=True)
+    values = dotenv_values(dot_env_path)
+    ignored_names = []
+    for name, value in values.items():
+        if value is None:
+            continue
+        # os.environ ignores case on Windows
+        if name.upper() in DOT_ENV_IGNORED_VARS:
+            ignored_names.append(name)
+            continue
+        os.environ[name] = value
 
-    return dotenv_values(dot_env_path).keys() & TRACKED_ENV_VARS
+    if ignored_names:
+        pronoun = "it" if len(ignored_names) == 1 else "them"
+        ui.display_warning(
+            f"ggshield ignores {', '.join(ignored_names)} from {dot_env_path}."
+            f" Set {pronoun} in your environment."
+        )
+
+    return values.keys() & TRACKED_ENV_VARS

@@ -21,7 +21,7 @@ flowchart TD
 ```
 
 - `GITGUARDIAN_API_URL` holds the URL of the API. ggshield derives the dashboard URL from it.
-- A variable in a `.env` file replaces the same variable of the process environment. See [Environment variables](https://docs.gitguardian.com/ggshield-docs/configuration#environment-variables).
+- A variable in a `.env` file replaces the same variable of the process environment, except `PATH`, `PATHEXT`, `SYSTEMROOT`, `COMSPEC`, `LD_PRELOAD`, `LD_LIBRARY_PATH`, `DYLD_INSERT_LIBRARIES` and `DYLD_LIBRARY_PATH`, which ggshield ignores with a warning. See [Environment variables](https://docs.gitguardian.com/ggshield-docs/configuration#environment-variables).
 - With `--config-path`, the named file replaces both the local and the global configuration file.
 
 ## Token
