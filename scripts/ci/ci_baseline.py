@@ -16,9 +16,10 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
-from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
+from typing import Any, Callable, Dict, Iterator, List, Optional, Set, Tuple
 
 
 API = "https://api.github.com"
@@ -35,6 +36,10 @@ SEARCH_CAP = 1000
 MATCHED_LAUNCH_WINDOW_S = 30
 RETRIES = 5
 FAILURES = ("failure", "timed_out")
+# The commit status of the candidate gate (ci_gate.py), in shadow mode
+GATE_CONTEXT = "CI passed"
+# Conclusions that satisfy a required check; any other blocks the merge
+PASSING = ("success", "skipped", "neutral")
 
 # (data, next page URL) for one GET
 Transport = Callable[[str], Tuple[Any, Optional[str]]]
@@ -298,6 +303,27 @@ def collect(
     required = (
         (protection.get("protection") or {}).get("required_status_checks") or {}
     ).get("contexts")
+
+    def fetch_gate(sha: str) -> Optional[Dict[str, Any]]:
+        # shortcut: one page of statuses, newest first; a head with over 100 statuses loses its oldest
+        url = f"/repos/{repo}/commits/{sha}/statuses?per_page=100"
+        try:
+            statuses, _ = get(url)
+        except urllib.error.HTTPError as err:
+            if err.code not in (404, 422):
+                raise
+            print(
+                f"commit {sha} is gone, keeping it without a gate status",
+                file=sys.stderr,
+            )
+            return None
+        return gate_decision(statuses)
+
+    heads = sorted(
+        {str(r["head_sha"]) for r in out_runs if r["event"] == "pull_request"}
+    )
+    with ThreadPoolExecutor(threads) as pool:
+        gates = dict(zip(heads, pool.map(fetch_gate, heads)))
     return {
         "repo": repo,
         "since": format_time(since),
@@ -305,6 +331,7 @@ def collect(
         "required_checks": required,
         "runs": out_runs,
         "pulls": {n: pulls[str(n)] for n in map(str, numbers)},
+        "gate": {sha: gate for sha, gate in gates.items() if gate},
     }
 
 
@@ -370,9 +397,54 @@ def shift(value: str, delta_s: int) -> str:
     return format_time(parse_time(value) + timedelta(seconds=delta_s))
 
 
-def revisions(
-    snapshot: Dict[str, Any], gate: Optional[str] = None
-) -> List[Dict[str, Any]]:
+def gate_decision(statuses: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """The gate's latest status, timed from when it first reached that state.
+
+    The gate posts again on every workflow run it follows, so a later repeat of the same verdict
+    keeps the time of the first.
+    """
+    found = [s for s in statuses if s["context"] == GATE_CONTEXT]
+    if not found:
+        return None
+    first = found[0]
+    for status in found[1:]:
+        if status["state"] == found[0]["state"]:
+            first = status
+        elif status["state"] != "pending":
+            break
+    return {
+        "state": found[0]["state"],
+        "description": found[0]["description"],
+        "decided_at": first["created_at"],
+    }
+
+
+def legacy_verdict(runs: List[Dict[str, Any]], required: Set[str]) -> Optional[str]:
+    """The required checks' verdict from the latest job of each; None until all have finished."""
+    jobs = [j for r in runs for j in r["jobs"] if j["name"] in required]
+    # A rerun of an earlier run can be newer than a later run: job creation orders them
+    latest = {j["name"]: j for j in sorted(jobs, key=lambda j: j["created_at"])}
+    if not required or set(latest) != required:
+        return None
+    if any(j["status"] != "completed" for j in latest.values()):
+        return None
+    return (
+        "success"
+        if all(j["conclusion"] in PASSING for j in latest.values())
+        else "failure"
+    )
+
+
+def gate_verdict(gate: Optional[Dict[str, Any]]) -> Optional[str]:
+    """success or failure once the gate has judged this head; None otherwise."""
+    if not gate or gate["description"].startswith(("Superseded", "Draft")):
+        return None
+    return {"success": "success", "failure": "failure", "error": "failure"}.get(
+        gate["state"]
+    )
+
+
+def revisions(snapshot: Dict[str, Any]) -> List[Dict[str, Any]]:
     """Group pull_request runs by (PR, head SHA) and measure each revision."""
     groups: Dict[Tuple[Any, str], List[Dict[str, Any]]] = {}
     for run in snapshot["runs"]:
@@ -422,9 +494,14 @@ def revisions(
         ci = first_runs.get("CI")
         cancelled = any(was_cancelled(r) for r in first_runs.values())
 
+        gate = (snapshot.get("gate") or {}).get(sha)
         rev: Dict[str, Any] = {
             "pr": pr,
             "head_sha": sha,
+            "started_at": t0,
+            "gate": gate,
+            "gate_verdict": gate_verdict(gate),
+            "legacy_verdict": legacy_verdict(runs, required),
             "fork": pull.get("fork"),
             "change_types": pull.get("change_types") or ["unknown"],
             "workflows": sorted(first_runs),
@@ -491,9 +568,8 @@ def revisions(
                 rev["required_s"] = max(
                     seconds(t0, j["completed_at"]) for j in ran if j["name"] in required
                 )
-            gate_jobs = [j for j in ran if j["name"] == gate]
-            if gate_jobs:
-                rev["gate_s"] = seconds(t0, gate_jobs[0]["completed_at"])
+            if gate and rev["gate_verdict"]:
+                rev["gate_s"] = seconds(t0, gate["decided_at"])
             for job in ran:
                 key = platform(job["labels"])
                 end = seconds(t0, job["completed_at"])
@@ -632,10 +708,9 @@ def ci_table(snapshot: Dict[str, Any], periods: List[Tuple[str, str]]) -> List[s
 
 def report(
     snapshot: Dict[str, Any],
-    gate: Optional[str] = None,
     periods: Optional[List[Tuple[str, str]]] = None,
 ) -> str:
-    revs = revisions(snapshot, gate)
+    revs = revisions(snapshot)
     ready = [r for r in revs if r["ready"]]
     timed = [r for r in ready if r["complete"]]
 
@@ -652,7 +727,7 @@ def report(
         "All ready PR revisions, seconds from the first job created",
         row("last applicable job", "last_job_s"),
         row("required checks", "required_s"),
-        row(f"gate ({gate})" if gate else "gate (none yet)", "gate_s"),
+        row(f"gate ({GATE_CONTEXT})", "gate_s"),
         row("first failure", "first_failure_s", ready)
         + f"  {sum(not r['complete'] and r['first_failure_s'] is None for r in ready)}"
         " unfinished without a failure left out",
@@ -707,8 +782,68 @@ def report(
         f"  median runner-minutes   {minutes_median([r['total_runner_s'] for r in matched])}"
         f"  (60% target {minutes_median([r['total_runner_s'] * 0.4 for r in matched])})",
     ]
+    out += shadow(ready)
     out += ci_table(snapshot, periods or [(snapshot["since"], snapshot["until"])])
     return "\n".join(out)
+
+
+def shadow(ready: List[Dict[str, Any]]) -> List[str]:
+    """The gate against the legacy required checks, on the ready revisions both judged."""
+    judged = [r for r in ready if r["gate"]]
+    # The gate does not judge a superseded head or a draft
+    passed_over = [
+        r
+        for r in judged
+        if r["gate"]["description"].startswith(("Superseded", "Draft"))
+    ]
+    paired = [r for r in judged if r["gate_verdict"] and r["legacy_verdict"]]
+    pairs = Counter((r["gate_verdict"], r["legacy_verdict"]) for r in paired)
+    false_green = [
+        r for r in paired if r["gate_verdict"] == "success" != r["legacy_verdict"]
+    ]
+    blocks = [
+        r for r in paired if r["legacy_verdict"] == "success" != r["gate_verdict"]
+    ]
+    findings: Counter = Counter()
+    for r in blocks:
+        text = r["gate"]["description"]
+        # "2 failed: ci/lint, perfbench/benchmark" names each failed check
+        findings.update(
+            text.split(": ", 1)[1].split(", ") if " failed: " in text else [text]
+        )
+    days = {r["started_at"][:10] for r in paired}
+    working = {d for d in days if datetime.strptime(d, "%Y-%m-%d").weekday() < 5}
+    types = Counter(k for r in paired for k in r["change_types"])
+    both = [
+        r for r in paired if r["required_s"] is not None and r["gate_s"] is not None
+    ]
+    out = [
+        "",
+        f"Shadow gate ({GATE_CONTEXT}) against the legacy required checks, ready revisions",
+        f"  paired {len(paired)} (target 30)  working days {len(working)} (target 5)  "
+        f"no gate status {len(ready) - len(judged)}  superseded or draft {len(passed_over)}  "
+        f"unfinished {len(judged) - len(paired) - len(passed_over)}",
+        f"  both green {pairs[('success', 'success')]}  both red {pairs[('failure', 'failure')]}  "
+        f"gate green, legacy red {len(false_green)} (target 0)  gate red, legacy green {len(blocks)}",
+        "  change types: "
+        + (", ".join(f"{k} {n}" for k, n in sorted(types.items())) or "none"),
+        f"  {'required checks':<24}{summarize([r['required_s'] for r in both])}",
+        f"  {'gate verdict':<24}{summarize([r['gate_s'] for r in both])}",
+    ]
+    if findings:
+        out.append(
+            "  gate red, legacy green, by gate finding: "
+            + ", ".join(f"{k} {n}" for k, n in findings.most_common())
+        )
+    for label, group in (
+        ("GATE GREEN, LEGACY RED", false_green),
+        ("gate red, legacy green", blocks),
+    ):
+        out += [
+            f"  {label}: PR #{r['pr']} {r['head_sha'][:9]} {r['gate']['description']}  {r['url']}"
+            for r in group
+        ]
+    return out
 
 
 def minutes_median(values: List[float]) -> str:
@@ -742,7 +877,6 @@ def main(argv: Optional[List[str]] = None) -> int:
     )
     rep = sub.add_parser("report", help="print baseline numbers from a snapshot")
     rep.add_argument("snapshot")
-    rep.add_argument("--gate", help="name of a gate job to measure, once one exists")
     rep.add_argument("--json", help="also write per-revision metrics to this file")
     rep.add_argument(
         "--period",
@@ -767,10 +901,10 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     with open(args.snapshot) as fp:
         snapshot = json.load(fp)
-    print(report(snapshot, args.gate, args.period))
+    print(report(snapshot, args.period))
     if args.json:
         with open(args.json, "w") as fp:
-            json.dump(revisions(snapshot, args.gate), fp, indent=1)
+            json.dump(revisions(snapshot), fp, indent=1)
     return 0
 
 
