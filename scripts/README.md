@@ -56,8 +56,10 @@ checks on each ready revision. The legacy verdict takes the latest job of each r
 rerun replaces its first attempt; it is green when each passed or was skipped, and has no verdict
 while one is missing or running. Superseded and draft heads, which the gate does not judge, are left
 out. It counts the pairs, lists every revision where they disagree with the gate's description, and
-gives the time to each verdict on revisions that have both. The first line tracks the shadow week:
-paired revisions against 30, working days against 5, and the change types covered.
+times both verdicts on revisions where both are green: on a disagreement the gate stops at its first
+failure, which would flatter it. `CI passed` is never a legacy check, even once required. The first
+line tracks the shadow week: paired revisions against 30, working days against 5, and the change
+types covered.
 
 ```
 scripts/ci/ci_baseline.py collect --since 2026-12-18T08:50:00Z --until 2026-12-25 --output shadow.json

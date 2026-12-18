@@ -462,7 +462,8 @@ def revisions(snapshot: Dict[str, Any]) -> List[Dict[str, Any]]:
             push_runner_s[key] = push_runner_s.get(key, 0.0) + sum(
                 duration(j) for j in run["jobs"]
             )
-    required = set(snapshot.get("required_checks") or [])
+    # Once required, the gate's own status is not a legacy check
+    required = set(snapshot.get("required_checks") or []) - {GATE_CONTEXT}
     newest: Dict[Any, str] = {}
     for (pr, _), runs in groups.items():
         newest[pr] = max([newest.get(pr, "")] + [r["created_at"] for r in runs])
@@ -814,8 +815,13 @@ def shadow(ready: List[Dict[str, Any]]) -> List[str]:
     days = {r["started_at"][:10] for r in paired}
     working = {d for d in days if datetime.strptime(d, "%Y-%m-%d").weekday() < 5}
     types = Counter(k for r in paired for k in r["change_types"])
+    # A disagreement stops the gate at its first failure: only agreeing greens time it fairly
     both = [
-        r for r in paired if r["required_s"] is not None and r["gate_s"] is not None
+        r
+        for r in paired
+        if r["gate_verdict"] == r["legacy_verdict"] == "success"
+        and r["required_s"] is not None
+        and r["gate_s"] is not None
     ]
     out = [
         "",
@@ -827,6 +833,7 @@ def shadow(ready: List[Dict[str, Any]]) -> List[str]:
         f"gate green, legacy red {len(false_green)} (target 0)  gate red, legacy green {len(blocks)}",
         "  change types: "
         + (", ".join(f"{k} {n}" for k, n in sorted(types.items())) or "none"),
+        f"  Both green, {len(both)} timed, seconds from the first job created",
         f"  {'required checks':<24}{summarize([r['required_s'] for r in both])}",
         f"  {'gate verdict':<24}{summarize([r['gate_s'] for r in both])}",
     ]

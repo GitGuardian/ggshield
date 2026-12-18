@@ -898,3 +898,17 @@ def test_shadow_pairs_the_gate_with_the_legacy_checks():
     assert "change types: python 3" in text
     revs = by_sha(snap)
     assert (revs["agree"]["required_s"], revs["agree"]["gate_s"]) == (100, 200)
+    # The disagreements, cut short by the gate's first failure, are not timed
+    assert "Both green, 1 timed" in text
+    assert "  gate verdict            n=1    p50=   200" in text
+
+
+def test_shadow_pairs_once_the_gate_is_a_required_check():
+    """Rollout step 2 adds CI passed to the required checks: it is not a legacy job."""
+    snap = snapshot(six_workflows("a"), required=("Lint package", "CI passed"))
+    snap["gate"] = {"a": gate_status("success")}
+
+    (rev,) = ci_baseline.revisions(snap)
+
+    assert (rev["legacy_verdict"], rev["required_s"]) == ("success", 100)
+    assert "paired 1 (target 30)" in ci_baseline.report(snap)
