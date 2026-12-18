@@ -95,6 +95,9 @@ MOVED = [
     ),
 ]
 
+# Legacy jobs that pull requests skip: their failures surface on main, tags and releases
+MAIN_ONLY = frozenset({"build_os_packages / Build packages (macos-15-intel)"})
+
 
 class Budget(Exception):
     """The API budget of this run is spent: stop before the shared quota runs out."""
@@ -343,6 +346,8 @@ def verdict(failure: dict, plan: dict) -> Tuple[bool, str]:
     """Whether the plan runs a check that would see this failure, and why."""
     ids = owners(failure, plan)
     if not ids:
+        if failure["job"] in MAIN_ONLY:
+            return False, "runs on main, tags and releases only"
         return False, "no candidate check runs this job"
     decisions = {c["id"]: c["decision"] for c in plan["checks"]}
     running = [i for i in ids if decisions[i] == "run"]
@@ -522,8 +527,8 @@ def report(fixture: dict, root: Path = ROOT) -> Tuple[str, bool]:
             f"  {current['gate']} / {narrow['gate']}"
         )
         for row, nrow in zip(current["rows"], narrow["rows"]):
-            reproducible = row["cause"] == "reproducible"
-            if reproducible and not (row["caught"] and nrow["caught"]):
+            expected = row["cause"] == "reproducible" and row["job"] not in MAIN_ONLY
+            if expected and not (row["caught"] and nrow["caught"]):
                 ok = False
             lines.append(
                 f"{row['run_id']:<12}{row['job'][:43]:<44}{row['cause']:<14}"
