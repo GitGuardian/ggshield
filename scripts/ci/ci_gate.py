@@ -18,6 +18,7 @@ import subprocess
 import sys
 import urllib.parse
 import urllib.request
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
 
@@ -218,6 +219,8 @@ def evaluate(plan: dict, snapshot: dict) -> dict:
         return dict(result, state="failure", entries=[entry], runs={}, unplanned=[])
 
     checks = plan["checks"]
+    changed = plan.get("workflows_changed_at") or {}
+    stale = set()
     runs = latest_runs(snapshot, {c["workflow"] for c in checks})
     jobs = {w: snapshot["jobs"].get(str(r["id"]), []) for w, r in runs.items()}
     claimed = set()
@@ -236,7 +239,19 @@ def evaluate(plan: dict, snapshot: dict) -> dict:
             if name_matches(job["name"], pattern)
         ]
         claimed.update((workflow, i) for i, _ in matched)
-        entries.append(judge(check, runs.get(workflow), [j for _, j in matched]))
+        run = runs.get(workflow)
+        entries.append(judge(check, run, [j for _, j in matched]))
+        # A run keeps the workflow file of its event, re-run or not: a job added to it on
+        # the default branch after the run started cannot appear in it.
+        if (
+            not matched
+            and check["decision"] == "run"
+            and run
+            and run["status"] == "completed"
+            and run["conclusion"] != "cancelled"
+            and run["created_at"] < (changed.get(workflow) or "")
+        ):
+            stale.add(workflow)
 
     # A job outside the plan still fails the gate; a running one keeps it pending.
     unplanned = []
@@ -329,7 +344,12 @@ def evaluate(plan: dict, snapshot: dict) -> dict:
         for w, r in runs.items()
     }
     return dict(
-        result, state=state, entries=entries, runs=run_info, unplanned=unplanned
+        result,
+        state=state,
+        entries=entries,
+        runs=run_info,
+        unplanned=unplanned,
+        stale=sorted(stale) if state != "success" else [],
     )
 
 
@@ -345,6 +365,10 @@ def describe(result: dict) -> str:
         text = "Draft: the checks run once the pull request is ready"
     else:
         text = f"All {len(count(PASS))} planned checks passed"
+    if result.get("stale"):
+        text = (
+            f"CI changed on main since this run: update the branch to re-run CI. {text}"
+        )
     return text if len(text) <= 140 else text[:137] + "..."
 
 
@@ -396,10 +420,15 @@ def render_summary(result: dict, plan: Optional[dict] = None) -> str:
         if folded:
             lines += ["", "</details>"]
     if result["state"] != "success":
+        lines += ["", "### To retry", ""]
+        if result.get("stale"):
+            runs = ", ".join(f"`{w}`" for w in result["stale"])
+            lines.append(
+                f"- {runs} changed on the default branch after its run started, which lacks"
+                " the jobs added since: a re-run keeps the workflow file of the original"
+                " event, so push a commit or update the branch."
+            )
         lines += [
-            "",
-            "### To retry",
-            "",
             "- A failed, cancelled or timed out job: open its link and re-run the failed jobs,"
             " or push a new commit.",
             "- A missing job or run: re-run the whole workflow run.",
@@ -561,6 +590,21 @@ def compute_plan(pr: dict, git_dir: Path, dispatcher_source: bool = False) -> di
     return result
 
 
+def changed_at(git_dir: Path, path: str) -> Optional[str]:
+    """When `path` last changed on the checked out branch: a merge carries the merge time."""
+    out = subprocess.run(
+        ["git", "-C", str(git_dir), "log", "-1", "--first-parent", "--format=%cI"]
+        + ["HEAD", "--", path],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+    if not out:
+        return None
+    when = datetime.fromisoformat(out).astimezone(timezone.utc)
+    return when.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
 def post_status(
     repo: str, sha: str, state: str, description: str, url: Optional[str], token: str
 ) -> None:
@@ -642,6 +686,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 args.git_dir,
                 os.environ.get("GGSHIELD_CI_DISPATCHER") == "source",
             )
+            plan["workflows_changed_at"] = {
+                w: changed_at(args.git_dir, f".github/workflows/{w}")
+                for w in sorted({c["workflow"] for c in plan["checks"]})
+            }
         evaluations.append((evaluate(plan, snapshot), snapshot, plan))
     rank = {"failure": 0, "pending": 1, "success": 2}
     worst, snapshot, plan = min(evaluations, key=lambda e: rank[e[0]["state"]])
