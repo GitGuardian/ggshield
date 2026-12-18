@@ -1,5 +1,6 @@
 import json
 import os
+import random
 import subprocess
 import urllib.error
 from datetime import datetime, timedelta, timezone
@@ -1037,7 +1038,7 @@ def test_snapshots_come_only_from_the_monitor_runs_on_main():
         return {"artifacts": [{"name": n, "expired": expired} for n in names]}
 
     pages = {
-        "/repos/o/r/actions/workflows/ci-monitor.yml/runs?branch=main&per_page=50": {
+        "/repos/o/r/actions/workflows/ci-monitor.yml/runs?branch=main&per_page=100": {
             "data": {"workflow_runs": forged + trusted},
             "next": None,
         },
@@ -1068,3 +1069,183 @@ def test_snapshots_come_only_from_the_monitor_runs_on_main():
     assert found == {"ci-snapshot-2": 4, "ci-snapshot-1": 3}
     # The artifacts of untrusted runs are never even listed
     assert not any(f"/runs/{run['id']}/" in url for run in forged for url in calls)
+
+
+def revisions_ending_at(end: int, count: int, start: int) -> List[Dict[str, Any]]:
+    """`count` revisions whose required job ends `end` seconds after it is created."""
+    runs = []
+    for i in range(count):
+        t = start + i * 1000
+        runs += six_workflows(
+            f"s{start}-{i}", t, [job("Lint package", t, t + 5, t + end)]
+        )
+    return runs
+
+
+@pytest.mark.parametrize(
+    "end, regressed",
+    [
+        (
+            130,
+            [
+                "feedback p90, OS ubuntu",
+                "feedback p90, all",
+                "feedback p90, change type python",
+            ],
+        ),
+        # 19% is under the threshold
+        (119, []),
+    ],
+)
+def test_regressions_against_the_previous_window(end, regressed):
+    baseline = ci_baseline.revisions(snapshot(revisions_ending_at(100, 10, 0)))
+    current = ci_baseline.revisions(snapshot(revisions_ending_at(end, 10, 0)))
+
+    lines = ci_baseline.regressions(current, baseline, 10, "the previous window")
+
+    assert [
+        line.split(":")[0].strip() for line in lines[1:] if line != "  none"
+    ] == regressed
+    assert "(0 groups with insufficient data)" in lines[0]
+
+
+def test_regressions_need_the_minimum_sample_in_both_windows():
+    baseline = ci_baseline.revisions(snapshot(revisions_ending_at(100, 9, 0)))
+    current = ci_baseline.revisions(snapshot(revisions_ending_at(200, 10, 0)))
+
+    lines = ci_baseline.regressions(current, baseline, 10, "the previous window")
+
+    assert lines[1:] == ["  none"]
+    assert "(5 groups with insufficient data)" in lines[0]
+
+
+def run_regressions(
+    tmp_path: Path, runs, since: int, baseline_since: int = 0, until: int = 86400
+) -> int:
+    path = tmp_path / "snap.json"
+    path.write_text(json.dumps(snapshot(runs)))
+    return ci_baseline.main(
+        ["regressions", str(path), "--reference-since", at(0)]
+        + ["--baseline-since", at(baseline_since), "--since", at(since)]
+        + ["--until", at(until)]
+    )
+
+
+WEEK = 7 * 86400
+
+
+def weekly(*p90s: int) -> List[Dict[str, Any]]:
+    """Ten revisions a week, week k ending its required job p90s[k] seconds after it starts."""
+    runs: List[Dict[str, Any]] = []
+    for week, end in enumerate(p90s):
+        runs += revisions_ending_at(end, 10, week * WEEK)
+    return runs
+
+
+def sections(out: str) -> Dict[str, List[str]]:
+    return {block.split(":")[0]: block.splitlines()[1:] for block in out.split("\n\n")}
+
+
+def test_the_reference_pools_the_days_from_reference_since(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+):
+    # A slow week before --reference-since stays out of the pooled reference
+    runs = weekly(200, 100, 100, 100, 130)
+    path = tmp_path / "snap.json"
+    path.write_text(json.dumps(snapshot(runs)))
+    args = ["regressions", str(path), "--baseline-since", at(3 * WEEK)]
+    args += ["--since", at(4 * WEEK), "--until", at(5 * WEEK)]
+
+    assert ci_baseline.main(args + ["--reference-since", at(WEEK)]) == 1
+    found = sections(capsys.readouterr().out)
+    assert "  feedback p90, all: 130 against 100 (+30%)" in (
+        found["Regressions against the 21 days before"]
+    )
+    ci_baseline.main(args + ["--reference-since", at(0)])
+    assert sections(capsys.readouterr().out)[
+        "Regressions against the 28 days before"
+    ] == ["  none"]
+
+
+def simulated(level, days: int = 90, per_day: int = 12, seed: int = 1):
+    """Revisions of CI with lognormal noise around level(day), one list per day."""
+    rng = random.Random(seed)
+    return [
+        [
+            {
+                "ready": True,
+                "complete": True,
+                "change_types": ["python"],
+                "last_job_s": s,
+                "total_runner_s": 3 * s,
+                "platform_last_job_s": {"ubuntu-22.04": s},
+            }
+            for s in (
+                600 * level(d) * rng.lognormvariate(0, 0.5) for _ in range(per_day)
+            )
+        ]
+        for d in range(days)
+    ]
+
+
+def alert_days(data, first: int) -> List[bool]:
+    """Whether the pooled comparison alerts, for each current window from day `first`."""
+    flat = lambda days: [r for day in days for r in day]  # noqa: E731
+    return [
+        ci_baseline.regressions(flat(data[t : t + 7]), flat(data[t - 23 : t]), 10, "x")[
+            1:
+        ]
+        != ["  none"]
+        for t in range(first, len(data) - 7)
+    ]
+
+
+def test_steady_noisy_ci_rarely_alerts():
+    alerts = alert_days(simulated(lambda d: 1.0), 23)
+    assert sum(alerts) / len(alerts) < 0.15
+
+
+def test_a_slow_drift_alerts_on_most_days():
+    # 15% slower each week, which never crosses 20% week over week
+    alerts = alert_days(simulated(lambda d: 1.15 ** (d / 7)), 23)
+    assert sum(alerts) / len(alerts) > 0.5
+
+
+def test_an_unfixed_regression_keeps_alerting_into_its_second_week():
+    # 30% slower from day 40; the week-over-week check covers the first week
+    alerts = alert_days(simulated(lambda d: 1.3 if d >= 40 else 1.0), 23)
+    second_week = alerts[47 - 23 : 54 - 23]
+    assert sum(second_week) >= 5
+
+
+def test_regressions_cli_fails_only_on_a_regression(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+):
+    before = revisions_ending_at(100, 10, 0)
+
+    assert (
+        run_regressions(tmp_path, before + revisions_ending_at(130, 10, 50000), 40000)
+        == 1
+    )
+    assert "  feedback p90, all: 130 against 100 (+30%)" in capsys.readouterr().out
+    assert (
+        run_regressions(tmp_path, before + revisions_ending_at(110, 10, 50000), 40000)
+        == 0
+    )
+    # Revisions from --until on are left out
+    late = revisions_ending_at(130, 10, 90000)
+    assert run_regressions(tmp_path, before + late, 40000) == 0
+    # Without a baseline in its window, nothing compares
+    assert (
+        run_regressions(tmp_path, before + revisions_ending_at(130, 10, 50000), 0) == 0
+    )
+
+
+def test_a_revision_belongs_to_the_window_it_started_in(tmp_path: Path):
+    # Each baseline revision repeats after the cut, slower: still the same revisions.
+    runs = revisions_ending_at(100, 10, 0)
+    for i in range(10):
+        t = 50000 + i * 1000
+        runs += six_workflows(f"s0-{i}", t, [job("Lint package", t, t + 5, t + 300)])
+
+    assert run_regressions(tmp_path, runs, 40000) == 0

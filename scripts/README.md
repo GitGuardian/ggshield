@@ -73,21 +73,34 @@ the planner now expects shows that check as failed, as `gate red, legacy green`.
 `insufficient data` for any group with fewer than N values. `--git-dir` takes a clone with
 `origin/main`: a gate red on a revision that started before a planner change landed and was judged
 after it counts as `plan changed under the run`. `--fail-on-false-green DATE` exits 1 when the gate
-is green on a revision started since DATE that the legacy checks block.
+is green on a revision started since DATE that the legacy checks block. `regressions` builds the
+revisions of its snapshots, then compares those started between `--since` and `--until` with those
+started between `--baseline-since` and `--since`. List older snapshots first: a later one wins for
+the same run. It lists each group (all revisions, each change type, each OS) whose p90 time to the
+last applicable job or median runner-minutes per revision rose more than 20%, and exits 1 when one
+did. It also compares them with one pooled reference, all revisions started between
+`--reference-since` and `--since`. A slow drift then alerts once it adds up to about 20% over the
+pooled days, and an unfixed regression keeps alerting until its slow days make up most of the pool,
+about two weeks with 23 days of reference. A group needs `--min-sample` revisions (default 10) in
+the current window and in the window it compares with.
 
 ### Monitoring
 
 The `CI monitor` workflow (`ci-monitor.yml`) runs daily at 05:17 UTC and on demand. It collects the
 previous two UTC days into a `ci-snapshot-YYYY-MM-DD` artifact kept 35 days, named for the later
 day, so runs unfinished at one collection are complete in the next. It then reports the last 7 daily
-snapshots in its job summary, with groups under 10 values reported as insufficient data. It
-downloads earlier snapshots only from scheduled or dispatched runs of `ci-monitor.yml` on `main`
-(`ci_baseline.py snapshots`), since a fork pull request can run a changed workflow that uploads an
-artifact of the same name. A day without a snapshot is named in the summary and left out. It reads
-the API only, runs no pull request code and starts no other workflow. The token allows about 1,000
-calls an hour for the repository, shared with the `CI gate`, so the collector stops at 400 remaining
-and waits for the next window. A day collected costs about one call per workflow run, pull request
-and head; the busiest day since November had 576 runs.
+snapshots in its job summary, with groups under 10 values reported as insufficient data, and in a
+separate step compares the 7 days before yesterday, the last day collected only once, with the 7
+days before them and with the 23 days before them (`regressions`). It fetches 30 earlier snapshots
+for that, the oldest uploaded 30 days ago, within the artifacts' 35-day retention. Until 8 days of
+snapshots exist, every group reports insufficient data; until 30 days exist, the reference pools the
+days there are. It downloads earlier snapshots only from scheduled or dispatched runs of
+`ci-monitor.yml` on `main` (`ci_baseline.py snapshots`), since a fork pull request can run a changed
+workflow that uploads an artifact of the same name. A day without a snapshot is named in the summary
+and left out. It reads the API only, runs no pull request code and starts no other workflow. The
+token allows about 1,000 calls an hour for the repository, shared with the `CI gate`, so the
+collector stops at 400 remaining and waits for the next window. A day collected costs about one call
+per workflow run, pull request and head; the busiest day since November had 576 runs.
 
 To reproduce a report, download the snapshots from the workflow's runs and run the same command:
 
@@ -96,10 +109,13 @@ gh run download <run id> --repo GitGuardian/ggshield --dir snapshots
 scripts/ci/ci_baseline.py report snapshots/*/*.json --git-dir . --min-sample 10
 ```
 
-The job fails when the gate is green on a revision of the previous day that the legacy checks
-block, so each miss fails one run. That miss keeps the
-legacy checks authoritative: compare the two on the listed revision, fix the planner or the gate,
-and add a test for the case before going on with the rollout.
+The report step fails when the gate is green on a revision of the previous day that the legacy
+checks block, so each miss fails one run. That miss keeps the legacy checks authoritative: compare
+the two on the listed revision, fix the planner or the gate, and add a test for the case before
+going on with the rollout. The comparison step fails each day while a group stays more than 20%
+slower or costlier than the 7 days before or than the 23 days before them, so an unfixed regression
+fails it for about two weeks: find the change that slowed it from the runs of that group, and fix or
+revert it.
 
 Its tests run with the unit tests: `uv run pytest tests/unit/scripts/test_ci_baseline.py`.
 
