@@ -121,6 +121,30 @@ def test_patch_file_info_from_string(
 +world
 """,
         ),
+        (
+            """
+@@@ -1,1 -1,1 +1,1 @@@
+- baz
+ -bar
+++hello
+@@@ -10,2 -10,2 +10,2 @@@ def f():
+  context
+- old
+ -older
+++new
+\\ No newline at end of file
+""",
+            """
+@@ -1,1 +1,1 @@
+-baz
++hello
+@@ -10,2 +10,2 @@ def f():
+ context
+-old
++new
+\\ No newline at end of file
+""",
+        ),
     ],
 )
 def test_convert_multi_parent_diff(diff: str, expected: str):

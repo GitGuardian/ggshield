@@ -353,12 +353,21 @@ def convert_multi_parent_diff(content: str) -> str:
     """
     lines = content.splitlines()
 
-    # Process header
+    # Process first header
     hunk_header, parent_count = process_multi_parent_hunk_header(lines.pop(0))
     out_lines = [hunk_header]
 
     # Process content
     for line in lines:
+        if line.startswith("@@"):
+            # Header of a following hunk: content lines start with their columns
+            hunk_header, parent_count = process_multi_parent_hunk_header(line)
+            out_lines.append(hunk_header)
+            continue
+        if line.startswith("\\"):
+            # "\ No newline at end of file" is not a line of the document
+            out_lines.append(line)
+            continue
         columns = line[:parent_count]
         text = line[parent_count:]
         if columns.startswith("-"):
