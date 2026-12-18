@@ -88,8 +88,9 @@ Then, per planned check:
 A failed job outside the plan also fails the gate. A draft is never green. A `skip-changelog`
 change newer than the latest `Changelog check` run is pending until that run repeats. The gate
 ignores the `ci:full` label, which starts no path-filtered workflow, and plans no dispatcher job
-when the `GGSHIELD_CI_DISPATCHER` variable is `source`. Past 300 changed files, a path-filtered
-workflow that did not start is permitted, as GitHub skips its filter. Pull requests sharing one
+when the `GGSHIELD_CI_DISPATCHER` variable is `source`. Past 3,000 changed files, where GitHub stops
+reading the diff, a path-filtered workflow that did not start is permitted only when no changed
+file passes its filter. Pull requests sharing one
 head get the worst of their states; a head with no open pull request gets no status. A missing workflow run
 fails once every other run has completed. A malformed plan fails. Each evaluation first marks
 the head pending, so a gate error never leaves an earlier success behind. The job summary lists

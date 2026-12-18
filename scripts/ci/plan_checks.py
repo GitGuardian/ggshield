@@ -330,8 +330,8 @@ TRIGGERS: Dict[str, Tuple[str, Tuple[str, ...]]] = {
     "packages.yml": ("paths-ignore", _LEGACY_IGNORED),
     "perfbench.yml": ("paths-ignore", _LEGACY_IGNORED),
 }
-# shortcut: GitHub filters at most 300 changed files; past that the plan assumes every workflow triggers.
-MAX_FILTERED_FILES = 300
+# GitHub filters at most 3,000 changed files; past that the plan assumes every workflow triggers.
+MAX_FILTERED_FILES = 3000
 
 SHA_RE = re.compile(r"^(?:[0-9a-f]{40}|[0-9a-f]{64})$")
 
@@ -359,6 +359,11 @@ def workflow_triggered(workflow: str, paths: Optional[List[str]]) -> bool:
     """Whether the workflow's pull_request path filter lets it start; unknown diffs start it."""
     if workflow not in TRIGGERS or not paths or len(paths) > MAX_FILTERED_FILES:
         return True
+    return filter_starts(workflow, paths)
+
+
+def filter_starts(workflow: str, paths: List[str]) -> bool:
+    """Whether these paths pass the workflow's pull_request path filter, however many."""
     kind, patterns = TRIGGERS[workflow]
     regexes = [_glob_re(p) for p in patterns]
     matched = [any(regex.match(path) for regex in regexes) for path in paths]

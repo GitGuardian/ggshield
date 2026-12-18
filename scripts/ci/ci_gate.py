@@ -286,16 +286,21 @@ def evaluate(plan: dict, snapshot: dict) -> dict:
 
     # Every run is done: a workflow that never started is missing, not late.
     if all(r["status"] == "completed" for r in runs.values()):
-        # GitHub matches path filters against the first 300 changed files only.
-        unfiltered = len(plan.get("files") or []) > pc.MAX_FILTERED_FILES
+        # Past the filter limit the plan expects every workflow; one whose filter
+        # matches no changed file may then rightly not start.
+        paths = [f["path"] for f in plan.get("files") or []]
+        unfiltered = len(paths) > pc.MAX_FILTERED_FILES
         for entry in entries:
             workflow = entry.pop("missing_run", None)
-            if workflow and unfiltered and workflow in pc.TRIGGERS:
+            if (
+                workflow in pc.TRIGGERS
+                and unfiltered
+                and not pc.filter_starts(workflow, paths)
+            ):
                 entry.update(
                     result=PASS,
                     decision="inapplicable",
-                    why=f"{workflow} did not start: over {pc.MAX_FILTERED_FILES}"
-                    " changed files, GitHub skips its path filter",
+                    why=f"{workflow} did not start: no changed file passes its path filter",
                 )
             elif workflow:
                 entry.update(

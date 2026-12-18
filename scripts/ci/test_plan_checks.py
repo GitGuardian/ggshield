@@ -199,7 +199,7 @@ def test_full_plans(name, paths, not_triggered):
     assert got["run"] == set(ALL_IDS) - not_triggered
 
 
-def test_path_filters_assume_a_start_past_300_files():
+def test_path_filters_assume_a_start_past_the_filter_limit():
     paths = [f"doc/dev/{i}.md" for i in range(pc.MAX_FILTERED_FILES + 1)]
     assert by_decision(run_plan(paths))["inapplicable"] == set()
     assert (

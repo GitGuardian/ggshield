@@ -605,12 +605,20 @@ def test_only_label_changes_that_rerun_the_changelog_check_wait(label, actor, st
     assert gate.evaluate(plan(CHANGELOG), snap)["state"] == state
 
 
-@pytest.mark.parametrize("files, state", [(301, "success"), (300, "failure")])
-def test_path_filtered_workflow_missing_past_300_files(files, state):
+@pytest.mark.parametrize(
+    "count, extra, state",
+    [
+        (pc.MAX_FILTERED_FILES + 1, [], "success"),
+        (pc.MAX_FILTERED_FILES + 1, ["rust/src/lib.rs"], "failure"),
+        (301, ["rust/src/lib.rs"], "failure"),
+        (pc.MAX_FILTERED_FILES, [], "failure"),
+    ],
+)
+def test_missing_path_filtered_run_past_the_filter_limit(count, extra, state):
     rust = check("rust/rust/ubuntu-22.04", "rust.yml")
-    big = dict(plan(LINT, rust), files=[{"path": f"f{i}"} for i in range(files)])
-    result = gate.evaluate(big, lint_only())
-    assert result["state"] == state
+    paths = [f"ggshield/m{i}.py" for i in range(count)] + extra
+    big = dict(plan(LINT, rust), files=[{"path": p} for p in paths])
+    assert gate.evaluate(big, lint_only())["state"] == state
 
 
 def fake_api(monkeypatch, pulls):

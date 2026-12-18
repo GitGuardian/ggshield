@@ -23,9 +23,10 @@ on:
     types: [completed]
 
 # One evaluation at a time per head; a newer queued one replaces an older one,
-# so the last status posted comes from the latest results.
+# so the last status posted comes from the latest results. Push runs of the same head
+# get their own group, so their skipped gate runs never replace a pull request one.
 concurrency:
-  group: ci-gate-${{ github.event.workflow_run.head_sha }}
+  group: ci-gate-${{ github.event.workflow_run.event }}-${{ github.event.workflow_run.head_sha }}
   cancel-in-progress: false
 
 permissions: {}
