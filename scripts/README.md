@@ -173,6 +173,13 @@ fails once every other run has completed. A malformed plan fails. Each evaluatio
 the head pending, so a gate error never leaves an earlier success behind. The job summary lists
 every decision with its job link and how to retry.
 
+A run keeps the workflow file of its original event, even when re-run, so it lacks any job added to
+that file on `main` after the run started. When a completed, uncancelled run lacks a planned job and
+its workflow file changed on `main` after it started, the status description starts with
+`CI changed on main since this run: update the branch to re-run CI`: push a commit or update the
+branch rather than re-running jobs. The gate takes the time of the last `main` commit touching each
+workflow file, merges included, from its own checkout.
+
 Replay a pull request head (needs `GITHUB_TOKEN` with read access, and a clone that can fetch
 `refs/pull/*`):
 
