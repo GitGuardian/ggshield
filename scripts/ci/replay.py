@@ -308,7 +308,8 @@ def plan_case(case: dict, narrowest: bool = False) -> dict:
                 "trusted": True,
                 "policy_version": pc.POLICY_VERSION,
                 "input_digest": "unchanged",
-                "run_id": 0,
+                # Not 0: the gate fails a reuse whose evidence names no run
+                "run_id": 1,
             }
             for c in pc.CHECKS
         }
@@ -487,9 +488,9 @@ FAULTS: Dict[str, Callable[[dict, dict], None]] = {
 }
 
 
-def inject(case: dict, fault: str) -> str:
+def inject(case: dict, fault: str, narrowest: bool = False) -> str:
     """The gate state after one fault on an otherwise passing replay."""
-    plan = plan_case(case)
+    plan = plan_case(case, narrowest)
     snap = snapshot(case, plan, [])
     FAULTS[fault](plan, snap)
     return gate.evaluate(plan, snap)["state"]
@@ -542,7 +543,13 @@ def report(fixture: dict, root: Path = ROOT) -> Tuple[str, bool]:
     lines.append("")
     lines.append("Faults on a passing replay (expected never success)")
     for fault in FAULTS:
-        states = sorted({inject(case, fault) for case in fixture["cases"]})
+        states = sorted(
+            {
+                inject(case, fault, narrowest)
+                for case in fixture["cases"]
+                for narrowest in (False, True)
+            }
+        )
         if "success" in states:
             ok = False
         lines.append(f"  {fault:<40}{', '.join(states)}")

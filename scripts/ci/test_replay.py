@@ -75,8 +75,9 @@ def test_every_reproducible_failure_is_caught(run_id, narrowest):
 
 @pytest.mark.parametrize("fault", sorted(replay.FAULTS))
 @pytest.mark.parametrize("run_id", sorted(CASES))
-def test_no_fault_leaves_the_gate_green(fault, run_id):
-    assert replay.inject(CASES[run_id], fault) != "success"
+@pytest.mark.parametrize("narrowest", [False, True])
+def test_no_fault_leaves_the_gate_green(fault, run_id, narrowest):
+    assert replay.inject(CASES[run_id], fault, narrowest) != "success"
 
 
 def test_every_failed_step_still_runs_in_its_job():
@@ -98,13 +99,21 @@ def test_every_failed_step_still_runs_in_its_job():
                 assert any(step in steps[n] for n in names), (f["job"], step)
 
 
-def test_a_passing_replay_is_green():
-    # The faults above start from this state: without it, they prove nothing.
-    case = NARROW
-    plan = replay.plan_case(case)
-    assert replay.gate.evaluate(plan, replay.snapshot(case, plan, []))["state"] == (
-        "success"
-    )
+@pytest.mark.parametrize("run_id", sorted(CASES))
+@pytest.mark.parametrize("narrowest", [False, True])
+def test_a_passing_replay_is_green(run_id, narrowest):
+    # The faults and failures above start from this state: without it, they prove nothing.
+    case = CASES[run_id]
+    plan = replay.plan_case(case, narrowest)
+    judged = replay.gate.evaluate(plan, replay.snapshot(case, plan, []))
+    assert [e for e in judged["entries"] if e["result"] != replay.gate.PASS] == []
+    assert judged["state"] == "success"
+
+
+def test_the_narrowest_plan_reuses_checks():
+    # Reuse is what the narrowest column tests: without it, it repeats the plan column.
+    plan = replay.plan_case(NARROW, narrowest=True)
+    assert sum(c["decision"] == "reuse" for c in plan["checks"]) == 18
 
 
 def test_a_failure_in_a_reused_check_is_missed():
