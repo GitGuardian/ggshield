@@ -495,7 +495,27 @@ def test_pr_1793_says_ci_changed_and_must_rerun():
     assert result["state"] == "failure"
     assert result["stale"] == ["ci.yml"]
     assert gate.describe(result).startswith(HINT + "15 failed: ")
-    assert "`ci.yml` changed on the default branch after its run started" in (
+    summary = gate.render_summary(result)
+    assert "`ci.yml` changed on the default branch after its run started" in summary
+    # A re-run cannot fix a stale workflow, so the summary does not advise one
+    assert "re-run the whole workflow run" not in summary
+
+
+def test_rerun_advice_stays_for_missing_jobs_outside_stale_workflows():
+    snap = snapshot(
+        [run("ci.yml", 10), run("changelog-check.yml", 11)], {10: [], 11: []}
+    )
+    result = gate.evaluate(changed_plan(LINT, CHANGELOG), snap)
+    assert result["stale"] == ["ci.yml"]
+    assert result["missing"] == ["changelog-check.yml", "ci.yml"]
+    assert "- A missing job or run: re-run the whole workflow run." in (
+        gate.render_summary(result)
+    )
+
+
+def test_missing_job_without_a_stale_workflow_keeps_the_rerun_advice():
+    result = gate.evaluate(plan(LINT), snapshot([run("ci.yml", 10)], {10: []}))
+    assert "- A missing job or run: re-run the whole workflow run." in (
         gate.render_summary(result)
     )
 

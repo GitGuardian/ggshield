@@ -221,6 +221,7 @@ def evaluate(plan: dict, snapshot: dict) -> dict:
     checks = plan["checks"]
     changed = plan.get("workflows_changed_at") or {}
     stale = set()
+    absent: List[Tuple[str, dict]] = []
     runs = latest_runs(snapshot, {c["workflow"] for c in checks})
     jobs = {w: snapshot["jobs"].get(str(r["id"]), []) for w, r in runs.items()}
     claimed = set()
@@ -241,6 +242,8 @@ def evaluate(plan: dict, snapshot: dict) -> dict:
         claimed.update((workflow, i) for i, _ in matched)
         run = runs.get(workflow)
         entries.append(judge(check, run, [j for _, j in matched]))
+        if not matched and check["decision"] == "run":
+            absent.append((workflow, entries[-1]))
         # A run keeps the workflow file of its event, re-run or not: a job added to it on
         # the default branch after the run started cannot appear in it.
         if (
@@ -350,6 +353,7 @@ def evaluate(plan: dict, snapshot: dict) -> dict:
         runs=run_info,
         unplanned=unplanned,
         stale=sorted(stale) if state != "success" else [],
+        missing=sorted({w for w, e in absent if e["result"] != PASS}),
     )
 
 
@@ -428,12 +432,16 @@ def render_summary(result: dict, plan: Optional[dict] = None) -> str:
                 " the jobs added since: a re-run keeps the workflow file of the original"
                 " event, so push a commit or update the branch."
             )
-        lines += [
+        lines.append(
             "- A failed, cancelled or timed out job: open its link and re-run the failed jobs,"
-            " or push a new commit.",
-            "- A missing job or run: re-run the whole workflow run.",
-            "- Every completed run of a watched workflow evaluates this gate again.",
-        ]
+            " or push a new commit."
+        )
+        # A re-run cannot add a job to a stale workflow: only other workflows get this advice.
+        if set(result.get("missing", [])) - set(result.get("stale", [])):
+            lines.append("- A missing job or run: re-run the whole workflow run.")
+        lines.append(
+            "- Every completed run of a watched workflow evaluates this gate again."
+        )
     return "\n".join(lines) + "\n"
 
 
