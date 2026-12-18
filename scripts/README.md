@@ -151,3 +151,36 @@ Rollout, with the legacy checks kept required until the last step:
 Rollback, at any step: remove `CI passed` from the required checks and restore the legacy
 contexts as they were. To stop the status, disable the `CI gate` workflow in the Actions
 settings. Nothing else depends on it.
+
+## ci/replay.py
+
+Replays recorded CI failures against `plan_checks.py` and `ci_gate.py`, offline. Each case is a
+failed `CI` run of a pull request head, with the other workflows that failed on that head: its
+changed paths, the failed jobs and steps of their first attempt, and the failing test IDs of
+their logs. The fixture holds no log text.
+
+For each failure, `check` asks whether the candidate plan runs a check that would see it: the
+same job, or a job that also runs its failed step (the contract shards for the contract tests,
+the equivalence shards for the equivalence comparison). It checks two plans: the plan of the change, and the
+narrowest one, which reuses every check whose inputs did not change. Then the gate must fail on a
+snapshot where those checks failed, and must never pass after a fault (missing shard, uncovered
+platform, duplicate job, stale plan, failed job planned as inapplicable, label change, unknown
+diff, failures in two workflows, cancelled job). Failures with an external or flaky cause, from a
+marker in the log lines of their failed steps, are listed apart and need no catch. A reproducible
+failure that no plan catches, or a gate that passes once a failure is caught, fails the check.
+
+```
+scripts/ci/replay.py check scripts/ci/fixtures/replay-dec14-17.json
+scripts/ci/replay.py check scripts/ci/fixtures/replay-dec14-17.json --live .  # compare with git
+```
+
+Recording reads the GitHub API once (under 150 calls for 16 runs, logs cached outside the
+repository) and stops below 1,000 remaining calls:
+
+```
+GH_TOKEN=... scripts/ci/replay.py inventory --git-dir . --cache /tmp/ci-logs \
+  --output scripts/ci/fixtures/replay-dec14-17.json
+```
+
+This checks planning and gating on real diffs; it does not run the tests again. Its tests run
+with `uv run pytest scripts/ci -p no:cacheprovider`.
