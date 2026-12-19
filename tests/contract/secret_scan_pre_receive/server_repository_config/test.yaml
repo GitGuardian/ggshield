@@ -1,0 +1,21 @@
+# The command runs in a bare server repository, as git runs the hook, and the
+# directory of that repository holds a .gitguardian.yaml that ignores
+# config.env: the file is read, and the push is accepted. The pushed commit is
+# under refs/incoming, not on a branch, as before git updates the branch.
+# GITGUARDIAN_TIMEOUT=0: the scan must not depend on the speed of the machine.
+setup:
+  - [git, init, -q]
+  - [git, init, -q, --bare, remote.git]
+  - [git, remote, add, origin, remote.git]
+  - [git, add, notes.txt]
+  - [git, commit, -q, -m, base]
+  - [git, push, -q, origin, main]
+  - [git, add, config.env]
+  - [git, commit, -q, -m, add config]
+  - [git, push, -q, origin, HEAD:refs/incoming/main]
+env:
+  GITGUARDIAN_TIMEOUT: '0'
+command: [secret, scan, pre-receive]
+cwd: remote.git
+stdin: |
+  6eaad3d9b1268c8baa4ae402594ddd467d48f700 059f25fbc8057f313711cf6cdd42666ffcab77a9 refs/heads/main

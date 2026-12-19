@@ -1,0 +1,23 @@
+# The pushed commit adds a .gitguardian.yaml that ignores every path, and a
+# secret. The hook reads the config of the server, not the pushed one: the
+# secret is reported and the push is rejected.
+# GITGUARDIAN_TIMEOUT=0: the scan must not depend on the speed of the machine.
+setup:
+  - [git, init, -q]
+  - [git, init, -q, --bare, '{{tmp}}/remote.git']
+  - [git, remote, add, origin, '{{tmp}}/remote.git']
+  - [git, add, notes.txt]
+  - [git, commit, -q, -m, base]
+  - [git, push, -q, origin, main]
+  - - git
+    - -C
+    - '{{tmp}}/remote.git'
+    - config
+    - core.hooksPath
+    - '{{work}}/server-hooks'
+  - [git, add, .gitguardian.yaml, config.env]
+  - [git, commit, -q, -m, add config]
+env:
+  GITGUARDIAN_TIMEOUT: '0'
+program: git
+command: [push, origin, main]

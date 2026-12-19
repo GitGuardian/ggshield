@@ -1,0 +1,12 @@
+# A new branch at a commit that main already holds: there is nothing to scan,
+# and the API is not called.
+# GITGUARDIAN_TIMEOUT=0: the scan must not depend on the speed of the machine.
+setup:
+  - [git, init, -q]
+  - [git, add, notes.txt]
+  - [git, commit, -q, -m, base]
+env:
+  GITGUARDIAN_TIMEOUT: '0'
+command: [secret, scan, pre-receive]
+stdin: |
+  0000000000000000000000000000000000000000 6eaad3d9b1268c8baa4ae402594ddd467d48f700 refs/heads/feature

@@ -1,0 +1,18 @@
+# GL_PROTOCOL=web, and two pushed commits add the same secret in two files: the
+# GL-HOOK-ERR line counts 1 incident and lists it once.
+# GITGUARDIAN_TIMEOUT=0: the scan must not depend on the speed of the machine.
+setup:
+  - [git, init, -q]
+  - [git, add, notes.txt]
+  - [git, commit, -q, -m, base]
+  - [git, checkout, -q, --detach]
+  - [git, add, config.env]
+  - [git, commit, -q, -m, add config]
+  - [git, add, backup.env]
+  - [git, commit, -q, -m, add backup]
+env:
+  GL_PROTOCOL: web
+  GITGUARDIAN_TIMEOUT: '0'
+command: [secret, scan, pre-receive]
+stdin: |
+  6eaad3d9b1268c8baa4ae402594ddd467d48f700 059fe7c11b92a116f13c38295c5333ae069f1685 refs/heads/main

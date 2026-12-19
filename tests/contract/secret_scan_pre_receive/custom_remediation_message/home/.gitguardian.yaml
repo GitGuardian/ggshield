@@ -1,0 +1,3 @@
+version: 2
+secret:
+  prereceive_remediation_message: Contact the security team before pushing again.

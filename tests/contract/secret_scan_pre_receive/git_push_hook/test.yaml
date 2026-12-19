@@ -1,0 +1,24 @@
+# git push to a bare repository whose pre-receive hook calls the ggshield under
+# test, as git runs it: refs on stdin, new objects in quarantine, no work
+# tree. The pushed commit adds a secret: git shows the report to the pusher,
+# and the push is rejected.
+# GITGUARDIAN_TIMEOUT=0: the scan must not depend on the speed of the machine.
+setup:
+  - [git, init, -q]
+  - [git, init, -q, --bare, '{{tmp}}/remote.git']
+  - [git, remote, add, origin, '{{tmp}}/remote.git']
+  - [git, add, notes.txt]
+  - [git, commit, -q, -m, base]
+  - [git, push, -q, origin, main]
+  - - git
+    - -C
+    - '{{tmp}}/remote.git'
+    - config
+    - core.hooksPath
+    - '{{work}}/server-hooks'
+  - [git, add, config.env]
+  - [git, commit, -q, -m, add config]
+env:
+  GITGUARDIAN_TIMEOUT: '0'
+program: git
+command: [push, origin, main]
