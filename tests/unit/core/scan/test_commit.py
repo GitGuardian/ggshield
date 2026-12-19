@@ -441,6 +441,33 @@ def test_from_sha_files_matches_content(tmp_path):
         assert last_line == f"+{file.path.name}"
 
 
+@pytest.mark.skipif(is_windows(), reason="Windows forbids these file names")
+@pytest.mark.parametrize(
+    "name",
+    ['with "quotes".txt', "back\\slash.txt", "tab\tname.txt", "control\x01name.txt"],
+)
+def test_file_name_quoted_by_git(tmp_path, name):
+    """
+    GIVEN a file whose name Git quotes in patch headers
+    WHEN it is added, then deleted
+    THEN Commit.get_files() returns it with its real name
+    """
+    repository = Repository.create(tmp_path)
+    repository.create_commit()
+    path = tmp_path / name
+    path.write_text("Hello\n")
+    repository.add(path)
+
+    (staged,) = Commit.from_staged(cwd=tmp_path).get_files()
+    repository.create_commit()
+    path.unlink()
+    repository.add(path)
+    (deleted,) = Commit.from_staged(cwd=tmp_path).get_files()
+
+    assert (staged.path, staged.filemode) == (Path(name), Filemode.NEW)
+    assert (deleted.path, deleted.filemode) == (Path(name), Filemode.DELETE)
+
+
 def test_from_staged(tmp_path):
     """
     GIVEN a new file added with `git add`
