@@ -6,7 +6,8 @@
 //! handlers: the one that shows progress, the one that updates `.cache_ggshield` and
 //! the one that writes the report in the format of the config.
 //! `read_only_output_handlers` returns them for a scan that does not write
-//! `.cache_ggshield`.
+//! `.cache_ggshield`. `gitlab_webui_output_handlers` returns them with the report
+//! for the web UI of GitLab in place of the report in the output format.
 
 #![allow(dead_code, reason = "some items have no user until more commands scan")]
 
