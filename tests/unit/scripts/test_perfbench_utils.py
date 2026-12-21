@@ -96,7 +96,7 @@ def test_final_release_sorts_above_its_release_candidates(
         "x",
     )
     for tag in ("v1.57.0rc1", "v1.57.0", "v1.58.0rc1"):
-        git("tag", tag, commit)
+        git("tag", "--no-sign", tag, commit)
     published("1.57.0rc1", "1.57.0")
 
     assert find_latest_prod_version() == "1.57.0"
