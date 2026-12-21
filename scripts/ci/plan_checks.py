@@ -24,7 +24,7 @@ from typing import Dict, FrozenSet, List, Optional, Sequence, Set, Tuple
 
 SCHEMA_VERSION = 1
 # Bump on any change to CHECKS or RULES: baseline evidence records it.
-POLICY_VERSION = 5
+POLICY_VERSION = 6
 FORCE_FULL_LABEL = "ci:full"
 
 # Rule groups value meaning "plan the full suite".
@@ -61,11 +61,6 @@ def _inventory() -> List[Check]:
         ),
         Check(
             "ci/build_dispatcher_linux",
-            "ci.yml",
-            groups=frozenset({"rust"}),
-        ),
-        Check(
-            "ci/build_dispatcher_windows_shards",
             "ci.yml",
             groups=frozenset({"rust"}),
         ),
@@ -116,47 +111,6 @@ def _inventory() -> List[Check]:
                     ),
                 )
             )
-    # The sharded shadow runs of the contract and equivalence tests.
-    contract_shards = tuple(
-        f"ci/contract_shards/{os_name}/{shard}"
-        for os_name, shards in (("windows-2022", 6), ("ubuntu-22.04", 2))
-        for shard in range(shards)
-    )
-    checks += [
-        Check(
-            i,
-            "ci.yml",
-            groups=frozenset({"contract"}),
-            needs=("ci/build_dispatcher_linux", "ci/build_dispatcher_windows_shards"),
-        )
-        for i in contract_shards
-    ]
-    checks.append(
-        Check(
-            "ci/contract_shards_result",
-            "ci.yml",
-            groups=frozenset({"contract"}),
-            needs=contract_shards,
-        )
-    )
-    equivalence_shards = tuple(f"ci/ai_hook_equivalence_shards/{n}" for n in range(3))
-    checks += [
-        Check(
-            i,
-            "ci.yml",
-            always="the Rust/Python equivalence check is never skipped",
-            needs=("ci/build_dispatcher_linux",),
-        )
-        for i in equivalence_shards
-    ]
-    checks.append(
-        Check(
-            "ci/ai_hook_equivalence_shards_result",
-            "ci.yml",
-            always="the Rust/Python equivalence check is never skipped",
-            needs=equivalence_shards,
-        )
-    )
     for os_name in ("macos-26", "windows-2022"):
         checks.append(
             Check(f"rust/rust/{os_name}", "rust.yml", groups=frozenset({"rust"}))

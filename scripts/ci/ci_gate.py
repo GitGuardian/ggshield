@@ -32,24 +32,16 @@ PASS, FAIL, PENDING = "pass", "fail", "pending"
 LABEL_WORKFLOWS = {"changelog-check.yml": "skip-changelog"}
 TOKEN_BOT = "github-actions[bot]"
 # Skipped by ci.yml when the GGSHIELD_CI_DISPATCHER repository variable is `source`.
-DISPATCHER_CHECKS = ("ci/build_dispatcher_linux", "ci/build_dispatcher_windows_shards")
+DISPATCHER_CHECKS = ("ci/build_dispatcher_linux",)
 
 # Job names by planner check ID, first full match wins. `{0}`, `{1}` are the groups;
 # a trailing `*` matches any rest, for names that carry a matrix value the ID omits.
 JOB_NAMES: List[Tuple[str, str]] = [
     (r"ci/lint", "Lint package"),
     (r"ci/build_dispatcher_linux", "Build dispatcher (ubuntu-22.04)"),
-    (
-        r"ci/build_dispatcher_windows_shards",
-        "Build dispatcher for the contract shards (windows-2022)",
-    ),
     (r"ci/build/([^/]+)/py(.+)", "Build and Test ({0}, {1})"),
     (r"ci/functest_api", "Functional tests (API)"),
     (r"ci/ai_hook_equivalence", "AI hook equivalence (Rust/Python)"),
-    (r"ci/ai_hook_equivalence_shards/(\d+)", "AI hook equivalence shard ({0}/*"),
-    (r"ci/ai_hook_equivalence_shards_result", "AI hook equivalence shards result"),
-    (r"ci/contract_shards/([^/]+)/(\d+)", "Contract shard ({0}, {1}/*"),
-    (r"ci/contract_shards_result", "Contract shards result"),
     (r"ci/test_github_secret_scan_action", "Test GitHub action for `secret scan`"),
     (r"perfbench/benchmark", "Run performance benchmark"),
     (r"changelog-check/check-changelog", "check-changelog"),

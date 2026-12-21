@@ -20,10 +20,7 @@ SECRET_JOBS = {
 }
 ALWAYS = {c.id for c in pc.CHECKS if c.always}
 BUILD = {i for i in ALL_IDS if i.startswith("ci/build/")}
-CONTRACT_SHARDS = {i for i in ALL_IDS if i.startswith("ci/contract_shards")}
-CONTRACT = {i for i in BUILD if i.endswith("/py3.13")} | CONTRACT_SHARDS
-# Only the aggregate is a candidate: a candidate still runs, so its needs run too.
-SHARD_SAVINGS = {"ci/contract_shards_result"}
+CONTRACT = {i for i in BUILD if i.endswith("/py3.13")}
 RUST = {i for i in ALL_IDS if i.startswith("rust/")}
 WHEELS = {i for i in ALL_IDS if i.startswith("wheels/")}
 BATS = {i for i in ALL_IDS if i.startswith("install-scripts/")}
@@ -63,7 +60,7 @@ NARROW_CASES = [
         "docs",
         ["doc/dev/x.md", "README.md", "changelog.d/x.md"],
         ALWAYS | PACKAGE_BUILDS,
-        BUILD | SMOKE | SHARD_SAVINGS,
+        BUILD | SMOKE,
         NOT_PY,
     ),
     (
@@ -91,14 +88,14 @@ NARROW_CASES = [
         "unit tests",
         ["tests/unit/core/test_x.py"],
         ALWAYS | BUILD,
-        SMOKE | SHARD_SAVINGS,
+        SMOKE,
         NOT_PY,
     ),
     (
         "functional tests",
         ["tests/functional/secret/test_x.py"],
         ALWAYS | BUILD,
-        SMOKE | SHARD_SAVINGS,
+        SMOKE,
         NOT_PY,
     ),
     (
@@ -112,14 +109,14 @@ NARROW_CASES = [
         "install scripts",
         ["scripts/install/install.sh"],
         ALWAYS | BATS,
-        BUILD | SMOKE | SHARD_SAVINGS,
+        BUILD | SMOKE,
         RUST | WHEELS,
     ),
     (
         "JSON schemas",
         ["doc/schemas/secret.json"],
         ALWAYS | BUILD,
-        SMOKE | SHARD_SAVINGS,
+        SMOKE,
         NOT_PY,
     ),
     # packages.yml and perfbench.yml ignore .pre-commit-config.yaml.
@@ -127,7 +124,7 @@ NARROW_CASES = [
         "lint config",
         [".pre-commit-config.yaml"],
         ALWAYS - PACKAGES - PERFBENCH,
-        BUILD | SHARD_SAVINGS,
+        BUILD,
         NOT_PY | PACKAGES | PERFBENCH,
     ),
     (
@@ -146,7 +143,7 @@ NARROW_CASES = [
         "deleted unit test",
         [Change("D", "tests/unit/test_gone.py")],
         ALWAYS | BUILD,
-        SMOKE | SHARD_SAVINGS,
+        SMOKE,
         NOT_PY,
     ),
 ]
@@ -601,7 +598,7 @@ def test_summary_escapes_file_names():
 
 # A cell that names itself (wheel, tag, case) uses that name; others list their axes.
 NAME_KEYS = ("wheel", "tag", "case")
-AXIS_KEYS = ("os", "python-version", "runner", "image", "shard")
+AXIS_KEYS = ("os", "python-version", "runner", "image")
 # Jobs that share another job's check names, split so each waits for its own OS.
 JOB_ALIASES = {"build_macos": "build", "build_windows": "build"}
 NOT_ON_PULL_REQUESTS = (

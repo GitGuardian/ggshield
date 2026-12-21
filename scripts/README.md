@@ -254,10 +254,10 @@ changed paths, the failed jobs and steps of their first attempt, and the failing
 their logs. The fixture holds no log text.
 
 For each failure, `check` asks whether the candidate plan runs a check that would see it: the
-same job, or a job that also runs its failed step (the contract shards for the contract tests,
-the equivalence shards for the equivalence comparison). It checks two plans: the plan of the change, and the
+same job, or a job that also runs its failed step (the equivalence job for the Rust lint and
+unit tests). It checks two plans: the plan of the change, and the
 narrowest one, which reuses every check whose inputs did not change. Then the gate must fail on a
-snapshot where those checks failed, and must never pass after a fault (missing shard, uncovered
+snapshot where those checks failed, and must never pass after a fault (missing job, uncovered
 platform, duplicate job, stale plan, failed job planned as inapplicable, label change, unknown
 diff, failures in two workflows, cancelled job). Failures with an external or flaky cause, from a
 marker in the log lines of their failed steps, are listed apart and need no catch. A reproducible
