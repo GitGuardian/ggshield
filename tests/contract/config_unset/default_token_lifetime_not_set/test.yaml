@@ -1,0 +1,2 @@
+# auth_config.yaml has a null global lifetime: the file is written back, and the command succeeds.
+command: [config, unset, default_token_lifetime]

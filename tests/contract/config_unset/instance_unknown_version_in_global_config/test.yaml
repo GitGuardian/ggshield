@@ -1,0 +1,2 @@
+# A global user config with a version that does not exist fails the command, and the file is left unchanged.
+command: [config, unset, instance]

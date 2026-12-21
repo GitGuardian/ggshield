@@ -1,0 +1,21 @@
+# Two instances with their own lifetimes, and a null global lifetime (fabricated tokens).
+default_token_lifetime: null
+instances:
+- url: https://dashboard.example.com
+  name: null
+  default_token_lifetime: 42
+  accounts:
+  - workspace_id: 1
+    token: contract-test-fake-token
+    type: personal_access_token
+    token_name: contract-test-token
+    expire_at: null
+- url: https://other.example.com
+  name: null
+  default_token_lifetime: 15
+  accounts:
+  - workspace_id: 2
+    token: contract-test-fake-token-other
+    type: personal_access_token
+    token_name: contract-test-token
+    expire_at: null

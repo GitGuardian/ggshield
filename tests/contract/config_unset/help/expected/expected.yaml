@@ -1,0 +1,8 @@
+exit_code: 0
+stdout:
+  contains:
+  - --instance
+  - --all
+  - default_token_lifetime
+  - KEY
+stderr: full

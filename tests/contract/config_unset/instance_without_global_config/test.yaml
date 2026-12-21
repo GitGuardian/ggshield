@@ -1,0 +1,2 @@
+# No global user config: the command creates {{home}}/.gitguardian.yaml, which holds only the version.
+command: [config, unset, instance]

@@ -1,0 +1,9 @@
+# --instance ends with a slash and the URL in auth_config.yaml does not: they match.
+command:
+  [
+    config,
+    unset,
+    default_token_lifetime,
+    --instance,
+    'https://other.example.com/',
+  ]

@@ -1,0 +1,2 @@
+# No auth_config.yaml: the command creates it, with no lifetime and no instance.
+command: [config, unset, default_token_lifetime]

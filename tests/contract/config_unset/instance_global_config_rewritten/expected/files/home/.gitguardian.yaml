@@ -1,0 +1,6 @@
+max_commits_for_hook: 10
+secret:
+  ignore_known_secrets: true
+  ignored_detectors:
+  - Generic Password
+version: 2

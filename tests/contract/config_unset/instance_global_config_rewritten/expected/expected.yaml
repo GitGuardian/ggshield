@@ -1,0 +1,10 @@
+exit_code: 0
+stdout: full
+stderr:
+  contains:
+  - unknown_key
+  - max-commits-for-hook
+files:
+  home/.gitguardian.yaml: data
+file_modes:
+  home/.gitguardian.yaml: '0644'

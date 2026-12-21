@@ -1,0 +1,2 @@
+# --all removes the global lifetime and the lifetime of every instance.
+command: [config, unset, default_token_lifetime, --all]

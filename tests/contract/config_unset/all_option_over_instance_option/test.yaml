@@ -1,0 +1,10 @@
+# --all wins over --instance: every lifetime is removed, and the instance of --instance, unknown here, is not looked up.
+command:
+  [
+    config,
+    unset,
+    default_token_lifetime,
+    --all,
+    --instance,
+    'https://unknown.example.com',
+  ]

@@ -1,0 +1,2 @@
+# Not a supported key: usage error.
+command: [config, unset, unknown_key]

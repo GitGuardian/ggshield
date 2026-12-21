@@ -1,0 +1,2 @@
+# Removes the global lifetime from auth_config.yaml ({{config}}): the instances and their lifetimes are left unchanged. The user config is not written.
+command: [config, unset, default_token_lifetime]

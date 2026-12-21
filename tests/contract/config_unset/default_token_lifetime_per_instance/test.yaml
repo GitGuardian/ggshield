@@ -1,0 +1,9 @@
+# --instance removes the lifetime of that instance only: the other instance and the global lifetime are left unchanged.
+command:
+  [
+    config,
+    unset,
+    default_token_lifetime,
+    --instance,
+    'https://other.example.com',
+  ]
