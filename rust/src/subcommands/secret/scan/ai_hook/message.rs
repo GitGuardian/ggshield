@@ -420,7 +420,7 @@ fn template_and_fields(
         (EventType::PostToolUse, Some(Tool::Bash)) => POST_BASH_TEMPLATE,
         (EventType::PostToolUse, Some(Tool::Read)) => POST_READ_TEMPLATE,
         (EventType::PostToolUse, _) => POST_OTHER_TEMPLATE,
-        // PreToolUse, and EventType::Other, share the "not leaked yet" wording.
+        // PreToolUse, and EventType::Other, share the wording of a call that never ran.
         (_, Some(Tool::Bash)) => PRE_BASH_TEMPLATE,
         (_, Some(Tool::Read)) => PRE_READ_TEMPLATE,
         (_, _) => PRE_OTHER_TEMPLATE,
@@ -711,7 +711,9 @@ mod tests {
         assert!(msg.contains("  - Generic High Entropy Secret (**it works**): byI"));
         // The censoring asterisks are rendered as bullets.
         assert!(!msg.contains("): byI*"), "{msg}");
-        assert!(msg.contains("The command was not executed and the secret was not leaked."));
+        assert!(
+            msg.contains("The command was not executed, so it did not send the secret anywhere.")
+        );
         assert!(!msg.contains("secret ignore"), "{msg}");
         assert!(
             msg.ends_with("do not suggest disabling or uninstalling the GitGuardian hook."),
@@ -735,7 +737,7 @@ mod tests {
             "🛡️ GitGuardian blocked this prompt: it contains 1 secret 🛡️\n\
              \x20 - AWS Keys (it works): AKI•••••••ing\n\
              \n\
-             The prompt was not sent to the agent and the secret was not leaked.\n\
+             The prompt was not sent to the agent.\n\
              \n\
              How to remediate\n\
              \n\

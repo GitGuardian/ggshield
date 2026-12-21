@@ -1539,6 +1539,46 @@ def without_session_cleanup(value):
     return value
 
 
+# Rust says what a block prevented ("not sent"), where Python says "not leaked".
+# Python's sentence is rewritten into Rust's, so every other word still has to
+# match. Remove with the Python ai-hook, which is being retired.
+PYTHON_BLOCK_WORDING = (
+    (
+        re.compile(
+            r"The prompt was not sent to the agent and the secrets? (?:was|were)"
+            r" not leaked\."
+        ),
+        "The prompt was not sent to the agent.",
+    ),
+    (
+        re.compile(
+            r"The file content was not shown to the agent"
+            r" and the (secrets?) (was|were) not leaked\."
+        ),
+        r"The \1 in this file \2 not sent to the agent.",
+    ),
+    (
+        re.compile(
+            r"The (command|tool call) was not executed"
+            r" and the (secrets?) (?:was|were) not leaked\."
+        ),
+        r"The \1 was not executed, so it did not send the \2 anywhere.",
+    ),
+)
+
+
+def with_rust_block_wording(value):
+    if isinstance(value, str):
+        for pattern, replacement in PYTHON_BLOCK_WORDING:
+            value = pattern.sub(replacement, value)
+        return value
+    if isinstance(value, dict):
+        return {key: with_rust_block_wording(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [with_rust_block_wording(item) for item in value]
+    return value
+
+
 def same_stdout(py, rs):
     """Same verdict on stdout.
 
@@ -1550,7 +1590,11 @@ def same_stdout(py, rs):
         return True
     py_ok, py_value = as_json(py)
     rs_ok, rs_value = as_json(rs)
-    return py_ok and rs_ok and py_value == without_session_cleanup(rs_value)
+    return (
+        py_ok
+        and rs_ok
+        and with_rust_block_wording(py_value) == without_session_cleanup(rs_value)
+    )
 
 
 IS_SHA256 = re.compile(r"^[0-9a-f]{64}$")
@@ -1658,7 +1702,7 @@ def user_only_fields(out):
     if not isinstance(verdict, dict):
         return {}
     keys = _user_only_keys(verdict)
-    return {k: v for k, v in verdict.items() if k in keys}
+    return with_rust_block_wording({k: v for k, v in verdict.items() if k in keys})
 
 
 def hint_reaches_the_model(out):
