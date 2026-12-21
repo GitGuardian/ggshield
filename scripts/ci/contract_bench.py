@@ -254,6 +254,8 @@ def main(argv: Optional[List[str]] = None) -> int:
                     *MODES[mode],
                 ]  # fmt: skip
                 log = args.out / f"{name}.log"
+                # Never read a file left by an earlier run
+                junit.unlink(missing_ok=True)
                 code, wall, cpu, processes = run_measured(command, log)
                 if not junit.exists():
                     missing.append(f"{name}: no results (exit {code}), see {log}")

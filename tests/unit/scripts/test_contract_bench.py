@@ -82,3 +82,30 @@ def test_cpu_of_child_processes_is_measured(tmp_path: Path) -> None:
         assert processes >= 2
     else:
         assert processes is None
+
+
+def test_run_without_results_does_not_read_an_older_file(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """
+    GIVEN an output folder with the junit file of an earlier run
+    WHEN pytest stops before writing its own
+    THEN the run is reported as missing, not with the earlier results
+    """
+    _junit(tmp_path, "shared-w0-r1.xml", "/tmp/a")
+    monkeypatch.setattr(
+        contract_bench, "run_measured", lambda command, log: (2, 0.1, 0.1, None)
+    )
+
+    code = contract_bench.main(
+        [
+            "--impl=python",
+            "--workers=0",
+            "--repeat=1",
+            "--modes=shared",
+            f"--out={tmp_path}",
+        ]
+    )
+
+    assert code == 1
+    assert "shared-w0-r1: no results" in (tmp_path / "summary.md").read_text()

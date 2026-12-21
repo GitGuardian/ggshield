@@ -7,6 +7,7 @@ import socket
 import sys
 import threading
 import time
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from typing import Dict, Iterator, List
 
@@ -17,6 +18,7 @@ from tests.contract.harness.mock_server import (
     STDLIB_SHUTDOWN_POLL,
     MockServer,
     ReplayMockServer,
+    _IPv6Server,
 )
 from tests.contract.harness.runner import run
 from tests.contract.harness.sandbox import make_root, restrict_to_user
@@ -201,6 +203,21 @@ def test_mock_answers_on_both_loopback_addresses() -> None:
             connection.request("GET", "/exposed/v1/health")
             assert connection.getresponse().status
             connection.close()
+
+
+@pytest.mark.skipif(not _has_ipv6_loopback(), reason="no IPv6 loopback")
+def test_mock_does_not_share_a_port_another_socket_listens_on() -> None:
+    """
+    GIVEN a socket listening on ::1
+    WHEN a mock binds the same port of ::1
+    THEN the bind fails (on Windows SO_REUSEADDR would let it succeed), so the
+    mock takes another port and ggshield cannot reach the other listener
+    """
+    with socket.socket(socket.AF_INET6) as other:
+        other.bind(("::1", 0))
+        other.listen()
+        with pytest.raises(OSError):
+            _IPv6Server(("::1", other.getsockname()[1]), BaseHTTPRequestHandler)
 
 
 def test_mock_starts_without_a_host_name_lookup(monkeypatch) -> None:

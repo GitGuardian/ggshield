@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import socket
 import socketserver
+import sys
 import threading
 from abc import ABC, abstractmethod
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -50,7 +51,13 @@ STDLIB_SHUTDOWN_POLL = 0.5
 
 
 class _LoopbackServer(ThreadingHTTPServer):
+    # On Windows, SO_REUSEADDR lets a bind share a port another socket listens on;
+    # SO_EXCLUSIVEADDRUSE makes that bind fail, so _loopback_servers() tries another
+    allow_reuse_address = sys.platform != "win32"
+
     def server_bind(self) -> None:
+        if sys.platform == "win32":
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
         # HTTPServer.server_bind() also looks up the host's name (getfqdn), which
         # sometimes takes 35 s on macOS runners; nothing here reads server_name
         socketserver.TCPServer.server_bind(self)
@@ -187,7 +194,8 @@ class MockServer(ABC):
         return self
 
     def __exit__(self, *exc) -> None:
-        for httpd, thread in zip(self._servers, self._threads):
+        # ::1 first: while it listens, its IPv4 port must stay taken
+        for httpd, thread in reversed(list(zip(self._servers, self._threads))):
             httpd.shutdown()
             httpd.server_close()
             thread.join()
