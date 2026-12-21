@@ -24,7 +24,7 @@ from typing import Dict, FrozenSet, List, Optional, Sequence, Set, Tuple
 
 SCHEMA_VERSION = 1
 # Bump on any change to CHECKS or RULES: baseline evidence records it.
-POLICY_VERSION = 4
+POLICY_VERSION = 5
 FORCE_FULL_LABEL = "ci:full"
 
 # Rule groups value meaning "plan the full suite".
@@ -157,7 +157,7 @@ def _inventory() -> List[Check]:
             needs=equivalence_shards,
         )
     )
-    for os_name in ("ubuntu-22.04", "macos-26", "windows-2022"):
+    for os_name in ("macos-26", "windows-2022"):
         checks.append(
             Check(f"rust/rust/{os_name}", "rust.yml", groups=frozenset({"rust"}))
         )

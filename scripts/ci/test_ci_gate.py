@@ -450,13 +450,14 @@ def test_pr_1803_fails_on_perfbench_while_the_legacy_required_jobs_pass():
     failed = {i: why for i, (r, why) in results(result).items() if r == "fail"}
     assert result["state"] == "failure"
     assert failed == {"perfbench/benchmark": "job ended failure"}
-    # Every planned check found its real job, and only main-only jobs are left over.
+    # Every planned check found its real job; only main-only and removed jobs are left over.
     ran = [e for e in result["entries"] if e["decision"] == "run"]
     assert all(e["why"] == "passed" for e in ran if e["id"] != "perfbench/benchmark")
     assert sorted(result["unplanned"]) == [
         "Build dispatcher (macos-26)",
         "Build dispatcher (windows-2022)",
         "Push Docker image to Docker Hub and GitHub Packages",
+        "Rust (ubuntu-22.04)",
         "build_os_packages / Build packages (macos-15-intel)",
         "from sdist (${{ matrix.case }})",
         "sdist",
@@ -683,7 +684,7 @@ def plan_for(monkeypatch, tmp_path, labels=(), dispatcher_source=False):
 def test_ci_full_label_expects_no_path_filtered_runs(monkeypatch, tmp_path):
     result = plan_for(monkeypatch, tmp_path, labels=["ci:full"])
     decisions = {c["id"]: c["decision"] for c in result["checks"]}
-    assert decisions["rust/rust/ubuntu-22.04"] == "inapplicable"
+    assert decisions["rust/rust/macos-26"] == "inapplicable"
     assert decisions["ci/build/ubuntu-22.04/py3.9"] == "run"
 
 
@@ -740,7 +741,7 @@ def test_only_label_changes_that_rerun_the_changelog_check_wait(label, actor, st
     ],
 )
 def test_missing_path_filtered_run_past_the_filter_limit(count, extra, state):
-    rust = check("rust/rust/ubuntu-22.04", "rust.yml")
+    rust = check("rust/rust/macos-26", "rust.yml")
     paths = [f"ggshield/m{i}.py" for i in range(count)] + extra
     big = dict(plan(LINT, rust), files=[{"path": p} for p in paths])
     assert gate.evaluate(big, lint_only())["state"] == state
