@@ -1,19 +1,17 @@
 //! `ggshield secret scan pre-push`: scans the commits that a push sends, as a
 //! pre-push hook.
-use std::io::{self, ErrorKind, Read, stdin};
-
 use clap::Args;
 use tracing::debug;
 
 use crate::cli::CommandInfo;
 use crate::config::{Config, Setting, Sources};
-use crate::error::{Cause, Error};
+use crate::error::Error;
 use crate::git::{GitError, Repository};
 use crate::scan_pipeline::{ApiScanner, Exclusions, Pipeline, Scanner, Summary, output_handlers};
 use crate::services::Services;
 use crate::subcommands::git;
 use crate::subcommands::secret::scan::commit_range::{
-    CommitRange, EMPTY_SHA, EMPTY_TREE, commit_list,
+    CommitRange, EMPTY_SHA, EMPTY_TREE, commit_list, hook_input_fields,
 };
 use crate::subcommands::secret::scan::config::{
     CommitHookConfig, FailOnServerErrorArgs, SecretScanArgs,
@@ -34,6 +32,10 @@ following command:
 
     ggshield install -m local -t pre-push -f
 ";
+
+/// What the first line of stdin must hold.
+const INPUT_FORMAT: &str = "The first line of stdin must be `<local ref> <local sha> <remote ref> \
+<remote sha>`, as git writes it for a pre-push hook.";
 
 /// The remote that a hook without arguments pushes to.
 const DEFAULT_REMOTE: &str = "origin";
@@ -195,35 +197,15 @@ fn pushed_refs(
 /// `<local ref> <local sha> <remote ref> <remote sha>`. Without input, there is
 /// nothing to push, and both are `EMPTY_SHA`.
 fn stdin_refs(remote_name: String) -> Result<PushedRefs, Error> {
-    let mut input = String::new();
-    stdin()
-        .read_to_string(&mut input)
-        .map_err(|error| Error::from(Cause::Input(error)))?;
-    debug!(%input, "pre-push input");
-    let Some(line) = input.trim().lines().next() else {
+    let Some(fields) = hook_input_fields(4, INPUT_FORMAT)? else {
         return Ok(PushedRefs {
             local: EMPTY_SHA.to_string(),
             remote: EMPTY_SHA.to_string(),
             remote_name: Some(remote_name),
         });
     };
-    let fields: Vec<&str> = line.split_whitespace().collect();
-    if fields.len() < 4 {
-        let message = format!(
-            "not enough values to unpack (expected 4, got {})",
-            fields.len()
-        );
-        return Err(Error::from(Cause::Input(io::Error::new(
-            ErrorKind::InvalidData,
-            message,
-        )))
-        .context(
-            "The first line of stdin must be `<local ref> <local sha> <remote ref> <remote \
-                 sha>`, as git writes it for a pre-push hook.",
-        ));
-    }
     Ok(PushedRefs {
-        local: fields[1].to_string(),
+        local: fields[1].clone(),
         remote: fields[3..].join(" "),
         remote_name: Some(remote_name),
     })

@@ -1,13 +1,15 @@
 //! The commits of a git repository, as the input of a secret scan, and what the
 //! scans of git content share.
 
+use std::io::{self, ErrorKind, Read, stdin};
 use std::mem::take;
 
 use gg_fs::has_binary_extension;
 use serde::Serialize;
+use tracing::debug;
 
 use crate::config::{Setting, Sources};
-use crate::error::Error;
+use crate::error::{Cause, Error};
 use crate::git::{
     FilePatch, GitError, MAX_FILES_PER_GIT_COMMAND, PatchEntry, PatchFileInfo, Repository,
     parse_patch, simplify_remote_url,
@@ -22,6 +24,36 @@ pub const EMPTY_SHA: &str = "0000000000000000000000000000000000000000";
 
 /// The SHA of the empty tree.
 pub const EMPTY_TREE: &str = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+
+/// Returns the fields of the first line of stdin, where git writes the refs of a
+/// push for a hook, split at whitespace, or `None` without input. Fails if the line
+/// has fewer than `count` fields, with `format`, which says what the line must
+/// hold, as the context of the error.
+pub fn hook_input_fields(count: usize, format: &str) -> Result<Option<Vec<String>>, Error> {
+    let mut input = String::new();
+    stdin()
+        .read_to_string(&mut input)
+        .map_err(|error| Error::from(Cause::Input(error)))?;
+    debug!(%input, "hook input");
+    let Some(line) = input.trim().lines().next() else {
+        return Ok(None);
+    };
+    let fields: Vec<String> = line.split_whitespace().map(str::to_owned).collect();
+    if fields.len() < count {
+        let message = format!(
+            "not enough values to unpack (expected {count}, got {})",
+            fields.len()
+        );
+        return Err(invalid_hook_input(message).context(format));
+    }
+    Ok(Some(fields))
+}
+
+/// Returns the error for input from git that a hook cannot read, with `message`
+/// as its detail.
+pub fn invalid_hook_input(message: String) -> Error {
+    Cause::Input(io::Error::new(ErrorKind::InvalidData, message)).into()
+}
 
 /// Returns the commits of `range`, oldest first: at most the newest `max_count`
 /// commits, unless the range starts with a commit without parent.
