@@ -484,9 +484,17 @@ jobs:
         working-directory: rust
         run: cargo clippy --all-targets -- -D warnings
 
+      - name: Lint with all features
+        working-directory: rust
+        run: cargo clippy --all-targets --all-features -- -D warnings
+
       - name: Run unit tests
         working-directory: rust
         run: cargo test
+
+      - name: Run unit tests with all features
+        working-directory: rust
+        run: cargo test --all-features
 
       - name: Check the vendored binary extension list is in sync
         # src/subcommands/secret/scan/ai_hook/binary_extensions.rs is generated from the Python set. It decides
