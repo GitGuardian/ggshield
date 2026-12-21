@@ -14,6 +14,7 @@ use crate::exit_code::ExitCodePolicy;
 use crate::scan_pipeline::{
     AiHookFailurePolicy, DEFAULT_IGNORED_PATHS, IgnoredMatch, OutputFormat, SecretScanConfig,
 };
+use crate::ui::Ui;
 
 /// The `--fail-on-server-error` option of the git hook and CI scan commands.
 #[derive(Debug, Default, Args)]
@@ -106,6 +107,33 @@ impl CommitHookConfig {
                 .default_value(DEFAULT_MAX_COMMITS_FOR_HOOK),
         )?;
         Ok(*key.value())
+    }
+
+    /// Returns the newest `max_commits` of `commits`, which are oldest first. If
+    /// there are more, prints that only the newest are scanned.
+    pub fn newest_commits(&self, mut commits: Vec<String>, ui: &Ui) -> Vec<String> {
+        let count = commits.len();
+        if i64::try_from(count).map_or(true, |count| count > self.max_commits) {
+            ui.info(format_args!(
+                "Too many commits. Scanning last {} commits\n",
+                self.max_commits
+            ));
+            commits.drain(..oldest_dropped(count, self.max_commits));
+        }
+        commits
+    }
+}
+
+/// Returns how many of the oldest of `count` commits are not scanned, as the
+/// Python slice `commits[-max_commits:]` gives it: all but the newest
+/// `max_commits`, none for 0, and `-max_commits` for a negative value.
+fn oldest_dropped(count: usize, max_commits: i64) -> usize {
+    match usize::try_from(max_commits) {
+        Ok(0) => 0,
+        Ok(kept) => count.saturating_sub(kept),
+        Err(_) => {
+            usize::try_from(max_commits.unsigned_abs()).map_or(count, |dropped| dropped.min(count))
+        }
     }
 }
 
@@ -267,6 +295,8 @@ struct InvalidSourceUuid;
 mod tests {
     use std::collections::BTreeSet;
 
+    use yare::parameterized;
+
     use super::*;
     use crate::utils::test_utils::secret_config;
 
@@ -325,5 +355,18 @@ mod tests {
         assert!(config.show_secrets);
         assert!(config.ignore_known_secrets);
         assert!(!config.all_secrets);
+    }
+
+    /// GIVEN more commits than `max_commits_for_hook` allows
+    /// WHEN the oldest commits are dropped
+    /// THEN the count follows the Python slice `commits[-max_commits:]`.
+    #[parameterized(
+        newest_kept = { 5, 3, 2 },
+        zero_keeps_all = { 1, 0, 0 },
+        negative_drops_oldest = { 5, -2, 2 },
+        negative_beyond_count = { 1, -3, 1 },
+    )]
+    fn the_oldest_commits_are_dropped(count: usize, max_commits: i64, expected: usize) {
+        assert_eq!(oldest_dropped(count, max_commits), expected);
     }
 }
