@@ -29,7 +29,7 @@ concurrency:
 permissions: {}
 
 env:
-  UV_VERSION: 0.10.8
+  UV_VERSION: 0.13.12
   DEFAULT_PYTHON_VERSION: '3.9'
   PRE_COMMIT_PYTHON_VERSION: '3.12'
 
@@ -87,27 +87,123 @@ jobs:
           # In case `git log` fails
           exit "${PIPESTATUS[0]}"
 
+  build_dispatcher_linux:
+    name: Build dispatcher (ubuntu-22.04)
+    # Compiles the release dispatcher once per OS for the build jobs,
+    # functest_api and ai_hook_equivalence, which verify it before use
+    # (scripts/ci/dispatcher_artifact.py). One job per OS, not a matrix, so
+    # that each consumer waits for its own OS only.
+    # No secrets: it runs the code of fork pull requests too.
+    # Set the repository variable GGSHIELD_CI_DISPATCHER to `source` to skip
+    # it: each job then compiles the dispatcher itself.
+    if: github.event.pull_request.draft != true && vars.GGSHIELD_CI_DISPATCHER != 'source'
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: read
+    steps: &build-dispatcher-steps
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install uv and set the Python version
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          python-version: ${{ env.DEFAULT_PYTHON_VERSION }}
+
+      - name: Restore the Rust build cache
+        # Only main saves this cache: the repository's cache storage is full,
+        # and a copy per pull request would push out the other caches.
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            rust/target
+          key: cargo-wheel|${{ runner.os }}|${{ hashFiles('rust/Cargo.lock', 'rust/rust-toolchain.toml') }}
+          restore-keys: |
+            cargo-wheel|${{ runner.os }}|
+
+      - name: Build the release dispatcher
+        # The same hatch_build.py path as the wheels: locked release build,
+        # universal2 on macOS, ELF and lipo checks.
+        shell: bash
+        env:
+          GGSHIELD_BUILD_RUST: '1'
+        run: uv build --wheel
+
+      - name: Save the Rust build cache
+        if: github.ref == 'refs/heads/main'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            rust/target
+          key: cargo-wheel|${{ runner.os }}|${{ hashFiles('rust/Cargo.lock', 'rust/rust-toolchain.toml') }}
+
+      - name: Pack the dispatcher with its manifest
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then bin=ggshield.exe; else bin=ggshield; fi
+          uv run --no-project python scripts/ci/dispatcher_artifact.py pack \
+            --binary "rust/target/release/$bin" --out "$RUNNER_TEMP/dispatcher.tar"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ggshield-dispatcher-${{ runner.os }}-${{ runner.arch }}
+          path: ${{ runner.temp }}/dispatcher.tar
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+
+  build_dispatcher_macos:
+    name: Build dispatcher (macos-26)
+    # Not on pull requests: there only two cells would reuse it, and waiting
+    # for a second macOS runner delays their results more than it saves. A
+    # skipped producer releases its cells at once, and they compile in place.
+    if: github.event_name != 'pull_request' && vars.GGSHIELD_CI_DISPATCHER != 'source'
+    runs-on: macos-26
+    permissions:
+      contents: read
+    steps: *build-dispatcher-steps
+
+  build_dispatcher_windows:
+    name: Build dispatcher (windows-2022)
+    # Not on pull requests, for the same reason as build_dispatcher_macos.
+    if: github.event_name != 'pull_request' && vars.GGSHIELD_CI_DISPATCHER != 'source'
+    runs-on: windows-2022
+    permissions:
+      contents: read
+    steps: *build-dispatcher-steps
+
+  build_dispatcher_windows_shards:
+    name: Build dispatcher for the contract shards (windows-2022)
+    # The same build, on pull requests only, for contract_shards alone: the
+    # Windows Build and Test cells do not wait for it.
+    if: >-
+      github.event_name == 'pull_request' && github.event.pull_request.draft != true
+      && vars.GGSHIELD_CI_DISPATCHER != 'source'
+    runs-on: windows-2022
+    permissions:
+      contents: read
+    steps: *build-dispatcher-steps
+
+  # Build and Test is one job per OS, each waiting for its own dispatcher. The
+  # check names stay `Build and Test (<os>, <python-version>)`.
   build:
     name: Build and Test
-    if: github.event.pull_request.draft != true
+    needs: build_dispatcher_linux
+    # !cancelled(): a skipped or failed build_dispatcher_* must not skip this
+    # job, since a skipped check passes. The job then compiles the dispatcher.
+    if: ${{ !cancelled() && github.event.pull_request.draft != true }}
     runs-on: ${{ matrix.os }}
     permissions:
       contents: read
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-22.04, macos-26, windows-2022]
+        os: [ubuntu-22.04]
         python-version: ['3.9', '3.10', '3.11', '3.12', '3.13']
-        exclude: >-
-          ${{ github.event_name == 'pull_request' && fromJSON('[
-          {"os": "macos-26", "python-version": "3.10"},
-          {"os": "macos-26", "python-version": "3.11"},
-          {"os": "macos-26", "python-version": "3.12"},
-          {"os": "windows-2022", "python-version": "3.10"},
-          {"os": "windows-2022", "python-version": "3.11"},
-          {"os": "windows-2022", "python-version": "3.12"}
-          ]') || fromJSON('[]') }}
-    steps:
+    steps: &build-steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # Get enough commits to run `ggshield secret scan commit-range` on ourselves
@@ -131,10 +227,19 @@ jobs:
         run: |
           echo "GGTEST_DOCKER_IMAGE=mcr.microsoft.com/windows/nanoserver:ltsc2022" >> $GITHUB_ENV
 
+      - name: Fetch the prebuilt dispatcher
+        id: dispatcher
+        uses: ./.github/actions/dispatcher-artifact
+        with:
+          # Each Build and Test job needs only its OS's build_dispatcher_* job.
+          producer-result: ${{ join(needs.*.result, '') }}
+
       - name: Restore the Rust build cache
-        # The wheel builds below compile the Rust binary in release mode.
+        # Without a prebuilt dispatcher, the wheel builds below compile the
+        # Rust binary in release mode.
         # Only main saves this cache: the repository's cache storage is full,
         # and a copy per pull request would push out the other caches.
+        if: steps.dispatcher.outputs.dir == ''
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -146,16 +251,26 @@ jobs:
             cargo-wheel|${{ runner.os }}|
 
       - name: Ensure a clean package installation
+        # Built by this interpreter's build backend (hatchling differs on 3.9),
+        # around the prebuilt dispatcher when there is one.
+        id: wheel
+        shell: bash
         env:
           GGSHIELD_BUILD_RUST: '1'
+          GGSHIELD_PREBUILT_DISPATCHER: ${{ steps.dispatcher.outputs.dir }}
         run: |
           uv build --wheel
           # The created wheel (.whl) file will be found and analyzed within the `dist/` folder
           uv run check-wheel-contents dist/
+          wheels=(dist/*.whl)
+          if [ "${#wheels[@]}" != 1 ]; then echo "expected one wheel, got: ${wheels[*]}" >&2; exit 1; fi
+          echo "path=${wheels[0]}" >> "$GITHUB_OUTPUT"
 
       - name: Save the Rust build cache
         # One job per OS is enough: they all build the same binary.
-        if: github.ref == 'refs/heads/main' && matrix.python-version == '3.13'
+        if: >-
+          github.ref == 'refs/heads/main' && matrix.python-version == '3.13'
+          && steps.dispatcher.outputs.dir == ''
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -188,6 +303,8 @@ jobs:
           make functest
         env:
           FUNCTEST_ARGS: '-m "not uses_gitguardian_api"'
+          # The wheel checked above, instead of a second build.
+          FUNCTEST_WHEEL: ${{ steps.dispatcher.outputs.dir != '' && steps.wheel.outputs.path || '' }}
 
       - name: Run contract tests (Rust)
         # Runs the wheel built above, the layout users install: the Rust
@@ -202,17 +319,53 @@ jobs:
         # parallel.
         if: matrix.python-version == '3.13'
         shell: bash
+        env:
+          WHEEL: ${{ steps.wheel.outputs.path }}
         run: |
           uv export --frozen --no-hashes --no-emit-project --no-dev -o "$RUNNER_TEMP/constraints.txt"
           uv venv "$RUNNER_TEMP/wheel-venv"
-          uv pip install --python "$RUNNER_TEMP/wheel-venv" -c "$RUNNER_TEMP/constraints.txt" dist/*.whl
+          uv pip install --python "$RUNNER_TEMP/wheel-venv" -c "$RUNNER_TEMP/constraints.txt" "$WHEEL"
           if [ "$RUNNER_OS" = Windows ]; then bin=Scripts/ggshield.exe; else bin=bin/ggshield; fi
           uv run pytest tests/contract -n auto --impl=rust --rust-bin="$RUNNER_TEMP/wheel-venv/$bin"
 
+  build_macos:
+    name: Build and Test
+    needs: build_dispatcher_macos
+    if: ${{ !cancelled() && github.event.pull_request.draft != true }}
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26]
+        python-version: >-
+          ${{ github.event_name == 'pull_request' && fromJSON('["3.9", "3.13"]')
+          || fromJSON('["3.9", "3.10", "3.11", "3.12", "3.13"]') }}
+    steps: *build-steps
+
+  build_windows:
+    name: Build and Test
+    needs: build_dispatcher_windows
+    if: ${{ !cancelled() && github.event.pull_request.draft != true }}
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022]
+        python-version: >-
+          ${{ github.event_name == 'pull_request' && fromJSON('["3.9", "3.13"]')
+          || fromJSON('["3.9", "3.10", "3.11", "3.12", "3.13"]') }}
+    steps: *build-steps
+
   functest_api:
     name: Functional tests (API)
-    # See note about steps requiring the GITGUARDIAN_API at the top of this file
-    if: ${{ !github.event.pull_request.head.repo.fork && github.event.pull_request.draft != true }}
+    needs: build_dispatcher_linux
+    # See note about steps requiring the GITGUARDIAN_API at the top of this file.
+    # !cancelled(): see the build job.
+    if: ${{ !cancelled() && !github.event.pull_request.head.repo.fork && github.event.pull_request.draft != true }}
     runs-on: ubuntu-22.04
     permissions:
       contents: read
@@ -232,12 +385,34 @@ jobs:
         run: |
           uv sync --locked --group dev --group tests
 
+      - name: Fetch the prebuilt dispatcher
+        id: dispatcher
+        uses: ./.github/actions/dispatcher-artifact
+        with:
+          producer-result: ${{ needs.build_dispatcher_linux.result }}
+
+      - name: Build the wheel around the prebuilt dispatcher
+        # Without one, `make functest` below builds the wheel itself.
+        id: wheel
+        if: steps.dispatcher.outputs.dir != ''
+        shell: bash
+        env:
+          GGSHIELD_BUILD_RUST: '1'
+          GGSHIELD_PREBUILT_DISPATCHER: ${{ steps.dispatcher.outputs.dir }}
+        run: |
+          uv build --wheel
+          uv run check-wheel-contents dist/
+          wheels=(dist/*.whl)
+          if [ "${#wheels[@]}" != 1 ]; then echo "expected one wheel, got: ${wheels[*]}" >&2; exit 1; fi
+          echo "path=${wheels[0]}" >> "$GITHUB_OUTPUT"
+
       - name: Run functional tests (API)
         shell: bash
         run: |
           make functest
         env:
           FUNCTEST_ARGS: '-m "uses_gitguardian_api"'
+          FUNCTEST_WHEEL: ${{ steps.wheel.outputs.path }}
           GITGUARDIAN_API_KEY: ${{ secrets.GITGUARDIAN_API_KEY }}
           GITGUARDIAN_API_URL: ${{ secrets.GITGUARDIAN_API_URL }}
           TEST_KNOWN_SECRET: ${{ secrets.TEST_KNOWN_SECRET }}
@@ -269,7 +444,9 @@ jobs:
     # bug was found). Enumerating that list is a maintenance burden whose
     # failure mode is a silent false negative, so the job just always runs.
     # A few minutes of CI is the cheaper side of that trade.
-    if: github.event.pull_request.draft != true
+    needs: build_dispatcher_linux
+    # !cancelled(): see the build job.
+    if: ${{ !cancelled() && github.event.pull_request.draft != true }}
     runs-on: ubuntu-22.04
     permissions:
       contents: read
@@ -286,13 +463,18 @@ jobs:
         run: |
           uv sync --locked --group dev --group tests
 
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Restore the Rust build cache
+        # Only main saves this cache, so pull requests never evict it with copies of their own.
+        id: cargo-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
             rust/target
-          key: cargo|${{ runner.os }}|${{ hashFiles('rust/Cargo.lock', 'rust/rust-toolchain.toml') }}
+          key: cargo|${{ runner.os }}|${{ runner.arch }}|${{ hashFiles('rust/Cargo.lock', 'rust/rust-toolchain.toml') }}
+          # Main saves what it restores, so only pull requests may start from an older key.
+          restore-keys: ${{ github.event_name == 'pull_request' && format('cargo|{0}|{1}|', runner.os, runner.arch) || '' }}
 
       - name: Check formatting
         working-directory: rust
@@ -330,9 +512,26 @@ jobs:
           print(f"{len(vendored)} extensions in sync")
           PY
 
+      - name: Fetch the prebuilt dispatcher
+        id: dispatcher
+        uses: ./.github/actions/dispatcher-artifact
+        with:
+          producer-result: ${{ needs.build_dispatcher_linux.result }}
+
       - name: Build the release binary
+        if: steps.dispatcher.outputs.binary == ''
         working-directory: rust
         run: cargo build --release
+
+      - name: Save the Rust build cache
+        if: github.ref == 'refs/heads/main' && github.event_name == 'push' && steps.cargo-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            rust/target
+          key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
 
       - name: Compare against the Python hook
         # Runs both implementations against the same payloads, the same
@@ -341,8 +540,226 @@ jobs:
         # involved, and no API key is provided to this job.
         env:
           GGSHIELD_VENV_PYTHON: ${{ github.workspace }}/.venv/bin/python
+          GGSHIELD_RUST_BIN: ${{ steps.dispatcher.outputs.binary }}
         run: |
           python3 rust/tests/equivalence.py
+
+  # Shadow run of the contract tests split across runners, to compare against
+  # the contract step of Build and Test, which stays the authoritative result
+  # until the switch. Each shard collects the whole suite,
+  # runs its share (scripts/ci/shards.py) and reports every test;
+  # contract_shards_result fails unless every test ran exactly once and passed.
+  # One shard per OS is the fallback layout. The shard counts are repeated in
+  # contract_shards_result.
+  contract_shards:
+    name: Contract shard (${{ matrix.os }}, ${{ matrix.shard }}/${{ matrix.shards }})
+    needs:
+      - build_dispatcher_linux
+      - build_dispatcher_windows
+      - build_dispatcher_windows_shards
+    if: ${{ !cancelled() && github.event.pull_request.draft != true }}
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix:
+        include:
+          - { os: windows-2022, shards: 6, shard: 0 }
+          - { os: windows-2022, shards: 6, shard: 1 }
+          - { os: windows-2022, shards: 6, shard: 2 }
+          - { os: windows-2022, shards: 6, shard: 3 }
+          - { os: windows-2022, shards: 6, shard: 4 }
+          - { os: windows-2022, shards: 6, shard: 5 }
+          - { os: ubuntu-22.04, shards: 2, shard: 0 }
+          - { os: ubuntu-22.04, shards: 2, shard: 1 }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install uv and set the Python version
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          # As the contract step of Build and Test.
+          python-version: '3.13'
+
+      - name: Install dependencies
+        run: |
+          uv sync --locked --group dev --group tests
+
+      - name: Fetch the prebuilt dispatcher
+        id: dispatcher
+        uses: ./.github/actions/dispatcher-artifact
+        with:
+          producer-result: >-
+            ${{ matrix.os != 'windows-2022' && needs.build_dispatcher_linux.result
+            || github.event_name == 'pull_request' && needs.build_dispatcher_windows_shards.result
+            || needs.build_dispatcher_windows.result }}
+
+      - name: Build the wheel
+        # Around the prebuilt dispatcher when there is one, else compiling it.
+        id: wheel
+        shell: bash
+        env:
+          GGSHIELD_BUILD_RUST: '1'
+          GGSHIELD_PREBUILT_DISPATCHER: ${{ steps.dispatcher.outputs.dir }}
+        run: |
+          uv build --wheel
+          uv run check-wheel-contents dist/
+          wheels=(dist/*.whl)
+          if [ "${#wheels[@]}" != 1 ]; then echo "expected one wheel, got: ${wheels[*]}" >&2; exit 1; fi
+          echo "path=${wheels[0]}" >> "$GITHUB_OUTPUT"
+
+      - name: Run contract shard
+        # The options of the contract step of Build and Test, at most four
+        # workers per runner.
+        shell: bash
+        env:
+          WHEEL: ${{ steps.wheel.outputs.path }}
+          SHARDS: ${{ matrix.shards }}
+          SHARD: ${{ matrix.shard }}
+          PYTHONPATH: scripts/ci
+        run: |
+          uv export --frozen --no-hashes --no-emit-project --no-dev -o "$RUNNER_TEMP/constraints.txt"
+          uv venv "$RUNNER_TEMP/wheel-venv"
+          uv pip install --python "$RUNNER_TEMP/wheel-venv" -c "$RUNNER_TEMP/constraints.txt" "$WHEEL"
+          if [ "$RUNNER_OS" = Windows ]; then bin=Scripts/ggshield.exe; else bin=bin/ggshield; fi
+          args=(tests/contract --impl=rust --rust-bin="$RUNNER_TEMP/wheel-venv/$bin" -p shard_plugin)
+          uv run pytest "${args[@]}" --collect-only -q --shard-inventory="$RUNNER_TEMP/inventory.txt" > /dev/null
+          uv run python scripts/ci/shards.py plan --root tests/contract \
+            --durations scripts/ci/contract_durations.json --shards "$SHARDS" --shard "$SHARD" \
+            --inventory "$RUNNER_TEMP/inventory.txt" --out "$RUNNER_TEMP/plan.json"
+          uv run pytest "${args[@]}" -n auto --maxprocesses 4 \
+            --shard-plan="$RUNNER_TEMP/plan.json" --shard-report="$RUNNER_TEMP/shard-report.json"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        # A missing report fails contract_shards_result.
+        if: always()
+        with:
+          name: contract-shard-${{ runner.os }}-${{ matrix.shard }}
+          path: ${{ runner.temp }}/shard-report.json
+          if-no-files-found: warn
+          overwrite: true
+          retention-days: 7
+
+  contract_shards_result:
+    name: Contract shards result
+    needs: contract_shards
+    # always(): a failed, cancelled or skipped shard leaves a report missing,
+    # which this job turns into a failure.
+    if: ${{ always() && github.event.pull_request.draft != true }}
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: contract-shard-*
+          path: ${{ runner.temp }}/reports
+
+      - name: Check that every contract test ran once and passed
+        shell: bash
+        run: |
+          shopt -s nullglob
+          status=0
+          for layout in Windows:6 Linux:2; do
+            os=${layout%:*}
+            echo "::group::$os"
+            python3 scripts/ci/shards.py check --root tests/contract \
+              --durations scripts/ci/contract_durations.json --shards "${layout#*:}" \
+              --durations-out "$RUNNER_TEMP/durations-$os.json" \
+              "$RUNNER_TEMP"/reports/contract-shard-"$os"-*/shard-report.json || status=1
+            echo "::endgroup::"
+          done
+          exit "$status"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        # Measured seconds per case, to refresh scripts/ci/contract_durations.json.
+        if: always()
+        with:
+          name: contract-durations
+          path: ${{ runner.temp }}/durations-*.json
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # Shadow run of ai_hook_equivalence's comparison, its groups split across
+  # runners (they use fixed /tmp paths, so never two on one host). The
+  # aggregate applies the known divergences once, over every shard's failures,
+  # and fails unless every group ran exactly once.
+  ai_hook_equivalence_shards:
+    name: AI hook equivalence shard (${{ matrix.shard }}/3)
+    needs: build_dispatcher_linux
+    if: ${{ !cancelled() && github.event.pull_request.draft != true }}
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install uv and set the Python version
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          python-version: ${{ env.DEFAULT_PYTHON_VERSION }}
+
+      - name: Install dependencies
+        run: |
+          uv sync --locked --group dev --group tests
+
+      - name: Fetch the prebuilt dispatcher
+        id: dispatcher
+        uses: ./.github/actions/dispatcher-artifact
+        with:
+          producer-result: ${{ needs.build_dispatcher_linux.result }}
+
+      - name: Build the release binary
+        if: steps.dispatcher.outputs.binary == ''
+        working-directory: rust
+        run: cargo build --release
+
+      - name: Compare a shard of the groups
+        env:
+          GGSHIELD_VENV_PYTHON: ${{ github.workspace }}/.venv/bin/python
+          GGSHIELD_RUST_BIN: ${{ steps.dispatcher.outputs.binary }}
+        run: |
+          python3 rust/tests/equivalence.py --shard ${{ matrix.shard }}/3 --report "$RUNNER_TEMP/equivalence.json"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: equivalence-shard-${{ matrix.shard }}
+          path: ${{ runner.temp }}/equivalence.json
+          if-no-files-found: warn
+          overwrite: true
+          retention-days: 7
+
+  ai_hook_equivalence_shards_result:
+    name: AI hook equivalence shards result
+    needs: ai_hook_equivalence_shards
+    if: ${{ always() && github.event.pull_request.draft != true }}
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: equivalence-shard-*
+          path: ${{ runner.temp }}/reports
+
+      - name: Apply the known divergences to every shard's differences
+        shell: bash
+        run: |
+          shopt -s nullglob
+          python3 rust/tests/equivalence.py --aggregate "$RUNNER_TEMP"/reports/*/equivalence.json
 
   test_github_secret_scan_action:
     name: Test GitHub action for `secret scan`
@@ -375,6 +792,8 @@ jobs:
     needs:
       - lint
       - build
+      - build_macos
+      - build_windows
       - functest_api
       - test_github_secret_scan_action
     steps:

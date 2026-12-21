@@ -1,0 +1,14 @@
+# File names with a space and non-ASCII characters: scanned and shown.
+# GITGUARDIAN_TIMEOUT=0: the scan must not depend on the speed of the machine.
+setup:
+  - [git, init, -q]
+  - [git, add, notes.txt]
+  - [git, commit, -q, -m, base]
+  - [git, checkout, -q, --detach]
+  - [git, add, my config.env, notes_é_😊.txt]
+  - [git, commit, -q, -m, add files]
+env:
+  GITGUARDIAN_TIMEOUT: '0'
+command: [secret, scan, pre-receive]
+stdin: |
+  6eaad3d9b1268c8baa4ae402594ddd467d48f700 dee0bb3e680282c87eb93115559476b536d445a2 refs/heads/main

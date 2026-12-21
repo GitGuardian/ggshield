@@ -1,0 +1,7 @@
+exit_code:
+- 1
+- 128
+stdout: full
+stderr:
+  contains:
+  - filename

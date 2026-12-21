@@ -1,0 +1,2 @@
+# An empty secret key in the global user config is kept: the file is written back with secret: null.
+command: [config, set, instance, 'https://dashboard.example.com']

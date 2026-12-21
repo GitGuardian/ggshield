@@ -22,6 +22,7 @@ use crate::config::config_parameter::ConfigParameterValue::{
     CommandArg, DotEnv, Enrollment, ProcessEnv,
 };
 pub use crate::config::config_parameter::{ConfigParameter, ConfigParameterValue, HasDefault};
+pub use crate::config::file::ConfigFile;
 pub use crate::config::sources::{Setting, Sources};
 use crate::error::Error;
 

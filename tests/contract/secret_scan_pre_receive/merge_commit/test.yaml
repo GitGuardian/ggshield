@@ -1,0 +1,21 @@
+# A clean merge is pushed: the merged commit adds a secret, and the merge commit
+# adds nothing of its own. The secret is reported once, under the merged
+# commit, and the push is rejected.
+# GITGUARDIAN_TIMEOUT=0: the scan must not depend on the speed of the machine.
+setup:
+  - [git, init, -q]
+  - [git, add, notes.txt]
+  - [git, commit, -q, -m, base]
+  - [git, checkout, -q, --detach]
+  - [git, add, config.env]
+  - [git, commit, -q, -m, add config]
+  - [git, tag, side]
+  - [git, checkout, -q, --detach, main]
+  - [git, add, CHANGELOG.md]
+  - [git, commit, -q, -m, add changelog]
+  - [git, merge, -q, --no-edit, side]
+env:
+  GITGUARDIAN_TIMEOUT: '0'
+command: [secret, scan, pre-receive]
+stdin: |
+  6eaad3d9b1268c8baa4ae402594ddd467d48f700 f12b450d0002d01dbd6fe5701ac45c7d305c8dac refs/heads/main

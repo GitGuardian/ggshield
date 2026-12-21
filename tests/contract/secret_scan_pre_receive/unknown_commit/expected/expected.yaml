@@ -1,0 +1,6 @@
+exit_code: 1
+stdout: full
+stderr:
+  contains:
+  - '1234567890123456789012345678901234567890'
+  - returned non-zero exit status 128

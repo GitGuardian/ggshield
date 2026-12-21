@@ -1,7 +1,7 @@
 import sys as _sys
 
 
-__version__ = "1.58.0rc1"
+__version__ = "1.58.0rc3"
 
 _MIN_PYTHON = (3, 9)
 

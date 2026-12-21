@@ -47,16 +47,30 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Cache cargo
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        # Only main saves this cache, so pull requests never evict it with copies of their own.
+        id: cargo-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
             rust/target
-          key: cargo-rustjob|${{ runner.os }}|${{ hashFiles('rust/Cargo.lock', 'rust/rust-toolchain.toml') }}
+          key: cargo-rustjob|${{ runner.os }}|${{ runner.arch }}|${{ hashFiles('rust/Cargo.lock', 'rust/rust-toolchain.toml') }}
+          # Main saves what it restores, so only pull requests may start from an older key.
+          restore-keys: ${{ github.event_name == 'pull_request' && format('cargo-rustjob|{0}|{1}|', runner.os, runner.arch) || '' }}
 
       - name: Lint
         run: cargo clippy --all-targets -- -D warnings
 
       - name: Test
         run: cargo test
+
+      - name: Save cargo cache
+        if: github.ref == 'refs/heads/main' && github.event_name == 'push' && steps.cargo-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            rust/target
+          key: ${{ steps.cargo-cache.outputs.cache-primary-key }}

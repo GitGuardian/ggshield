@@ -1,13 +1,17 @@
+use std::fmt::Display;
 use std::path::PathBuf;
 
-use clap::{ArgAction, ArgMatches, Args, Parser};
+use clap::error::ErrorKind;
+use clap::{ArgAction, ArgMatches, Args, CommandFactory, Parser};
 use gg_url::DashboardUrl;
 use uuid::Uuid;
 
+use crate::error::Error;
 use crate::exit_code::{ExitCode, Failure};
 use crate::subcommands::api_status::{self, ApiStatusArgs};
 use crate::subcommands::auth::{AuthCommand, AuthSubcommand};
 use crate::subcommands::auth::{login, logout};
+use crate::subcommands::config::{self, ConfigCommand};
 use crate::subcommands::honeytoken::{HoneytokenCommand, HoneytokenSubcommand, plant};
 use crate::subcommands::install::{self, InstallArgs};
 use crate::subcommands::machine::{self, MachineCommand};
@@ -74,6 +78,8 @@ pub enum Subcommand {
     Secret(SecretCommand),
     /// Commands to manage authentication.
     Auth(AuthCommand),
+    /// Commands to manage configuration.
+    Config(ConfigCommand),
     /// Commands to work with honeytokens.
     Honeytoken(HoneytokenCommand),
     /// Show the remaining quota of API calls available for the entire workspace.
@@ -99,6 +105,7 @@ impl Subcommand {
             Subcommand::Auth(AuthCommand {
                 command: AuthSubcommand::Logout(args),
             }) => logout::run(args, matches, command_info),
+            Subcommand::Config(command) => config::run(command, matches),
             Subcommand::Honeytoken(HoneytokenCommand {
                 command: HoneytokenSubcommand::Plant(args),
             }) => plant::run(args, matches, command_info),
@@ -146,6 +153,21 @@ pub struct InstanceArgs {
     /// URL of the instance to use.
     #[arg(long, value_name = "URL")]
     pub instance: Option<DashboardUrl>,
+}
+
+/// Returns a usage error of the subcommand at `path`, such as `["auth", "login"]`.
+/// clap prints it with the usage of that subcommand.
+pub fn usage_error(path: &[&str], message: impl Display) -> Error {
+    let mut command = GGShield::command();
+    command.build();
+    let subcommand = path
+        .iter()
+        .try_fold(&mut command, |level, name| level.find_subcommand_mut(name));
+    match subcommand {
+        Some(subcommand) => subcommand.error(ErrorKind::ValueValidation, message),
+        None => GGShield::command().error(ErrorKind::ValueValidation, message),
+    }
+    .into()
 }
 
 #[cfg(test)]
@@ -262,6 +284,7 @@ mod tests {
         after_quota = { &["ggshield", "quota", "--instance", "https://gg.test"] },
         after_auth_login = { &["ggshield", "auth", "login", "--instance", "https://gg.test"] },
         after_auth_logout = { &["ggshield", "auth", "logout", "--instance", "https://gg.test"] },
+        after_config_set = { &["ggshield", "config", "set", "default_token_lifetime", "30", "--instance", "https://gg.test"] },
         after_machine_enroll = { &["ggshield", "machine", "enroll", "--instance", "https://gg.test"] },
         after_machine_renew = { &["ggshield", "machine", "renew", "--instance", "https://gg.test"] },
         after_secret_scan = { &["ggshield", "secret", "scan", "--instance", "https://gg.test", "docset", "f.jsonl"] },
@@ -279,6 +302,7 @@ mod tests {
         after_machine = { &["ggshield", "machine", "--instance", "https://gg.test", "setup"] },
         after_honeytoken_plant = { &["ggshield", "honeytoken", "plant", "--instance", "https://gg.test"] },
         after_install = { &["ggshield", "install", "-m", "local", "--instance", "https://gg.test"] },
+        after_config = { &["ggshield", "config", "--instance", "https://gg.test", "set", "default_token_lifetime", "30"] },
         after_secret = { &["ggshield", "secret", "--instance", "https://gg.test", "scan", "docset", "f.jsonl"] },
     )]
     fn the_instance_option_is_rejected(arguments: &[&str]) {

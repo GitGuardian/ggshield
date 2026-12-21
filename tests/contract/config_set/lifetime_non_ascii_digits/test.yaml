@@ -1,2 +1,2 @@
-# Python's int() accepts non-ASCII digits: the Arabic-Indic '٣' is stored as 3.
+# Only ASCII digits are accepted: the Arabic-Indic '٣' is refused with a usage error. auth_config.yaml is not written.
 command: [config, set, default_token_lifetime, '٣']

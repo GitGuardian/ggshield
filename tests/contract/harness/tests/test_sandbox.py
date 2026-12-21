@@ -12,6 +12,11 @@ from tests.contract.harness.sandbox import Sandbox, changes
 
 
 posix_only = pytest.mark.skipif(os.name == "nt", reason="no POSIX file modes")
+# Root reads and writes whatever the permissions say
+restricted_user_only = pytest.mark.skipif(
+    os.name == "nt" or os.geteuid() == 0,
+    reason="no POSIX file modes, or root ignores them",
+)
 
 
 def test_only_created_changed_and_deleted_files_are_reported(tmp_path: Path) -> None:
@@ -152,3 +157,82 @@ def test_only_config_and_hooks_are_tracked_in_git_folder(tmp_path: Path) -> None
 
     assert sorted(written) == ["work/.git/config", "work/.git/hooks/pre-push"]
     assert deleted == []
+
+
+@posix_only
+def test_symbolic_links_are_left_out_and_targets_reported(tmp_path: Path) -> None:
+    """
+    GIVEN a symbolic link to a file, a dangling one and one looping to its folder
+    WHEN the command writes through the first link
+    THEN only the target is reported, and the links are not followed
+    """
+    sandbox = Sandbox.create(tmp_path / "sandbox")
+    (sandbox.work / "target.txt").write_text("before")
+    (sandbox.work / "link.txt").symlink_to("target.txt")
+    (sandbox.work / "dangling.txt").symlink_to("missing.txt")
+    (sandbox.work / "loop").symlink_to(".")
+    before = sandbox.snapshot()
+
+    (sandbox.work / "link.txt").write_text("after")
+    written, deleted = changes(before, sandbox.snapshot())
+
+    assert [key for key in before if key.startswith("work/")] == ["work/target.txt"]
+    assert {key: data for key, (data, _) in written.items()} == {
+        "work/target.txt": b"after"
+    }
+    assert deleted == []
+
+
+@restricted_user_only
+def test_unreadable_folder_is_skipped_and_permissions_restored(
+    tmp_path: Path,
+) -> None:
+    """
+    GIVEN a sandbox with a folder made unreadable, as a chmod setup step does
+    WHEN it is snapshot, then its permissions are restored
+    THEN the snapshot skips the folder, and it can be read again afterwards
+    """
+    sandbox = Sandbox.create(tmp_path / "sandbox")
+    locked = sandbox.work / "locked" / "inner"
+    locked.mkdir(parents=True)
+    (locked / "secret.txt").write_text("x")
+    (sandbox.work / "locked").chmod(0o000)
+
+    try:
+        assert "work/locked/inner/secret.txt" not in sandbox.snapshot()
+    finally:
+        sandbox.restore_permissions()
+
+    assert (locked / "secret.txt").read_text() == "x"
+    assert (sandbox.work / "locked").stat().st_mode & 0o777 == 0o700
+
+
+@posix_only
+def test_restoring_permissions_keeps_other_bits(tmp_path: Path) -> None:
+    """
+    GIVEN folders with modes 0500 (set up with chmod) and 0750
+    WHEN permissions are restored
+    THEN only the owner's missing bits are added: 0700 and 0750
+    """
+    sandbox = Sandbox.create(tmp_path / "sandbox")
+    (sandbox.work / "read_only").mkdir(mode=0o500)
+    (sandbox.work / "group").mkdir()
+    (sandbox.work / "group").chmod(0o750)
+
+    sandbox.restore_permissions()
+
+    assert (sandbox.work / "read_only").stat().st_mode & 0o777 == 0o700
+    assert (sandbox.work / "group").stat().st_mode & 0o777 == 0o750
+
+
+@posix_only
+def test_fifo_is_left_out_of_the_snapshot(tmp_path: Path) -> None:
+    """
+    GIVEN a FIFO in the sandbox, with no writer
+    WHEN the sandbox is snapshot
+    THEN the FIFO is neither listed nor opened (which would block)
+    """
+    sandbox = Sandbox.create(tmp_path / "sandbox")
+    os.mkfifo(sandbox.work / "pipe")
+
+    assert not any(key.startswith("work/") for key in sandbox.snapshot())

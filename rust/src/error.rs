@@ -44,6 +44,8 @@ pub enum Cause {
     MissingApiKey,
     #[error("instance '{0}' authentication expired, please authenticate again")]
     AuthenticationExpired(DashboardUrl),
+    #[error("Unknown instance: '{0}'")]
+    UnknownInstance(String),
     #[error(transparent)]
     CredentialStore(#[from] CredentialStoreError),
     #[error(transparent)]

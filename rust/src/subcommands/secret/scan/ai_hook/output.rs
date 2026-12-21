@@ -148,10 +148,10 @@ pub fn can_redact_tool_output(payload: &Payload) -> bool {
             // place of the output, whatever the tool (checked on the request
             // bodies of 1.0.83 and 1.0.104). Its session log on disk still
             // records the raw output it handed the hook.
-            // Grok hands the model `updatedToolOutput` in place of any tool's
-            // output when the value is a string.
+            // Grok Build CLI hands the model `updatedToolOutput` in place of any
+            // tool's output when the value is a string.
             Agent::Codex | Agent::Vibe | Agent::Copilot | Agent::Grok => true,
-            // Cursor can replace an MCP tool's output only, and the rest cannot
+            // Grok Build can replace an MCP tool's output only, and the rest cannot
             // at all. Until each is established against a real payload they
             // keep the leaked wording: telling someone to rotate a secret that
             // never left is a nuisance, telling them not to rotate one that did
@@ -178,7 +178,7 @@ pub fn has_user_only_channel(payload: &Payload) -> bool {
         // `systemMessage` is shown as hook progress, which no prompt reads; on
         // any other block VS Code aborts before showing it.
         Agent::VsCode => matches!(event, EventType::PreToolUse | EventType::PostToolUse),
-        // Cursor's hook docs: `user_message` is shown in the client, only
+        // Grok Build's hook docs: `user_message` is shown in the client, only
         // `agent_message` goes to the agent, and a blocked prompt never reaches it.
         Agent::Cursor => matches!(event, EventType::UserPrompt | EventType::PreToolUse),
         // A post_tool deny shows `system_message` as a UI notice; a pre_tool deny
@@ -852,7 +852,7 @@ mod tests {
             }
         }
         // Codex's stderr branch, VS Code's aborted prompt, Vibe's pre_tool and
-        // Cursor's unblockable PostToolUse have no such field.
+        // Grok Build's unblockable PostToolUse have no such field.
         use EventType::*;
         let expected = [
             (Agent::Claude, UserPrompt),

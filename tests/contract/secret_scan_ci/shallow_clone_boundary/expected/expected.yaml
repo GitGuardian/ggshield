@@ -1,0 +1,6 @@
+exit_code: 1
+stdout: full
+stderr:
+  contains:
+  - Identified previous commit or commit range as ce908546194ff0aecb30481c8c148b378a644442
+  - 'Commits to scan: 2'

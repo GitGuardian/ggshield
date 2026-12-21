@@ -14,8 +14,10 @@ from ggshield.core.tar_utils import tar_from_ref_and_filepaths
 from ggshield.utils import git_shell
 from ggshield.utils.git_shell import (
     GitExecutableNotFound,
+    GitTooOldError,
     InvalidGitRefError,
     NotAGitDirectory,
+    _GitVersion,
     check_git_dir,
     check_git_ref,
     get_default_branch,
@@ -183,8 +185,8 @@ def test_is_valid_git_commit_ref_passes_ref_after_end_of_options():
     with patch("ggshield.utils.git_shell.git", wraps=git) as git_spy:
         assert not is_valid_git_commit_ref("--batch")
 
-    cmd = git_spy.call_args.args[0]
-    assert cmd == ["cat-file", "-e", "--end-of-options", "--batch^{commit}"]
+    cmds = [c.args[0] for c in git_spy.call_args_list]
+    assert ["cat-file", "-e", "--end-of-options", "--batch^{commit}"] in cmds
 
 
 def test_read_git_file_does_not_interpret_ref_as_option(tmp_path):
@@ -918,3 +920,106 @@ def test_gitignore_write_error(caplog, tmp_path):
 
         # THEN the error is logged
         assert "Failed to add *.pyc to .gitignore in" in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("output", "expected"),
+    (
+        ("git version 1.8.3.1", _GitVersion((1, 8), "1.8.3.1")),
+        ("git version 2.39.3 (Apple Git-146)", _GitVersion((2, 39), "2.39.3")),
+        ("git version 2.45.1.windows.1", _GitVersion((2, 45), "2.45.1.windows.1")),
+        ("not git", None),
+    ),
+)
+def test_git_version_is_read_from_git(output, expected):
+    """
+    GIVEN `git --version` prints `output`
+    WHEN the version of git is read
+    THEN its major and minor numbers and its full version are returned, or None if
+    the output is not a git version
+    """
+    with patch("ggshield.utils.git_shell.git", return_value=output):
+        assert git_shell._git_version() == expected
+
+
+@pytest.mark.parametrize(
+    ("version", "command", "required"),
+    (
+        ((1, 8), ["rev-list", "--end-of-options", "HEAD"], "2.24"),
+        ((2, 23), ["show", "--end-of-options", "HEAD"], "2.24"),
+        ((2, 10), ["ls-files", "--recurse-submodules"], "2.11"),
+    ),
+)
+def test_git_rejects_options_that_git_is_too_old_for(version, command, required):
+    """
+    GIVEN a git older than the first version that accepts an option
+    WHEN git is called with that option
+    THEN git does not run and the error names the version that the option needs
+    """
+    with patch(
+        "ggshield.utils.git_shell._git_version",
+        return_value=_GitVersion(version, "x.y.z"),
+    ), patch("subprocess.run") as run:
+        with pytest.raises(
+            GitTooOldError,
+            match=rf"^This command needs git {required} or newer\. Found git x\.y\.z\.$",
+        ):
+            git(command)
+    run.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("version", "command"),
+    (
+        ((1, 8), ["rev-parse", "--git-dir"]),
+        ((2, 24), ["cat-file", "-e", "--end-of-options", "HEAD"]),
+        ((2, 11), ["ls-files", "--recurse-submodules"]),
+        (None, ["cat-file", "-e", "--end-of-options", "HEAD"]),
+    ),
+)
+def test_git_runs_commands_that_git_supports(version, command):
+    """
+    GIVEN a git version, or a version that cannot be read
+    WHEN git is called without the options this version rejects
+    THEN the command runs
+    """
+    git_version = None if version is None else _GitVersion(version, "x.y.z")
+    with patch("ggshield.utils.git_shell._git_version", return_value=git_version):
+        git(command)
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        pytest.param(["rev-parse", "--git-dir"], id="no_option"),
+        pytest.param(["ls-files", "--", "--end-of-options"], id="path_after_separator"),
+    ],
+)
+def test_git_reads_the_version_only_for_gated_options(command):
+    """
+    GIVEN a git command without any option that needs a recent git, or with a path
+    named like one after `--`
+    WHEN it runs
+    THEN the version of git is not read
+    """
+    with patch("ggshield.utils.git_shell._git_version") as git_version:
+        git(command)
+    git_version.assert_not_called()
+
+
+def test_get_list_commit_SHA_fails_when_git_is_too_old(tmp_path):
+    """
+    GIVEN a repository and a git older than 2.24
+    WHEN get_list_commit_SHA() is called
+    THEN it raises instead of returning an empty list, so that no hook passes
+    without scanning
+    """
+    repo = Repository.create(tmp_path / "repo")
+    repo.create_commit()
+
+    with cd(str(repo.path)), patch(
+        "ggshield.utils.git_shell._git_version",
+        return_value=_GitVersion((1, 8), "1.8.3.1"),
+    ):
+        with pytest.raises(GitTooOldError, match="Found git 1.8.3.1"):
+            get_list_commit_SHA("HEAD~1...HEAD")

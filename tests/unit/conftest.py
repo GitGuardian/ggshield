@@ -24,6 +24,7 @@ from ggshield.core.url_utils import dashboard_to_api_url
 from ggshield.utils.git_shell import (
     GitExecutableNotFound,
     _git_rev_parse_absolute,
+    _git_version,
     _look_up_git,
     read_git_file,
 )
@@ -857,6 +858,7 @@ def _restore_sys_path(monkeypatch):
 @pytest.fixture(autouse=True)
 def clear_cache():
     _look_up_git.cache_clear()
+    _git_version.cache_clear()
     _git_rev_parse_absolute.cache_clear()
     read_git_file.cache_clear()
 

@@ -1,5 +1,6 @@
 """Tests of one command run (no ggshield involved: a Python script stands in)."""
 
+import os
 import sys
 from pathlib import Path
 
@@ -262,3 +263,56 @@ def test_command_id_sent_to_the_api_becomes_a_placeholder(tmp_path: Path) -> Non
     assert outputs.exit_code == 0, outputs.stderr
     assert outputs.stdout == '{"id": "{{command_id}}"}'
     assert outputs.written.files == {"work/out.json": '{"id": "{{command_id}}"}'}
+
+
+@pytest.mark.skipif(
+    not CHECKS_PERMISSIONS or os.geteuid() == 0,
+    reason="no POSIX file modes, or root ignores them",
+)
+def test_permissions_are_restored_after_a_failing_setup_step(tmp_path: Path) -> None:
+    """
+    GIVEN a setup step making a folder unreadable, then a step that fails
+    WHEN the test is run
+    THEN SetupError is raised, and the folder can be read again afterwards
+    """
+    test_folder = tmp_path / "test"
+    (test_folder / "work" / "locked").mkdir(parents=True)
+    (test_folder / "work" / "locked" / "a.txt").write_text("x")
+
+    with pytest.raises(SetupError):
+        run(
+            Spec(
+                command=[],
+                setup=[["chmod", "000", "locked"], ["git", "no-such-command"]],
+            ),
+            test_folder,
+            [sys.executable, "-c", ""],
+            ReplayMockServer([]),
+            tmp_path / "sandbox",
+        )
+
+    assert (tmp_path / "sandbox" / "work" / "locked" / "a.txt").read_text() == "x"
+
+
+@pytest.mark.skipif(
+    not CHECKS_PERMISSIONS or os.geteuid() == 0,
+    reason="no POSIX file modes, or root ignores them",
+)
+def test_unreadable_file_is_reported_by_name(tmp_path: Path) -> None:
+    """
+    GIVEN a setup step making a file of the sandbox unreadable
+    WHEN the test is run
+    THEN SetupError names the file, instead of a bare PermissionError
+    """
+    test_folder = tmp_path / "test"
+    (test_folder / "work").mkdir(parents=True)
+    (test_folder / "work" / "secret.txt").write_text("x")
+
+    with pytest.raises(SetupError, match="can't be read.*secret.txt"):
+        run(
+            Spec(command=[], setup=[["chmod", "000", "secret.txt"]]),
+            test_folder,
+            [sys.executable, "-c", ""],
+            ReplayMockServer([]),
+            tmp_path / "sandbox",
+        )

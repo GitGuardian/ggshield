@@ -11,7 +11,7 @@ from ggshield.core.errors import (
     handle_api_error,
     handle_exception,
 )
-from ggshield.utils.git_shell import GitExecutableNotFound
+from ggshield.utils.git_shell import GitExecutableNotFound, GitTooOldError
 
 
 HTML_500_PAGE = """
@@ -118,3 +118,19 @@ def test_handle_exception_renders_missing_git_actionably(capsys):
         output
     )
     assert "--verbose" not in output
+
+
+def test_handle_exception_renders_old_git_without_verbose_hint(capsys):
+    """
+    GIVEN a GitTooOldError escaping a command
+    WHEN handle_exception renders it
+    THEN the user gets the versions, without a --verbose hint, since an old git is
+    a problem with the machine, not a ggshield bug
+    """
+    exit_code = handle_exception(GitTooOldError((2, 24), "1.8.3.1"))
+    out = capsys.readouterr()
+    output = out.out + out.err
+    assert exit_code == ExitCode.UNEXPECTED_ERROR
+    assert "This command needs git 2.24 or newer. Found git 1.8.3.1." in output
+    assert "--verbose" not in output
+    assert "Traceback" not in output

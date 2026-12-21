@@ -5,6 +5,8 @@
 //! passes each event to the output handler. `output_handlers` returns the usual
 //! handlers: the one that shows progress, the one that updates `.cache_ggshield` and
 //! the one that writes the report in the format of the config.
+//! `read_only_output_handlers` returns them for a scan that does not write
+//! `.cache_ggshield`.
 
 #![allow(dead_code, reason = "some items have no user until more commands scan")]
 
@@ -22,7 +24,7 @@ pub use config::{
     AiHookFailurePolicy, DEFAULT_IGNORED_PATHS, IgnoredMatch, OutputFormat, SecretScanConfig,
 };
 pub use exclusions::Exclusions;
-pub use output_handler::{OutputHandler, output_handlers};
+pub use output_handler::{OutputHandler, output_handlers, read_only_output_handlers};
 pub use pipeline::{Pipeline, Summary};
 pub use scan_cache::ScanCache;
 pub use scan_input::{InputItem, ScanInput, SubScan};

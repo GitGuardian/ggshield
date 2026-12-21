@@ -18,6 +18,8 @@ Format:
           status: 200
           headers: {Content-Type: application/json, X-App-Version: v0.0.0-test}
           body: '{"detail": "Valid API key."}'
+          delay: 3                   # optional, hand-written: seconds the mock
+                                     # waits before answering (timeouts)
 """
 
 from __future__ import annotations
@@ -27,7 +29,7 @@ import json
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple, Union
 from urllib.parse import parse_qsl, urlsplit
 
 import yaml
@@ -306,6 +308,8 @@ class Response:
     status: int
     headers: Dict[str, str] = field(default_factory=dict)
     body: str = ""
+    # Seconds the mock waits before answering, to reach the command's timeout
+    delay: float = 0.0
 
 
 @dataclass
@@ -320,7 +324,7 @@ def load(path: Path) -> List[Call]:
         return []
     data = yaml.safe_load(read_utf8(path)) or {}
     calls = []
-    for entry in data.get("calls", []):
+    for index, entry in enumerate(data.get("calls", [])):
         req, resp = entry["request"], entry["response"]
         calls.append(
             Call(
@@ -337,10 +341,27 @@ def load(path: Path) -> List[Call]:
                     status=int(resp.get("status", 200)),
                     headers=dict(resp.get("headers") or {}),
                     body=resp.get("body") or "",
+                    delay=_delay(path, index, resp.get("delay")),
                 ),
             )
         )
     return calls
+
+
+def _delay(path: Path, index: int, value: Any) -> float:
+    if value is None:
+        return 0.0
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0:
+        raise ValueError(
+            f"{path}: call {index}: `delay` must be a number of seconds, 0 or"
+            f" more, got {value!r}"
+        )
+    return float(value)
+
+
+def _number(value: float) -> Union[int, float]:
+    """`3.0` as 3, as it is written by hand."""
+    return int(value) if value.is_integer() else value
 
 
 def save(path: Path, calls: List[Call]) -> None:
@@ -359,6 +380,11 @@ def save(path: Path, calls: List[Call]) -> None:
                     "status": call.response.status,
                     "headers": call.response.headers,
                     "body": call.response.body,
+                    **(
+                        {"delay": _number(call.response.delay)}
+                        if call.response.delay
+                        else {}
+                    ),
                 },
             }
             for call in ordered

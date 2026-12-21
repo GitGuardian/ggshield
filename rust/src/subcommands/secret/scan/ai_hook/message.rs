@@ -5,11 +5,13 @@
 //! renders: no trailing newline, and the two spaces some lines end with are
 //! markdown hard breaks (see [`HARD_BREAK`]) that an editor must not strip.
 
-use crate::subcommands::secret::scan::ai_hook::api::{Secret, Validity};
+use crate::subcommands::secret::scan::ai_hook::api::{Match, Secret, Validity};
 use crate::subcommands::secret::scan::ai_hook::output;
 use crate::subcommands::secret::scan::ai_hook::payload::{Agent, EventType, Payload, Tool};
 
 const MAXIMUM_CENSOR_LENGTH: usize = 60;
+/// How many characters of the document a snippet shows on each side of a match.
+const SNIPPET_CONTEXT: usize = 20;
 
 const USER_PROMPT_TEMPLATE: &str = include_str!("templates/user_prompt.in");
 const PRE_BASH_TEMPLATE: &str = include_str!("templates/pre_bash.in");
@@ -36,6 +38,12 @@ const GENERIC_REASON_LINE_TEMPLATE: &str = include_str!("templates/generic_reaso
 // The only detector whose trigger the reason line describes: a random-looking
 // value is reported next to a name like `api_key`, not on its own.
 const GENERIC_HIGH_ENTROPY_DETECTOR: &str = "Generic High Entropy Secret";
+const MATCH_LOCATION_LINE_TEMPLATE: &str = include_str!("templates/match_location_line.in");
+// For a document the model may not have seen: its text stays out of the message.
+const MATCH_LINE_LINE_TEMPLATE: &str = include_str!("templates/match_line_line.in");
+// A one-line document, such as the JSON dump of a tool output, has no line the
+// user would recognise.
+const MATCH_SNIPPET_LINE_TEMPLATE: &str = include_str!("templates/match_snippet_line.in");
 const REMEDIATION_STEPS_TEMPLATE: &str = include_str!("templates/remediation_steps.in");
 const REMEDIATION_STEPS_WITH_INCIDENT_TEMPLATE: &str =
     include_str!("templates/remediation_steps_with_incident.in");
@@ -113,10 +121,25 @@ fn ignore_shas(secrets: &[&Secret]) -> String {
         .join("\n")
 }
 
-/// One bullet per secret, plus why a generic one was reported and its incident
-/// URL when we know one. The censoring asterisks become bullets, which markdown
-/// would otherwise read as emphasis.
-fn secret_lines(secrets: &[Secret]) -> String {
+/// One bullet per secret, then why a generic one was reported, where each match
+/// is in `document`, and its incident URL when we know one. `line_offset` is the
+/// number of file lines before a ranged read's slice; `quote` shows the text
+/// around each match; `value_lines` gives a match's line inside a JSON string
+/// value. The censoring asterisks become bullets, which markdown would
+/// otherwise read as emphasis.
+fn secret_lines(
+    secrets: &[Secret],
+    document: &str,
+    line_offset: u64,
+    quote: bool,
+    value_lines: bool,
+) -> String {
+    let strings = json_strings(document);
+    let document: Vec<char> = document.chars().collect();
+    let values: Vec<&str> = secrets
+        .iter()
+        .flat_map(|secret| secret.matches.iter().map(|m| m.value.as_str()))
+        .collect();
     let mut lines: Vec<String> = Vec::new();
     for secret in secrets {
         let label = secret
@@ -146,6 +169,10 @@ fn secret_lines(secrets: &[Secret]) -> String {
         if secret.detector_display_name == GENERIC_HIGH_ENTROPY_DETECTOR {
             lines.push(GENERIC_REASON_LINE_TEMPLATE.to_string());
         }
+        lines.extend(secret.matches.iter().filter_map(|m| match &strings {
+            Some(strings) => json_location(m, strings, &values, quote, value_lines),
+            None => match_location(m, &document, &values, line_offset, quote),
+        }));
         if secret.known_secret
             && let Some(url) = &secret.incident_url
         {
@@ -156,6 +183,138 @@ fn secret_lines(secrets: &[Secret]) -> String {
         }
     }
     lines.join(HARD_BREAK)
+}
+
+/// `_match_location()`: the line of `document` holding `m` and the text around
+/// it (the line alone without `quote`), or `None` when there is nothing to show
+/// or the API gave no position, or one that does not point at `m`.
+fn match_location(
+    m: &Match,
+    document: &[char],
+    values: &[&str],
+    line_offset: u64,
+    quote: bool,
+) -> Option<String> {
+    let (start, end) = (m.index_start?, m.index_end?);
+    let value: Vec<char> = m.value.chars().collect();
+    if document.get(start..=end)? != value.as_slice() {
+        return None;
+    }
+    let line = document[..start].iter().filter(|c| **c == '\n').count() as u64 + 1 + line_offset;
+    let line = ("line", line.to_string());
+    let snippet = || ("snippet", snippet(document, start, end, values));
+    match (document.contains(&'\n'), quote) {
+        (true, true) => Some(render(MATCH_LOCATION_LINE_TEMPLATE, &[line, snippet()])),
+        (true, false) => Some(render(MATCH_LINE_LINE_TEMPLATE, &[line])),
+        (false, true) => Some(render(MATCH_SNIPPET_LINE_TEMPLATE, &[snippet()])),
+        (false, false) => None,
+    }
+}
+
+/// `_json_strings()`: the string values of a one-line JSON dump, such as a tool's
+/// structured output, in document order. Its positions and punctuation are not
+/// what the user saw, and the two implementations serialise it differently.
+fn json_strings(document: &str) -> Option<Vec<Vec<char>>> {
+    fn collect(value: &serde_json::Value, out: &mut Vec<Vec<char>>) {
+        match value {
+            serde_json::Value::String(text) => out.push(text.chars().collect()),
+            serde_json::Value::Array(items) => items.iter().for_each(|item| collect(item, out)),
+            serde_json::Value::Object(map) => map.values().for_each(|item| collect(item, out)),
+            _ => {}
+        }
+    }
+    if document.contains('\n') {
+        return None;
+    }
+    let value: serde_json::Value = serde_json::from_str(document).ok()?;
+    if !(value.is_object() || value.is_array()) {
+        return None;
+    }
+    let mut strings = Vec::new();
+    collect(&value, &mut strings);
+    Some(strings)
+}
+
+/// `_json_location()`: where the first occurrence of `m` is in the string values
+/// of a JSON dump: the snippet around it, or without `quote` and with
+/// `value_lines` its line in a multi-line value, such as a command's stdout.
+fn json_location(
+    m: &Match,
+    strings: &[Vec<char>],
+    values: &[&str],
+    quote: bool,
+    value_lines: bool,
+) -> Option<String> {
+    let value: Vec<char> = m.value.chars().collect();
+    if value.is_empty() {
+        return None;
+    }
+    let (text, start) = strings.iter().find_map(|text| {
+        let start = text
+            .windows(value.len())
+            .position(|w| w == value.as_slice())?;
+        Some((text, start))
+    })?;
+    if quote {
+        let snippet = snippet(text, start, start + value.len() - 1, values);
+        return Some(render(MATCH_SNIPPET_LINE_TEMPLATE, &[("snippet", snippet)]));
+    }
+    if !value_lines || !text.contains(&'\n') {
+        return None;
+    }
+    let line = text[..start].iter().filter(|c| **c == '\n').count() + 1;
+    Some(render(
+        MATCH_LINE_LINE_TEMPLATE,
+        &[("line", line.to_string())],
+    ))
+}
+
+/// `_snippet()`: the text around `text[start..=end]` on its line, every match
+/// value in it censored. A match spanning lines is cut at its first line break.
+fn snippet(text: &[char], start: usize, end: usize, values: &[&str]) -> String {
+    let breaks_before = |i: usize| i == 0 || matches!(text[i - 1], '\n' | '\r');
+    let breaks_at = |i: usize| i >= text.len() || matches!(text[i], '\n' | '\r');
+    let mut first = start;
+    while first > start.saturating_sub(SNIPPET_CONTEXT) && !breaks_before(first) {
+        first -= 1;
+    }
+    let mut last = start;
+    while last <= end + SNIPPET_CONTEXT && !breaks_at(last) {
+        last += 1;
+    }
+    let mut shown: Vec<char> = text[first..last].to_vec();
+    // By value, not by the reported positions: that also hides a duplicate the
+    // scan dropped and a match whose position is wrong.
+    for value in values {
+        let other: Vec<char> = value.chars().collect();
+        if other.is_empty() || other.len() > text.len() {
+            continue;
+        }
+        let censored: Vec<char> = censor_string(value).chars().collect();
+        let from = first.saturating_sub(other.len() - 1);
+        let to = last.min(text.len() - other.len() + 1);
+        for at in from..to {
+            if text[at..at + other.len()] != other[..] {
+                continue;
+            }
+            for i in at.max(first)..(at + other.len()).min(last) {
+                if censored[i - at] == '*' {
+                    shown[i - first] = '*';
+                }
+            }
+        }
+    }
+    format!(
+        "{}{}{}",
+        if breaks_before(first) { "" } else { "…" },
+        shown.into_iter().collect::<String>(),
+        if last > end && breaks_at(last) {
+            ""
+        } else {
+            "…"
+        },
+    )
+    .replace('*', "•")
 }
 
 /// `_message_from_secrets(escape_markdown=True)`. Called only with at least one
@@ -289,7 +448,25 @@ fn template_and_fields(
             "file_path",
             crate::subcommands::secret::scan::ai_hook::output::tool_file_path(payload).to_string(),
         ),
-        ("secret_lines", secret_lines(secrets)),
+        (
+            "secret_lines",
+            secret_lines(
+                secrets,
+                &payload.content,
+                payload
+                    .read_range
+                    .map_or(0, |(first, _)| first.saturating_sub(2)),
+                // Only what the user or the agent wrote, and only where the model
+                // cannot read this message: the text around a match can hold a
+                // secret the scan did not report.
+                output::only_the_user_reads_the_message(payload)
+                    && payload.tool != Some(Tool::Read)
+                    && payload.event_type != EventType::PostToolUse,
+                // A line inside a command's output is a line the user saw; inside
+                // an edit's `newString` it is not a line of the file.
+                payload.tool == Some(Tool::Bash),
+            ),
+        ),
     ];
     let steps = if nb_incidents > 0 {
         REMEDIATION_STEPS_WITH_INCIDENT_TEMPLATE
@@ -419,7 +596,6 @@ fn render(template: &str, fields: &[(&str, String)]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::subcommands::secret::scan::ai_hook::api::Match;
     use serde_json::Value;
 
     fn secret(detector: &str, validity: &str, matches: &[&str]) -> Secret {
@@ -433,6 +609,7 @@ mod tests {
                 .map(|m| Match {
                     value: (*m).into(),
                     match_type: "apikey".into(),
+                    ..Default::default()
                 })
                 .collect(),
         }
@@ -1132,5 +1309,169 @@ mod tests {
                 "{event_type:?}/{tool:?}: {first_line}"
             );
         }
+    }
+
+    /// A secret whose matches carry the positions the API gives for `document`.
+    fn located(document: &str, values: &[&str]) -> Secret {
+        let mut secret = secret("Generic Password", "no_checker", values);
+        for m in &mut secret.matches {
+            let byte = document
+                .find(&m.value)
+                .expect("the value is in the document");
+            let start = document[..byte].chars().count();
+            m.index_start = Some(start);
+            m.index_end = Some(start + m.value.chars().count() - 1);
+        }
+        secret
+    }
+
+    fn locations(secret: &Secret, document: &str, line_offset: u64) -> Vec<String> {
+        let rendered = secret_lines(
+            std::slice::from_ref(secret),
+            document,
+            line_offset,
+            true,
+            false,
+        );
+        rendered
+            .split(HARD_BREAK)
+            .skip(1)
+            .map(str::to_string)
+            .collect()
+    }
+
+    const TOKEN: &str = "local_4f0c8a2e-1b7d-4c3e-9a6f-2d5b8e1a2f38";
+
+    /// GIVEN a multi-line prompt with a match and a second secret's value on its line
+    /// WHEN the secret lines are built
+    /// THEN the match's line and the text around it follow, every value censored.
+    #[test]
+    fn a_match_is_located_by_line_with_its_surroundings_censored() {
+        let document = format!(
+            "hello\nplease resume the session, résumé token: {TOKEN} and key AKIAsomething ok\nbye"
+        );
+        let secret = located(&document, &[TOKEN]);
+        let other = located(&document, &["AKIAsomething"]);
+        let lines = secret_lines(&[secret, other], &document, 0, true, false);
+        let lines: Vec<&str> = lines.split(HARD_BREAK).collect();
+        assert_eq!(
+            lines[1],
+            "    line 2: …sion, résumé token: local_4•••••••-••••-••••-••••-•••••e1a2f38 and key AKI•••••••i…"
+        );
+        assert_eq!(
+            lines[3],
+            "    line 2: …••••e1a2f38 and key AKI•••••••ing ok"
+        );
+    }
+
+    /// GIVEN a ranged read, whose document starts one line before the range
+    /// WHEN the block message locates a match
+    /// THEN it gives the line in the file and none of the file's text.
+    #[test]
+    fn a_ranged_read_shows_the_line_in_the_file_only() {
+        let document = format!("a\ntoken: {TOKEN}");
+        let mut p = payload(EventType::PreToolUse, Some(Tool::Read), "/repo/.env");
+        p.content = document.clone();
+        p.read_range = Some((11, Some(20)));
+        let msg = from_secrets(&[located(&document, &[TOKEN])], &p, false);
+        assert!(msg.contains("e1a2f38\n    line 11\n"), "{msg}");
+        assert!(!msg.contains("token: local"), "{msg}");
+    }
+
+    /// GIVEN a prompt holding a match
+    /// WHEN the block message is built
+    /// THEN it quotes the prompt around the match.
+    #[test]
+    fn a_prompt_is_quoted_around_the_match() {
+        let document = format!("hi\ntoken: {TOKEN}");
+        let mut p = payload(EventType::UserPrompt, None, "prompt");
+        p.content = document.clone();
+        let msg = from_secrets(&[located(&document, &[TOKEN])], &p, false);
+        assert!(msg.contains("    line 2: token: local_4•••"), "{msg}");
+    }
+
+    /// GIVEN the one-line JSON dump of a tool output
+    /// WHEN a match is located
+    /// THEN the snippet comes from the string value the user saw, with no line.
+    #[test]
+    fn a_json_dump_shows_the_snippet_without_a_line() {
+        let document = format!(r#"{{"stdout":"total 0\nresume token: {TOKEN}\ndone\n"}}"#);
+        assert_eq!(
+            locations(&located(&document, &[TOKEN]), &document, 0),
+            ["    resume token: local_4•••••••-••••-••••-••••-•••••e1a2f38"]
+        );
+    }
+
+    /// GIVEN Claude Code's command output, which reaches the hook as a JSON dump
+    /// WHEN the block message locates a match
+    /// THEN it gives the line in the decoded stdout and none of its text.
+    #[test]
+    fn a_json_command_output_shows_the_line_in_its_value_only() {
+        let document = format!(r#"{{"stdout":"total 0\nresume token: {TOKEN}\ndone\n"}}"#);
+        let mut p = payload(EventType::PostToolUse, Some(Tool::Bash), "ls");
+        p.content = document.clone();
+        let msg = from_secrets(&[located(&document, &[TOKEN])], &p, false);
+        assert!(msg.contains("e1a2f38\n    line 2\n"), "{msg}");
+        assert!(!msg.contains("resume token"), "{msg}");
+    }
+
+    /// GIVEN a Claude Code Edit output, whose `newString` holds only the edited text
+    /// WHEN the block message locates a match in it
+    /// THEN it gives no line, since a line of `newString` is not a line of the file.
+    #[test]
+    fn an_edit_output_gives_no_line() {
+        let document = format!(
+            r#"{{"filePath":"/repo/db.py","oldString":"def f():\n    key = None","newString":"def f():\n    key = '{TOKEN}'","originalFile":"import os\n\ndef f():\n    key = None\n"}}"#
+        );
+        let mut p = payload(EventType::PostToolUse, Some(Tool::Other), "Edit");
+        p.content = document.clone();
+        let msg = from_secrets(&[located(&document, &[TOKEN])], &p, false);
+        assert!(!msg.contains("    line "), "{msg}");
+    }
+
+    /// GIVEN a prompt blocked on Junie, which repeats the message to the model
+    /// WHEN the block message locates a match
+    /// THEN it gives the line and none of the text around it.
+    #[test]
+    fn a_prompt_the_model_may_read_shows_the_line_only() {
+        let document = format!("hi\ntoken: {TOKEN}");
+        let mut p = payload_for(Agent::Junie, EventType::UserPrompt, None, "prompt");
+        p.content = document.clone();
+        let msg = from_secrets(&[located(&document, &[TOKEN])], &p, false);
+        assert!(msg.contains("    line 2"), "{msg}");
+        assert!(!msg.contains("token: local"), "{msg}");
+    }
+
+    /// GIVEN a generic high entropy secret with a position
+    /// WHEN the secret lines are built
+    /// THEN the reason line comes first, then the location.
+    #[test]
+    fn the_location_follows_the_generic_reason_line() {
+        let document = format!("hi\ntoken: {TOKEN}");
+        let mut secret = located(&document, &[TOKEN]);
+        secret.detector_display_name = GENERIC_HIGH_ENTROPY_DETECTOR.into();
+        let lines = secret_lines(&[secret], &document, 0, true, false);
+        let lines: Vec<&str> = lines.split(HARD_BREAK).skip(1).collect();
+        assert_eq!(
+            lines,
+            [
+                GENERIC_REASON_LINE_TEMPLATE,
+                "    line 2: token: local_4•••••••-••••-••••-••••-•••••e1a2f38",
+            ]
+        );
+    }
+
+    /// GIVEN a match with no position, or one that does not point at it
+    /// WHEN the secret lines are built
+    /// THEN there is no location line, as before positions existed.
+    #[test]
+    fn a_match_without_a_usable_position_is_not_located() {
+        let document = format!("token: {TOKEN}");
+        let mut secret = located(&document, &[TOKEN]);
+        assert_eq!(locations(&secret, "", 0), Vec::<String>::new());
+        secret.matches[0].index_start = Some(1);
+        assert_eq!(locations(&secret, &document, 0), Vec::<String>::new());
+        secret.matches[0].index_start = None;
+        assert_eq!(locations(&secret, &document, 0), Vec::<String>::new());
     }
 }

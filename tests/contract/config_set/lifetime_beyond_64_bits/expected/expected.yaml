@@ -1,7 +1,5 @@
-exit_code: 0
+exit_code: 2
 stdout: full
-stderr: full
-files:
-  config/auth_config.yaml: data
-file_modes:
-  config/auth_config.yaml: '0600'
+stderr:
+  contains:
+  - default_token_lifetime must be an int

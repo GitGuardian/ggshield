@@ -48,12 +48,12 @@ chrono = { version = "0.4", default-features = false, features = ["std", "clock"
 thiserror = "2.0.21"
 gg_url = "0.2.0"
 form_urlencoded = "1"
-gg_fs = "0.6.0"
+gg_fs = "0.7.0"
 dotenv = { package = "dotenv-ng", version = "1.0.0" }
 clap = { version = "4.6.10", features = ["derive"] }
 uuid = { version = "1.24.0", features = ["v4"] }
-gg_credential_store = { git = "https://github.com/GitGuardian/rust-libraries", tag = "gg_credential_store-v0.2.5" }
-gg_machine_info = { git = "https://github.com/GitGuardian/rust-libraries", tag = "gg_machine_info-v0.2.1" }
+gg_credential_store = { git = "https://github.com/GitGuardian/rust-libraries", tag = "gg_credential_store-v0.2.7" }
+gg_machine_info = { git = "https://github.com/GitGuardian/rust-libraries", tag = "gg_machine_info-v0.2.2" }
 gitguardian-client = { version = "0.6.0", default-features = false, features = ["ureq"] }
 gitguardian-api = "0.6.0"
 pariter = "0.6.0"

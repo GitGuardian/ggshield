@@ -155,6 +155,7 @@ impl ExitCodePolicy {
             Cause::Unauthorized
             | Cause::MissingApiKey
             | Cause::AuthenticationExpired(_)
+            | Cause::UnknownInstance(_)
             | Cause::CredentialStore(_)
             | Cause::TokenStore(_)
             | Cause::MachineMismatch => ExitCode::AuthenticationFailure,

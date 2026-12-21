@@ -1,0 +1,3 @@
+version: 2
+instance: http://gitguardian.corp.example
+exit_zero: true

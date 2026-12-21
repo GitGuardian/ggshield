@@ -1,0 +1,2 @@
+# A value without a scheme is refused: usage error. The global user config is not written.
+command: [config, set, instance, not-a-url]

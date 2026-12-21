@@ -1,0 +1,17 @@
+# A link at the file name of the answer is followed: its target is
+# overwritten, and the link is kept.
+command:
+  [
+    honeytoken,
+    create-with-context,
+    --type,
+    AWS,
+    --name,
+    contract-honeytoken,
+    --language,
+    python,
+  ]
+setup:
+  - [ln, -s, real/target.py, aws_config.py]
+skip_on_windows: symbolic links need privileges on Windows
+record_api: false

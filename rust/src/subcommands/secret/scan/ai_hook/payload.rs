@@ -48,6 +48,7 @@ pub enum Agent {
     Claude,
     Codex,
     Copilot,
+    /// Grok Build, formerly Cursor, and the legacy Cursor CLI.
     Cursor,
     VsCode,
     Junie,
@@ -99,7 +100,7 @@ impl Agent {
             Agent::Claude => "Claude Code",
             Agent::Codex => "Codex",
             Agent::Copilot => "Copilot CLI",
-            Agent::Cursor => "Cursor",
+            Agent::Cursor => "Grok Build",
             Agent::VsCode => "VSCode",
             Agent::Junie => "Junie CLI",
             Agent::Kiro => "Kiro",
@@ -197,7 +198,7 @@ impl Agent {
                     "PostFileSave",
                     "PostFileDelete",
                 ];
-                // Several of those spellings are shared with Claude, Cursor,
+                // Several of those spellings are shared with Claude, Grok Build,
                 // Codex, Copilot CLI and Junie CLI, so the event name alone
                 // would let Kiro claim their payloads. These keys are what each
                 // of them sends and Kiro never does. `project_path` is Junie's,
@@ -229,7 +230,7 @@ impl Agent {
     /// exclusions are tested relative to. "" when unknown.
     fn event_cwd(self, data: &Value) -> String {
         match self {
-            // Cursor reports its workspace roots instead of a `cwd`; the first
+            // Grok Build reports its workspace roots instead of a `cwd`; the first
             // root is the event's working directory.
             Agent::Cursor => data
                 .get("workspace_roots")
@@ -321,7 +322,7 @@ impl Agent {
                 }
             }
             // No range ever seen from these three: Copilot CLI's `view` carries
-            // only `path`, Cursor's Read has no range keys, and Codex shells out.
+            // only `path`, Grok Build's Read has no range keys, and Codex shells out.
             //
             // Junie is here for a different reason: its ranged reader `open`
             // reaches a hook as Claude's `Read` and carries `file_path` with an
@@ -385,7 +386,7 @@ impl Payload {
     /// line, `tool_response` holds the original file and the diff. The edit tools
     /// of Codex 0.170, Copilot CLI 1.0.104, Vibe 2.25.1 and Kiro CLI 2.24 send the
     /// hook the status line the model gets, so there is no file content to scan.
-    /// Cursor and VS Code edit payloads are not captured.
+    /// Grok Build and VS Code edit payloads are not captured.
     pub fn is_file_change(&self) -> bool {
         self.agent == Agent::Claude
             && self.event_type == EventType::PostToolUse
@@ -413,7 +414,7 @@ const READ_PATH_KEYS: &[&str] = &["file_path", "filePath", "path", "target_file"
 
 fn event_type_from_name(name: &str) -> EventType {
     match name.to_lowercase().as_str() {
-        // Copilot CLI's and Cursor's spellings of the prompt event.
+        // Copilot CLI's and Grok Build's spellings of the prompt event.
         "userpromptsubmit" | "userpromptsubmitted" | "beforesubmitprompt" => EventType::UserPrompt,
         // "pre_tool"/"post_tool" are Vibe's spelling. Its "post_agent" is
         // deliberately absent: it falls through to EventType::Other, which
