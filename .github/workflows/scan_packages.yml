@@ -60,7 +60,10 @@ jobs:
           install -m 0755 /tmp/grype /usr/local/bin/grype
 
       - name: Update Grype vulnerability database
-        # Before the scan, so a failing scan on main still saves the database below.
+        # Only on a miss: db update fails when the update check fails, while the scan
+        # falls back to a valid cached database. Before the scan, so a failing scan on
+        # main still saves the database below.
+        if: steps.grype-db-cache.outputs.cache-hit != 'true'
         run: grype db update
 
       - name: Save Grype vulnerability database
