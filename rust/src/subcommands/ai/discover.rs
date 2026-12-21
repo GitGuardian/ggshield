@@ -403,7 +403,7 @@ impl ServerSummary {
 
 /// The hook status that the summary shows for `agent`.
 fn hook_status(agent: Agent, home: &Path, command: Option<&HookCommand>) -> String {
-    if agent.hooks_disabled_reason(home).is_some() {
+    if agent.hooks_disabled_reason(home, None).is_some() {
         return "disabled".to_owned();
     }
     agent.hook_file_status(home, command).state.to_string()

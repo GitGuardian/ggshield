@@ -5,6 +5,9 @@
 //! `dispatch` breaks every ggshield command, not just the hook. See
 //! `doc/dev/os-packages.md`.
 
+// Parts of `ai_agent` are used by `machine doctor` only, which is built with the
+// `machine-doctor` feature only.
+#[cfg_attr(not(feature = "machine-doctor"), allow(dead_code, unused_imports))]
 mod ai_agent;
 mod ai_discovery;
 mod cache;
