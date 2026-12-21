@@ -3,7 +3,7 @@
     {
       "hook_status": "not configured",
       "hooks_installed": false,
-      "name": "Cursor"
+      "name": "Grok Build"
     }
   ],
   "history": {
@@ -14,7 +14,7 @@
   "servers": [
     {
       "agents": [
-        "Cursor"
+        "Grok Build"
       ],
       "installed_globally": true,
       "name": "Acme Tools",
@@ -22,7 +22,7 @@
     },
     {
       "agents": [
-        "Cursor"
+        "Grok Build"
       ],
       "installed_globally": true,
       "name": "Sentry",
@@ -30,7 +30,7 @@
     },
     {
       "agents": [
-        "Cursor"
+        "Grok Build"
       ],
       "installed_globally": true,
       "name": "notes",
