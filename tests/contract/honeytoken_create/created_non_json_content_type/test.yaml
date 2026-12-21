@@ -1,0 +1,6 @@
+# A 201 whose body is a honeytoken but whose content type is not JSON: the
+# Rust command reads the body and prints the token. Python reported an error
+# and exit code 128, and the created token was lost; the difference is
+# accepted, so this case is recorded from Rust.
+command: [honeytoken, create, --type, AWS, --name, contract-honeytoken]
+record_api: false

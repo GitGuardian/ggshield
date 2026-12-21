@@ -1,0 +1,4 @@
+# --instance is an option of ggshield, not of create: after create it is a
+# usage error and no request is sent.
+command: [honeytoken, create, --type, AWS, --instance, https://gg.example.com]
+record_api: false

@@ -2,11 +2,7 @@
 //! for, and whether the process runs as root.
 
 use std::collections::HashSet;
-#[cfg(unix)]
-use std::ffi::CString;
 use std::fs::canonicalize;
-#[cfg(unix)]
-use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
 use gg_fs::locations::{Dir, Locations};
@@ -14,6 +10,7 @@ use gg_machine_info::{Hostname, MachineId, User};
 use gitguardian_api::api::v1::endpoint_deployment::MachineInfo;
 
 use crate::error::{Cause, Error};
+use crate::utils::{FileAccess, has_access};
 
 /// The directories under which homes of people, rather than of services, are.
 const USER_HOME_ROOTS: [&str; 7] = [
@@ -125,7 +122,7 @@ fn user_homes() -> Vec<Target> {
         let (Some(name), Some(home), Some(uid)) = (user.name, user.home, user.uid) else {
             continue;
         };
-        if !home.is_dir() || !is_readable(&home) {
+        if !home.is_dir() || !has_access(&home, FileAccess::Read) {
             continue;
         }
         // Root, a home under a usual root of user homes, or a user id from 500 with
@@ -157,18 +154,4 @@ fn is_login_shell(shell: &Path) -> bool {
         && !shell.ends_with("/nologin")
         && !shell.ends_with("/false")
         && shell != "/bin/sync"
-}
-
-#[cfg(unix)]
-fn is_readable(path: &Path) -> bool {
-    let Ok(path) = CString::new(path.as_os_str().as_bytes()) else {
-        return false;
-    };
-    // SAFETY: the path is NUL-terminated.
-    unsafe { libc::access(path.as_ptr(), libc::R_OK) == 0 }
-}
-
-#[cfg(windows)]
-fn is_readable(_path: &Path) -> bool {
-    true
 }

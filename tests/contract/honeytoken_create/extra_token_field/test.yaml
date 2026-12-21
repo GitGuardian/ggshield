@@ -1,0 +1,4 @@
+# Every field of the token in the answer is printed, also one beyond
+# access_token_id and secret_key.
+command: [honeytoken, create, --type, AWS, --name, contract-honeytoken]
+record_api: false
