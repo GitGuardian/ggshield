@@ -29,17 +29,16 @@ jobs:
   rust:
     name: Rust (${{ matrix.os }})
     if: github.event.pull_request.draft != true
-    # The AI hook equivalence job in ci.yml only runs cargo on ubuntu, so the
-    # platform-specific code -- the three keychain readers and the Windows
-    # config dir -- is never clippy'd or tested. This job builds and tests the
-    # crate on each OS so that code cannot rot silently.
+    # The AI hook equivalence job in ci.yml runs the same clippy and cargo test
+    # on ubuntu-22.04. This job covers the other OSes, so the platform-specific
+    # code (the keychain readers and the Windows config dir) cannot rot silently.
     runs-on: ${{ matrix.os }}
     permissions:
       contents: read
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-22.04, macos-26, windows-2022]
+        os: [macos-26, windows-2022]
     defaults:
       run:
         working-directory: rust

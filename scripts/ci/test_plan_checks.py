@@ -471,7 +471,7 @@ def test_abbreviated_sha_is_rejected(repo):
 def test_input_digest_follows_inputs_only(repo):
     path, base = repo
     by_id = {c.id: c for c in pc.CHECKS}
-    rust, build = by_id["rust/rust/ubuntu-22.04"], by_id["ci/build/ubuntu-22.04/py3.9"]
+    rust, build = by_id["rust/rust/macos-26"], by_id["ci/build/ubuntu-22.04/py3.9"]
     docs = write(path, {"doc/a.md": "changed\n"})
     code = write(path, {"ggshield/core/a.py": "b = 2\n"})
     assert pc.input_digest(path, base, rust) == pc.input_digest(path, code, rust)

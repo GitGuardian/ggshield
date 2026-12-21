@@ -93,6 +93,8 @@ MOVED = [
         "Compare against the Python hook",
         r"ci/ai_hook_equivalence_shards/\d+",
     ),
+    (r"Rust \(ubuntu-22\.04\)", "Lint", "ci/ai_hook_equivalence"),
+    (r"Rust \(ubuntu-22\.04\)", "Test", "ci/ai_hook_equivalence"),
 ]
 
 # Legacy jobs that pull requests skip: their failures surface on main, tags and releases
