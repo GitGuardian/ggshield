@@ -53,13 +53,18 @@ def register_endpoint(
     worker = threading.Thread(target=run, daemon=True)
     worker.start()
     try:
-        return results.get(timeout=max(0.0, deadline - time.monotonic()))
+        return results.get(timeout=max(0.0, _time_left(deadline)))
     except queue.Empty:
         return "warning: endpoint registration timed out"
 
 
+def _time_left(deadline: float) -> float:
+    # (t + budget) - t can round above the budget when the clock returns t twice.
+    return min(_REGISTRATION_BUDGET, deadline - time.monotonic())
+
+
 def _remaining(deadline: float) -> float:
-    remaining = deadline - time.monotonic()
+    remaining = _time_left(deadline)
     if remaining <= 0:
         raise TimeoutError
     return remaining
