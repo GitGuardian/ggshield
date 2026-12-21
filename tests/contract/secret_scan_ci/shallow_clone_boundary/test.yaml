@@ -1,0 +1,22 @@
+# A push on GitLab in a shallow clone (depth 2), where CI_COMMIT_BEFORE_SHA is
+# the shallow boundary: CI_COMMIT_BEFORE_SHA~1 is not in the clone, yet both
+# commits of the clone are scanned. Git shows the boundary commit without its
+# parent, so it adds every file of its tree.
+setup:
+  - [git, init, -q]
+  - [git, init, -q, --bare, '{{tmp}}/remote.git']
+  - [git, remote, add, origin, '{{tmp}}/remote.git']
+  - [git, add, notes.txt]
+  - [git, commit, -q, -m, base]
+  - [git, add, CHANGELOG.md]
+  - [git, commit, -q, -m, add changelog]
+  - [git, add, config.env]
+  - [git, commit, -q, -m, add config]
+  - [git, push, -q, origin, main]
+  - [git, clone, -q, --no-local, --depth, '2', '{{tmp}}/remote.git', clone]
+cwd: clone
+env:
+  GITLAB_CI: 'true'
+  CI_COMMIT_BEFORE_SHA: ce908546194ff0aecb30481c8c148b378a644442
+  CI_COMMIT_SHA: db1f1e9e5106a08503f66ee9b5e1fd179cee0d9c
+command: [secret, scan, ci, --verbose]

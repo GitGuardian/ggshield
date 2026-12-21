@@ -1,0 +1,16 @@
+# The API answers after the timeout (GITGUARDIAN_API_TIMEOUT, 1 second):
+# the request is not sent again, and the timeout is reported.
+command:
+  [
+    honeytoken,
+    create-with-context,
+    --type,
+    AWS,
+    --name,
+    contract-honeytoken,
+    --language,
+    python,
+  ]
+env:
+  GITGUARDIAN_API_TIMEOUT: '1'
+record_api: false

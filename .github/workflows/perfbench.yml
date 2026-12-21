@@ -27,7 +27,7 @@ concurrency:
 permissions: {}
 
 env:
-  UV_VERSION: 0.10.8
+  UV_VERSION: 0.13.12
   DEFAULT_PYTHON_VERSION: '3.10'
 
 jobs:

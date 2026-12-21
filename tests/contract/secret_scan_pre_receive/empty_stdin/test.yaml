@@ -1,0 +1,13 @@
+# No refs on stdin: the command fails and says the input is invalid.
+# GITGUARDIAN_TIMEOUT=0: the scan must not depend on the speed of the machine.
+setup:
+  - [git, init, -q]
+  - [git, add, notes.txt]
+  - [git, commit, -q, -m, base]
+  - [git, checkout, -q, --detach]
+  - [git, add, config.env]
+  - [git, commit, -q, -m, add config]
+env:
+  GITGUARDIAN_TIMEOUT: '0'
+command: [secret, scan, pre-receive]
+stdin: ''

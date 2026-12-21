@@ -1,0 +1,13 @@
+# A 400 for an unknown language: its detail is printed.
+command:
+  [
+    honeytoken,
+    create-with-context,
+    --type,
+    AWS,
+    --name,
+    contract-honeytoken,
+    --language,
+    non_existing_language,
+  ]
+record_api: false

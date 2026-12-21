@@ -1,4 +1,5 @@
 pub mod ai_hook;
+pub mod ci;
 pub mod commit_range;
 pub mod config;
 pub mod docset;
@@ -12,6 +13,7 @@ use crate::config::{Setting, Sources};
 use crate::error::Error;
 use crate::exit_code::{ExitCode, ExitCodePolicy, Failure};
 use crate::subcommands::build_config_and_services;
+use crate::subcommands::secret::scan::ci::SecretScanCiArgs;
 use crate::subcommands::secret::scan::config::SecretScanArgs;
 use crate::subcommands::secret::scan::docset::SecretScanDocsetArgs;
 use crate::subcommands::secret::scan::pre_commit::SecretScanPreCommitArgs;
@@ -35,6 +37,7 @@ pub struct SecretScanCommand {
 /// The subcommands of `ggshield secret scan`.
 #[derive(Debug, Subcommand)]
 pub enum SecretScanSubcommand {
+    Ci(SecretScanCiArgs),
     /// Scan docset JSONL files.
     ///
     /// The JSONL files must be formatted using the ["Docset" format][1].
@@ -57,6 +60,7 @@ pub fn run(
         Err(error) => return ExitCodePolicy::default().apply(Err(error)),
     };
     let policy = match &command.command {
+        SecretScanSubcommand::Ci(args) => args.fail_on_server_error.exit_code_policy(&sources),
         SecretScanSubcommand::Docset(_) => ExitCodePolicy::new(&sources),
         SecretScanSubcommand::PreCommit(args) => {
             args.fail_on_server_error.exit_code_policy(&sources)
@@ -92,6 +96,14 @@ fn run_command(
         command,
     } = command;
     let result = match command {
+        SecretScanSubcommand::Ci(_) => ci::run(
+            scan_args,
+            sources,
+            config,
+            &services,
+            command_info,
+            fail_on_server_error,
+        ),
         SecretScanSubcommand::Docset(args) => {
             docset::run(args, scan_args, sources, config, &services, command_info)
         }

@@ -24,7 +24,7 @@ from typing import Dict, FrozenSet, List, Optional, Sequence, Set, Tuple
 
 SCHEMA_VERSION = 1
 # Bump on any change to CHECKS or RULES: baseline evidence records it.
-POLICY_VERSION = 3
+POLICY_VERSION = 4
 FORCE_FULL_LABEL = "ci:full"
 
 # Rule groups value meaning "plan the full suite".
@@ -195,8 +195,7 @@ def _inventory() -> List[Check]:
         f"{pkg}/build_os_packages/{r}" for r in ("ubuntu-22.04", "ubuntu-24.04-arm")
     )
     other_builds = tuple(
-        f"{pkg}/build_macos_windows_packages/{r}"
-        for r in ("windows-2022", "macos-15-intel", "macos-26")
+        f"{pkg}/build_macos_windows_packages/{r}" for r in ("windows-2022", "macos-26")
     )
     checks.append(
         Check(

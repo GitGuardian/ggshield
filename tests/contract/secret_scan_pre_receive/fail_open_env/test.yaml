@@ -1,0 +1,19 @@
+# Same as fail_open_flag, set with GITGUARDIAN_FAIL_ON_SERVER_ERROR=false.
+# GITGUARDIAN_TIMEOUT=0: the scan must not depend on the speed of the machine.
+# The error names the port of the mock: stderr is checked with contains.
+# stdout is blank: Python prints a blank line before the error.
+setup:
+  - [git, init, -q]
+  - [git, add, notes.txt]
+  - [git, commit, -q, -m, base]
+  - [git, checkout, -q, --detach]
+  - [git, add, config.env]
+  - [git, commit, -q, -m, add config]
+env:
+  GITGUARDIAN_FAIL_ON_SERVER_ERROR: 'false'
+  GITGUARDIAN_TIMEOUT: '0'
+command: [secret, scan, pre-receive]
+stdin: |
+  6eaad3d9b1268c8baa4ae402594ddd467d48f700 059f25fbc8057f313711cf6cdd42666ffcab77a9 refs/heads/main
+# api_calls.yaml is hand-written: the real API never gives this answer to a valid key.
+record_api: false

@@ -33,13 +33,19 @@ Files the command writes are found by comparing the sandbox before and after
 the run (the cache folder is left out). In a `.git` folder, only `config` and
 `hooks/` are compared: the index, logs and refs change whenever git runs. A `.git` folder is stored as `_git` under
 `expected/files/`, since git refuses to track a path containing `.git`. Files it deletes are listed in
-`expected.yaml` under `deleted_files`. Only text files are supported: a command
-that writes a binary file fails the test (no ported command does).
+`expected.yaml` under `deleted_files`.
+Symbolic links are left out of the comparison: a file written through a link is
+reported at its target. Only text files are supported: a command
+that writes a binary file fails the test (no ported command does), unless the
+file is set to `bytes` (see below).
 For text files, `expected.yaml` lists a compare mode per file under `files:`,
 set by `--record`: `data` for `.yaml`, `.yml`, `.json` and `.toml` (parsed and compared
 as data, so formatting, key order and comments don't matter), `full` for the
 others (exact text, after placeholders). Change a mode by hand when needed (e.g.
-`full` to check a rewritten config keeps its comments); re-recording keeps it. The permissions of each written
+`full` to check a rewritten config keeps its comments); re-recording keeps it.
+`bytes`, set by hand before recording, compares the exact bytes written: line
+endings and encoding included (CRLF, cp1252), with no placeholders, so the file
+must not hold a sandbox path. The permissions of each written
 file are recorded under `file_modes` (`auth_config.yaml` must stay `'0600'`,
 it holds tokens); input files are copied as 0644 (0755 if executable) and the
 command runs with umask 022, so modes are the same on every machine. Modes are not checked on Windows.
@@ -48,7 +54,7 @@ command runs with umask 022, so modes are the same on every machine. Modes are n
 
 ```yaml
 command: [api-status, --json]
-setup: # optional; commands run in {{work}} before it (git only for now)
+setup: # optional; commands run in {{work}} before it: git, ln, chmod, mkfifo
   - [git, init]
 cwd: src # optional; folder of {{work}} the command runs in (relative, no placeholder); setup runs in {{work}}
 env: # optional; for the command only, not for setup; a null value unsets the variable
@@ -61,6 +67,15 @@ skip_on_windows: hidden prompts read the console on Windows # optional
 only_on_windows: click expands wildcards on Windows only # optional
 program: git # optional: runs `git <command>` instead of ggshield, see "Git hooks"
 ```
+
+Input folders hold regular files only. Setup steps make the rest: `ln -s`
+for a symbolic link, `mkfifo` for a FIFO, `chmod` for a read-only file or an
+unreadable folder. These exist on POSIX only, so a test that runs one needs
+`skip_on_windows`. A test with any `chmod` step is skipped as root, which
+permissions don't restrict. Files must stay readable, since the harness
+compares them: make a file read-only, or a folder unreadable, but not a file.
+Whatever happens in the run, the harness then gives folders their owner
+permissions back, so the sandbox can be inspected and removed.
 
 Placeholders, replaced as plain text in the command, env, stdin and text files
 of `work/`, and turned back into placeholders in the outputs: `{{work}}`,
@@ -144,6 +159,11 @@ on all three.
 - Tests with `record_api: false` keep their hand-written `api_calls.yaml`
   (error answers the real API never gives a valid key: 401, 403, an HTML
   page): `--record-api` records their expected output like `--record`.
+- A `delay: <seconds>` on an answer, written by hand, makes the mock wait that
+  long before answering: set the command's timeout below it
+  (`GITGUARDIAN_API_TIMEOUT`) to test what happens when the API is too slow.
+  A request that comes again (a retry) fails the test, as any extra call does.
+  `--record-api` records no delay: keep it in a test with `record_api: false`.
 
 `--impl=rust` runs `rust/target/release/ggshield` (or `--rust-bin`).
 

@@ -1,0 +1,9 @@
+exit_code:
+- 1
+- 128
+stdout:
+  matches:
+  - ''
+stderr:
+  contains:
+  - aws_config.py

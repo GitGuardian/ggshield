@@ -1,0 +1,4072 @@
+{
+  "/repos/GitGuardian/ggshield/actions/runs/50062326854/jobs?filter=all&per_page=100": {
+    "data": {
+      "jobs": [
+        {
+          "completed_at": "2026-12-17T13:24:31Z",
+          "conclusion": "success",
+          "created_at": "2026-12-17T13:19:43Z",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50062326854/job/154336069202",
+          "id": 154336069202,
+          "labels": ["windows-latest"],
+          "name": "wheel windows-amd64",
+          "run_attempt": 1,
+          "runner_name": "GitHub Actions 1000374076",
+          "started_at": "2026-12-17T13:19:45Z",
+          "status": "completed",
+          "steps": [
+            {
+              "completed_at": "2026-12-17T13:19:46Z",
+              "conclusion": "success",
+              "name": "Set up job",
+              "number": 1,
+              "started_at": "2026-12-17T13:19:46Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:19:53Z",
+              "conclusion": "success",
+              "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+              "number": 2,
+              "started_at": "2026-12-17T13:19:46Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:24:27Z",
+              "conclusion": "success",
+              "name": "Run ./.github/actions/build-wheel",
+              "number": 3,
+              "started_at": "2026-12-17T13:19:53Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:24:27Z",
+              "conclusion": "success",
+              "name": "Post Run ./.github/actions/build-wheel",
+              "number": 5,
+              "started_at": "2026-12-17T13:24:27Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:24:29Z",
+              "conclusion": "success",
+              "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+              "number": 6,
+              "started_at": "2026-12-17T13:24:27Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:24:29Z",
+              "conclusion": "success",
+              "name": "Complete job",
+              "number": 7,
+              "started_at": "2026-12-17T13:24:29Z"
+            }
+          ]
+        },
+        {
+          "completed_at": "2026-12-17T13:30:04Z",
+          "conclusion": "success",
+          "created_at": "2026-12-17T13:19:43Z",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50062326854/job/154336069581",
+          "id": 154336069581,
+          "labels": ["macos-26"],
+          "name": "wheel macos-universal2",
+          "run_attempt": 1,
+          "runner_name": "GitHub Actions 1000374067",
+          "started_at": "2026-12-17T13:19:48Z",
+          "status": "completed",
+          "steps": [
+            {
+              "completed_at": "2026-12-17T13:19:50Z",
+              "conclusion": "success",
+              "name": "Set up job",
+              "number": 1,
+              "started_at": "2026-12-17T13:19:49Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:19:54Z",
+              "conclusion": "success",
+              "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+              "number": 2,
+              "started_at": "2026-12-17T13:19:50Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:29:57Z",
+              "conclusion": "success",
+              "name": "Run ./.github/actions/build-wheel",
+              "number": 3,
+              "started_at": "2026-12-17T13:19:54Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:29:57Z",
+              "conclusion": "success",
+              "name": "Post Run ./.github/actions/build-wheel",
+              "number": 5,
+              "started_at": "2026-12-17T13:29:57Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:29:58Z",
+              "conclusion": "success",
+              "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+              "number": 6,
+              "started_at": "2026-12-17T13:29:57Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:30:02Z",
+              "conclusion": "success",
+              "name": "Complete job",
+              "number": 7,
+              "started_at": "2026-12-17T13:29:58Z"
+            }
+          ]
+        },
+        {
+          "completed_at": "2026-12-17T13:27:30Z",
+          "conclusion": "success",
+          "created_at": "2026-12-17T13:19:43Z",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50062326854/job/154336069696",
+          "id": 154336069696,
+          "labels": ["ubuntu-latest"],
+          "name": "wheel musllinux_1_2_x86_64",
+          "run_attempt": 1,
+          "runner_name": "GitHub Actions 1000374069",
+          "started_at": "2026-12-17T13:19:45Z",
+          "status": "completed",
+          "steps": [
+            {
+              "completed_at": "2026-12-17T13:19:47Z",
+              "conclusion": "success",
+              "name": "Set up job",
+              "number": 1,
+              "started_at": "2026-12-17T13:19:46Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:19:48Z",
+              "conclusion": "success",
+              "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+              "number": 2,
+              "started_at": "2026-12-17T13:19:47Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:27:27Z",
+              "conclusion": "success",
+              "name": "Build, relabel and smoke test the wheel in musllinux_1_2_x86_64",
+              "number": 3,
+              "started_at": "2026-12-17T13:19:48Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:27:28Z",
+              "conclusion": "success",
+              "name": "Run actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+              "number": 4,
+              "started_at": "2026-12-17T13:27:27Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:27:28Z",
+              "conclusion": "success",
+              "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+              "number": 8,
+              "started_at": "2026-12-17T13:27:28Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:27:28Z",
+              "conclusion": "success",
+              "name": "Complete job",
+              "number": 9,
+              "started_at": "2026-12-17T13:27:28Z"
+            }
+          ]
+        },
+        {
+          "completed_at": "2026-12-17T13:26:26Z",
+          "conclusion": "success",
+          "created_at": "2026-12-17T13:19:43Z",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50062326854/job/154336069761",
+          "id": 154336069761,
+          "labels": ["ubuntu-24.04-arm"],
+          "name": "wheel musllinux_1_2_aarch64",
+          "run_attempt": 1,
+          "runner_name": "GitHub Actions 1000374071",
+          "started_at": "2026-12-17T13:19:48Z",
+          "status": "completed",
+          "steps": [
+            {
+              "completed_at": "2026-12-17T13:19:49Z",
+              "conclusion": "success",
+              "name": "Set up job",
+              "number": 1,
+              "started_at": "2026-12-17T13:19:49Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:19:50Z",
+              "conclusion": "success",
+              "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+              "number": 2,
+              "started_at": "2026-12-17T13:19:49Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:26:22Z",
+              "conclusion": "success",
+              "name": "Build, relabel and smoke test the wheel in musllinux_1_2_aarch64",
+              "number": 3,
+              "started_at": "2026-12-17T13:19:50Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:26:24Z",
+              "conclusion": "success",
+              "name": "Run actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+              "number": 4,
+              "started_at": "2026-12-17T13:26:22Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:26:24Z",
+              "conclusion": "success",
+              "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+              "number": 8,
+              "started_at": "2026-12-17T13:26:24Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:26:24Z",
+              "conclusion": "success",
+              "name": "Complete job",
+              "number": 9,
+              "started_at": "2026-12-17T13:26:24Z"
+            }
+          ]
+        },
+        {
+          "completed_at": "2026-12-17T13:23:30Z",
+          "conclusion": "success",
+          "created_at": "2026-12-17T13:19:43Z",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50062326854/job/154336069788",
+          "id": 154336069788,
+          "labels": ["ubuntu-latest"],
+          "name": "wheel manylinux2014_x86_64",
+          "run_attempt": 1,
+          "runner_name": "GitHub Actions 1000374070",
+          "started_at": "2026-12-17T13:19:46Z",
+          "status": "completed",
+          "steps": [
+            {
+              "completed_at": "2026-12-17T13:19:48Z",
+              "conclusion": "success",
+              "name": "Set up job",
+              "number": 1,
+              "started_at": "2026-12-17T13:19:47Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:19:49Z",
+              "conclusion": "success",
+              "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+              "number": 2,
+              "started_at": "2026-12-17T13:19:48Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:23:26Z",
+              "conclusion": "success",
+              "name": "Build, relabel and smoke test the wheel in manylinux2014_x86_64",
+              "number": 3,
+              "started_at": "2026-12-17T13:19:49Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:23:28Z",
+              "conclusion": "success",
+              "name": "Run actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+              "number": 4,
+              "started_at": "2026-12-17T13:23:26Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:23:28Z",
+              "conclusion": "success",
+              "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+              "number": 8,
+              "started_at": "2026-12-17T13:23:28Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:23:28Z",
+              "conclusion": "success",
+              "name": "Complete job",
+              "number": 9,
+              "started_at": "2026-12-17T13:23:28Z"
+            }
+          ]
+        },
+        {
+          "completed_at": "2026-12-17T13:24:11Z",
+          "conclusion": "success",
+          "created_at": "2026-12-17T13:19:43Z",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50062326854/job/154336069871",
+          "id": 154336069871,
+          "labels": ["ubuntu-24.04-arm"],
+          "name": "wheel manylinux2014_aarch64",
+          "run_attempt": 1,
+          "runner_name": "GitHub Actions 1000374072",
+          "started_at": "2026-12-17T13:19:48Z",
+          "status": "completed",
+          "steps": [
+            {
+              "completed_at": "2026-12-17T13:19:49Z",
+              "conclusion": "success",
+              "name": "Set up job",
+              "number": 1,
+              "started_at": "2026-12-17T13:19:49Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:19:51Z",
+              "conclusion": "success",
+              "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+              "number": 2,
+              "started_at": "2026-12-17T13:19:49Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:24:08Z",
+              "conclusion": "success",
+              "name": "Build, relabel and smoke test the wheel in manylinux2014_aarch64",
+              "number": 3,
+              "started_at": "2026-12-17T13:19:51Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:24:09Z",
+              "conclusion": "success",
+              "name": "Run actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+              "number": 4,
+              "started_at": "2026-12-17T13:24:08Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:24:09Z",
+              "conclusion": "success",
+              "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+              "number": 8,
+              "started_at": "2026-12-17T13:24:09Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:24:09Z",
+              "conclusion": "success",
+              "name": "Complete job",
+              "number": 9,
+              "started_at": "2026-12-17T13:24:09Z"
+            }
+          ]
+        },
+        {
+          "completed_at": "2026-12-17T13:19:43Z",
+          "conclusion": "skipped",
+          "created_at": "2026-12-17T13:19:44Z",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50062326854/job/154336072027",
+          "id": 154336072027,
+          "labels": ["ubuntu-latest"],
+          "name": "sdist",
+          "run_attempt": 1,
+          "runner_name": null,
+          "started_at": "2026-12-17T13:19:44Z",
+          "status": "completed",
+          "steps": []
+        },
+        {
+          "completed_at": "2026-12-17T13:19:43Z",
+          "conclusion": "skipped",
+          "created_at": "2026-12-17T13:19:44Z",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50062326854/job/154336072678",
+          "id": 154336072678,
+          "labels": [],
+          "name": "from sdist (${{ matrix.case }})",
+          "run_attempt": 1,
+          "runner_name": null,
+          "started_at": "2026-12-17T13:19:44Z",
+          "status": "completed",
+          "steps": []
+        }
+      ],
+      "total_count": 8
+    },
+    "next": null
+  },
+  "/repos/GitGuardian/ggshield/actions/runs/50062326967/jobs?filter=all&per_page=100": {
+    "data": {
+      "jobs": [
+        {
+          "completed_at": "2026-12-17T13:24:23Z",
+          "conclusion": "success",
+          "created_at": "2026-12-17T13:19:43Z",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50062326967/job/154336070031",
+          "id": 154336070031,
+          "labels": ["ubuntu-22.04"],
+          "name": "Test GitHub action for `secret scan`",
+          "run_attempt": 1,
+          "runner_name": "GitHub Actions 1000374075",
+          "started_at": "2026-12-17T13:19:52Z",
+          "status": "completed",
+          "steps": [
+            {
+              "completed_at": "2026-12-17T13:19:54Z",
+              "conclusion": "success",
+              "name": "Set up job",
+              "number": 1,
+              "started_at": "2026-12-17T13:19:53Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:19:58Z",
+              "conclusion": "success",
+              "name": "Checkout",
+              "number": 2,
+              "started_at": "2026-12-17T13:19:54Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:24:21Z",
+              "conclusion": "success",
+              "name": "Scan commits for hardcoded secrets",
+              "number": 3,
+              "started_at": "2026-12-17T13:19:58Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:24:21Z",
+              "conclusion": "success",
+              "name": "Post Checkout",
+              "number": 6,
+              "started_at": "2026-12-17T13:24:21Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:24:21Z",
+              "conclusion": "success",
+              "name": "Complete job",
+              "number": 7,
+              "started_at": "2026-12-17T13:24:21Z"
+            }
+          ]
+        },
+        {
+          "completed_at": "2026-12-17T13:37:49Z",
+          "conclusion": "success",
+          "created_at": "2026-12-17T13:19:44Z",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50062326967/job/154336070559",
+          "id": 154336070559,
+          "labels": ["macos-26"],
+          "name": "Build and Test (macos-26, 3.13)",
+          "run_attempt": 1,
+          "runner_name": "GitHub Actions 1000374068",
+          "started_at": "2026-12-17T13:19:48Z",
+          "status": "completed",
+          "steps": [
+            {
+              "completed_at": "2026-12-17T13:19:53Z",
+              "conclusion": "success",
+              "name": "Set up job",
+              "number": 1,
+              "started_at": "2026-12-17T13:19:49Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:19:57Z",
+              "conclusion": "success",
+              "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+              "number": 2,
+              "started_at": "2026-12-17T13:19:53Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:20:06Z",
+              "conclusion": "success",
+              "name": "Install uv and set the Python version",
+              "number": 3,
+              "started_at": "2026-12-17T13:19:57Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:20:07Z",
+              "conclusion": "success",
+              "name": "Install dependencies",
+              "number": 4,
+              "started_at": "2026-12-17T13:20:06Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:20:07Z",
+              "conclusion": "skipped",
+              "name": "Override base Docker image used for functional tests on Windows",
+              "number": 5,
+              "started_at": "2026-12-17T13:20:07Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:20:19Z",
+              "conclusion": "success",
+              "name": "Restore the Rust build cache",
+              "number": 6,
+              "started_at": "2026-12-17T13:20:07Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:26:26Z",
+              "conclusion": "success",
+              "name": "Ensure a clean package installation",
+              "number": 7,
+              "started_at": "2026-12-17T13:20:19Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:26:26Z",
+              "conclusion": "skipped",
+              "name": "Save the Rust build cache",
+              "number": 8,
+              "started_at": "2026-12-17T13:26:26Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:29:17Z",
+              "conclusion": "success",
+              "name": "Run unit tests",
+              "number": 9,
+              "started_at": "2026-12-17T13:26:26Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:29:20Z",
+              "conclusion": "success",
+              "name": "Gather coverage report",
+              "number": 10,
+              "started_at": "2026-12-17T13:29:17Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:29:25Z",
+              "conclusion": "success",
+              "name": "Run codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5",
+              "number": 11,
+              "started_at": "2026-12-17T13:29:20Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:29:55Z",
+              "conclusion": "success",
+              "name": "Run functional tests (non-API)",
+              "number": 12,
+              "started_at": "2026-12-17T13:29:25Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:37:35Z",
+              "conclusion": "success",
+              "name": "Run contract tests (Rust)",
+              "number": 13,
+              "started_at": "2026-12-17T13:29:55Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:37:36Z",
+              "conclusion": "success",
+              "name": "Post Install uv and set the Python version",
+              "number": 25,
+              "started_at": "2026-12-17T13:37:35Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:37:36Z",
+              "conclusion": "success",
+              "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+              "number": 26,
+              "started_at": "2026-12-17T13:37:36Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:37:45Z",
+              "conclusion": "success",
+              "name": "Complete job",
+              "number": 27,
+              "started_at": "2026-12-17T13:37:36Z"
+            }
+          ]
+        },
+        {
+          "completed_at": "2026-12-17T13:27:46Z",
+          "conclusion": "success",
+          "created_at": "2026-12-17T13:19:44Z",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50062326967/job/154336070666",
+          "id": 154336070666,
+          "labels": ["ubuntu-22.04"],
+          "name": "Build and Test (ubuntu-22.04, 3.10)",
+          "run_attempt": 1,
+          "runner_name": "GitHub Actions 1000374085",
+          "started_at": "2026-12-17T13:23:10Z",
+          "status": "completed",
+          "steps": [
+            {
+              "completed_at": "2026-12-17T13:23:14Z",
+              "conclusion": "success",
+              "name": "Set up job",
+              "number": 1,
+              "started_at": "2026-12-17T13:23:11Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:23:15Z",
+              "conclusion": "success",
+              "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+              "number": 2,
+              "started_at": "2026-12-17T13:23:14Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:23:24Z",
+              "conclusion": "success",
+              "name": "Install uv and set the Python version",
+              "number": 3,
+              "started_at": "2026-12-17T13:23:15Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:23:25Z",
+              "conclusion": "success",
+              "name": "Install dependencies",
+              "number": 4,
+              "started_at": "2026-12-17T13:23:24Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:23:25Z",
+              "conclusion": "skipped",
+              "name": "Override base Docker image used for functional tests on Windows",
+              "number": 5,
+              "started_at": "2026-12-17T13:23:25Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:23:32Z",
+              "conclusion": "success",
+              "name": "Restore the Rust build cache",
+              "number": 6,
+              "started_at": "2026-12-17T13:23:25Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:25:48Z",
+              "conclusion": "success",
+              "name": "Ensure a clean package installation",
+              "number": 7,
+              "started_at": "2026-12-17T13:23:32Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:25:48Z",
+              "conclusion": "skipped",
+              "name": "Save the Rust build cache",
+              "number": 8,
+              "started_at": "2026-12-17T13:25:48Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:27:11Z",
+              "conclusion": "success",
+              "name": "Run unit tests",
+              "number": 9,
+              "started_at": "2026-12-17T13:25:48Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:27:13Z",
+              "conclusion": "success",
+              "name": "Gather coverage report",
+              "number": 10,
+              "started_at": "2026-12-17T13:27:11Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:27:17Z",
+              "conclusion": "success",
+              "name": "Run codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5",
+              "number": 11,
+              "started_at": "2026-12-17T13:27:13Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:27:43Z",
+              "conclusion": "success",
+              "name": "Run functional tests (non-API)",
+              "number": 12,
+              "started_at": "2026-12-17T13:27:17Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:27:43Z",
+              "conclusion": "skipped",
+              "name": "Run contract tests (Rust)",
+              "number": 13,
+              "started_at": "2026-12-17T13:27:43Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:27:44Z",
+              "conclusion": "success",
+              "name": "Post Install uv and set the Python version",
+              "number": 25,
+              "started_at": "2026-12-17T13:27:43Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:27:44Z",
+              "conclusion": "success",
+              "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+              "number": 26,
+              "started_at": "2026-12-17T13:27:44Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:27:44Z",
+              "conclusion": "success",
+              "name": "Complete job",
+              "number": 27,
+              "started_at": "2026-12-17T13:27:44Z"
+            }
+          ]
+        },
+        {
+          "completed_at": "2026-12-17T13:29:19Z",
+          "conclusion": "success",
+          "created_at": "2026-12-17T13:19:44Z",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50062326967/job/154336070689",
+          "id": 154336070689,
+          "labels": ["ubuntu-22.04"],
+          "name": "Build and Test (ubuntu-22.04, 3.13)",
+          "run_attempt": 1,
+          "runner_name": "GitHub Actions 1000374081",
+          "started_at": "2026-12-17T13:20:03Z",
+          "status": "completed",
+          "steps": [
+            {
+              "completed_at": "2026-12-17T13:20:06Z",
+              "conclusion": "success",
+              "name": "Set up job",
+              "number": 1,
+              "started_at": "2026-12-17T13:20:04Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:20:08Z",
+              "conclusion": "success",
+              "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+              "number": 2,
+              "started_at": "2026-12-17T13:20:06Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:20:13Z",
+              "conclusion": "success",
+              "name": "Install uv and set the Python version",
+              "number": 3,
+              "started_at": "2026-12-17T13:20:08Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:20:15Z",
+              "conclusion": "success",
+              "name": "Install dependencies",
+              "number": 4,
+              "started_at": "2026-12-17T13:20:13Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:20:15Z",
+              "conclusion": "skipped",
+              "name": "Override base Docker image used for functional tests on Windows",
+              "number": 5,
+              "started_at": "2026-12-17T13:20:15Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:20:25Z",
+              "conclusion": "success",
+              "name": "Restore the Rust build cache",
+              "number": 6,
+              "started_at": "2026-12-17T13:20:15Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:22:37Z",
+              "conclusion": "success",
+              "name": "Ensure a clean package installation",
+              "number": 7,
+              "started_at": "2026-12-17T13:20:25Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:22:37Z",
+              "conclusion": "skipped",
+              "name": "Save the Rust build cache",
+              "number": 8,
+              "started_at": "2026-12-17T13:22:37Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:23:54Z",
+              "conclusion": "success",
+              "name": "Run unit tests",
+              "number": 9,
+              "started_at": "2026-12-17T13:22:37Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:23:56Z",
+              "conclusion": "success",
+              "name": "Gather coverage report",
+              "number": 10,
+              "started_at": "2026-12-17T13:23:54Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:24:00Z",
+              "conclusion": "success",
+              "name": "Run codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5",
+              "number": 11,
+              "started_at": "2026-12-17T13:23:56Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:24:33Z",
+              "conclusion": "success",
+              "name": "Run functional tests (non-API)",
+              "number": 12,
+              "started_at": "2026-12-17T13:24:00Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:29:15Z",
+              "conclusion": "success",
+              "name": "Run contract tests (Rust)",
+              "number": 13,
+              "started_at": "2026-12-17T13:24:33Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:29:15Z",
+              "conclusion": "success",
+              "name": "Post Install uv and set the Python version",
+              "number": 25,
+              "started_at": "2026-12-17T13:29:15Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:29:16Z",
+              "conclusion": "success",
+              "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+              "number": 26,
+              "started_at": "2026-12-17T13:29:15Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:29:16Z",
+              "conclusion": "success",
+              "name": "Complete job",
+              "number": 27,
+              "started_at": "2026-12-17T13:29:16Z"
+            }
+          ]
+        },
+        {
+          "completed_at": "2026-12-17T13:27:46Z",
+          "conclusion": "success",
+          "created_at": "2026-12-17T13:19:44Z",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50062326967/job/154336070707",
+          "id": 154336070707,
+          "labels": ["ubuntu-22.04"],
+          "name": "Build and Test (ubuntu-22.04, 3.12)",
+          "run_attempt": 1,
+          "runner_name": "GitHub Actions 1000374087",
+          "started_at": "2026-12-17T13:23:35Z",
+          "status": "completed",
+          "steps": [
+            {
+              "completed_at": "2026-12-17T13:23:38Z",
+              "conclusion": "success",
+              "name": "Set up job",
+              "number": 1,
+              "started_at": "2026-12-17T13:23:36Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:23:40Z",
+              "conclusion": "success",
+              "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+              "number": 2,
+              "started_at": "2026-12-17T13:23:38Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:23:45Z",
+              "conclusion": "success",
+              "name": "Install uv and set the Python version",
+              "number": 3,
+              "started_at": "2026-12-17T13:23:40Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:23:47Z",
+              "conclusion": "success",
+              "name": "Install dependencies",
+              "number": 4,
+              "started_at": "2026-12-17T13:23:45Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:23:47Z",
+              "conclusion": "skipped",
+              "name": "Override base Docker image used for functional tests on Windows",
+              "number": 5,
+              "started_at": "2026-12-17T13:23:47Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:23:55Z",
+              "conclusion": "success",
+              "name": "Restore the Rust build cache",
+              "number": 6,
+              "started_at": "2026-12-17T13:23:47Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:25:53Z",
+              "conclusion": "success",
+              "name": "Ensure a clean package installation",
+              "number": 7,
+              "started_at": "2026-12-17T13:23:55Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:25:53Z",
+              "conclusion": "skipped",
+              "name": "Save the Rust build cache",
+              "number": 8,
+              "started_at": "2026-12-17T13:25:53Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:27:11Z",
+              "conclusion": "success",
+              "name": "Run unit tests",
+              "number": 9,
+              "started_at": "2026-12-17T13:25:53Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:27:12Z",
+              "conclusion": "success",
+              "name": "Gather coverage report",
+              "number": 10,
+              "started_at": "2026-12-17T13:27:11Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:27:16Z",
+              "conclusion": "success",
+              "name": "Run codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5",
+              "number": 11,
+              "started_at": "2026-12-17T13:27:12Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:27:42Z",
+              "conclusion": "success",
+              "name": "Run functional tests (non-API)",
+              "number": 12,
+              "started_at": "2026-12-17T13:27:16Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:27:42Z",
+              "conclusion": "skipped",
+              "name": "Run contract tests (Rust)",
+              "number": 13,
+              "started_at": "2026-12-17T13:27:42Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:27:42Z",
+              "conclusion": "success",
+              "name": "Post Install uv and set the Python version",
+              "number": 25,
+              "started_at": "2026-12-17T13:27:42Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:27:42Z",
+              "conclusion": "success",
+              "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+              "number": 26,
+              "started_at": "2026-12-17T13:27:42Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:27:42Z",
+              "conclusion": "success",
+              "name": "Complete job",
+              "number": 27,
+              "started_at": "2026-12-17T13:27:42Z"
+            }
+          ]
+        },
+        {
+          "completed_at": "2026-12-17T13:32:42Z",
+          "conclusion": "success",
+          "created_at": "2026-12-17T13:19:44Z",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50062326967/job/154336070832",
+          "id": 154336070832,
+          "labels": ["ubuntu-22.04"],
+          "name": "Functional tests (API)",
+          "run_attempt": 1,
+          "runner_name": "GitHub Actions 1000374086",
+          "started_at": "2026-12-17T13:23:37Z",
+          "status": "completed",
+          "steps": [
+            {
+              "completed_at": "2026-12-17T13:23:38Z",
+              "conclusion": "success",
+              "name": "Set up job",
+              "number": 1,
+              "started_at": "2026-12-17T13:23:38Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:23:40Z",
+              "conclusion": "success",
+              "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+              "number": 2,
+              "started_at": "2026-12-17T13:23:38Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:23:44Z",
+              "conclusion": "success",
+              "name": "Install uv and set the Python version",
+              "number": 3,
+              "started_at": "2026-12-17T13:23:40Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:23:46Z",
+              "conclusion": "success",
+              "name": "Install dependencies",
+              "number": 4,
+              "started_at": "2026-12-17T13:23:44Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:32:39Z",
+              "conclusion": "success",
+              "name": "Run functional tests (API)",
+              "number": 5,
+              "started_at": "2026-12-17T13:23:46Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:32:40Z",
+              "conclusion": "success",
+              "name": "Post Install uv and set the Python version",
+              "number": 9,
+              "started_at": "2026-12-17T13:32:39Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:32:40Z",
+              "conclusion": "success",
+              "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+              "number": 10,
+              "started_at": "2026-12-17T13:32:40Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:32:40Z",
+              "conclusion": "success",
+              "name": "Complete job",
+              "number": 11,
+              "started_at": "2026-12-17T13:32:40Z"
+            }
+          ]
+        },
+        {
+          "completed_at": "2026-12-17T13:46:34Z",
+          "conclusion": "success",
+          "created_at": "2026-12-17T13:19:44Z",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50062326967/job/154336070852",
+          "id": 154336070852,
+          "labels": ["windows-2022"],
+          "name": "Build and Test (windows-2022, 3.13)",
+          "run_attempt": 1,
+          "runner_name": "GitHub Actions 1000374080",
+          "started_at": "2026-12-17T13:19:45Z",
+          "status": "completed",
+          "steps": [
+            {
+              "completed_at": "2026-12-17T13:19:47Z",
+              "conclusion": "success",
+              "name": "Set up job",
+              "number": 1,
+              "started_at": "2026-12-17T13:19:46Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:19:53Z",
+              "conclusion": "success",
+              "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+              "number": 2,
+              "started_at": "2026-12-17T13:19:47Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:19:59Z",
+              "conclusion": "success",
+              "name": "Install uv and set the Python version",
+              "number": 3,
+              "started_at": "2026-12-17T13:19:53Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:20:03Z",
+              "conclusion": "success",
+              "name": "Install dependencies",
+              "number": 4,
+              "started_at": "2026-12-17T13:19:59Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:20:04Z",
+              "conclusion": "success",
+              "name": "Override base Docker image used for functional tests on Windows",
+              "number": 5,
+              "started_at": "2026-12-17T13:20:03Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:20:38Z",
+              "conclusion": "success",
+              "name": "Restore the Rust build cache",
+              "number": 6,
+              "started_at": "2026-12-17T13:20:04Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:23:22Z",
+              "conclusion": "success",
+              "name": "Ensure a clean package installation",
+              "number": 7,
+              "started_at": "2026-12-17T13:20:38Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:23:22Z",
+              "conclusion": "skipped",
+              "name": "Save the Rust build cache",
+              "number": 8,
+              "started_at": "2026-12-17T13:23:22Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:25:57Z",
+              "conclusion": "success",
+              "name": "Run unit tests",
+              "number": 9,
+              "started_at": "2026-12-17T13:23:22Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:26:00Z",
+              "conclusion": "success",
+              "name": "Gather coverage report",
+              "number": 10,
+              "started_at": "2026-12-17T13:25:57Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:26:07Z",
+              "conclusion": "success",
+              "name": "Run codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5",
+              "number": 11,
+              "started_at": "2026-12-17T13:26:00Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:26:45Z",
+              "conclusion": "success",
+              "name": "Run functional tests (non-API)",
+              "number": 12,
+              "started_at": "2026-12-17T13:26:07Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:46:30Z",
+              "conclusion": "success",
+              "name": "Run contract tests (Rust)",
+              "number": 13,
+              "started_at": "2026-12-17T13:26:45Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:46:30Z",
+              "conclusion": "success",
+              "name": "Post Install uv and set the Python version",
+              "number": 25,
+              "started_at": "2026-12-17T13:46:30Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:46:32Z",
+              "conclusion": "success",
+              "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+              "number": 26,
+              "started_at": "2026-12-17T13:46:30Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:46:32Z",
+              "conclusion": "success",
+              "name": "Complete job",
+              "number": 27,
+              "started_at": "2026-12-17T13:46:32Z"
+            }
+          ]
+        },
+        {
+          "completed_at": "2026-12-17T13:29:13Z",
+          "conclusion": "success",
+          "created_at": "2026-12-17T13:19:44Z",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50062326967/job/154336070931",
+          "id": 154336070931,
+          "labels": ["ubuntu-22.04"],
+          "name": "Build and Test (ubuntu-22.04, 3.11)",
+          "run_attempt": 1,
+          "runner_name": "GitHub Actions 1000374092",
+          "started_at": "2026-12-17T13:25:37Z",
+          "status": "completed",
+          "steps": [
+            {
+              "completed_at": "2026-12-17T13:25:39Z",
+              "conclusion": "success",
+              "name": "Set up job",
+              "number": 1,
+              "started_at": "2026-12-17T13:25:37Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:25:40Z",
+              "conclusion": "success",
+              "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+              "number": 2,
+              "started_at": "2026-12-17T13:25:39Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:25:43Z",
+              "conclusion": "success",
+              "name": "Install uv and set the Python version",
+              "number": 3,
+              "started_at": "2026-12-17T13:25:40Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:25:44Z",
+              "conclusion": "success",
+              "name": "Install dependencies",
+              "number": 4,
+              "started_at": "2026-12-17T13:25:43Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:25:44Z",
+              "conclusion": "skipped",
+              "name": "Override base Docker image used for functional tests on Windows",
+              "number": 5,
+              "started_at": "2026-12-17T13:25:44Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:25:51Z",
+              "conclusion": "success",
+              "name": "Restore the Rust build cache",
+              "number": 6,
+              "started_at": "2026-12-17T13:25:44Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:27:43Z",
+              "conclusion": "success",
+              "name": "Ensure a clean package installation",
+              "number": 7,
+              "started_at": "2026-12-17T13:25:51Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:27:43Z",
+              "conclusion": "skipped",
+              "name": "Save the Rust build cache",
+              "number": 8,
+              "started_at": "2026-12-17T13:27:43Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:28:46Z",
+              "conclusion": "success",
+              "name": "Run unit tests",
+              "number": 9,
+              "started_at": "2026-12-17T13:27:43Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:28:47Z",
+              "conclusion": "success",
+              "name": "Gather coverage report",
+              "number": 10,
+              "started_at": "2026-12-17T13:28:46Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:28:50Z",
+              "conclusion": "success",
+              "name": "Run codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5",
+              "number": 11,
+              "started_at": "2026-12-17T13:28:47Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:29:10Z",
+              "conclusion": "success",
+              "name": "Run functional tests (non-API)",
+              "number": 12,
+              "started_at": "2026-12-17T13:28:50Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:29:10Z",
+              "conclusion": "skipped",
+              "name": "Run contract tests (Rust)",
+              "number": 13,
+              "started_at": "2026-12-17T13:29:10Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:29:10Z",
+              "conclusion": "success",
+              "name": "Post Install uv and set the Python version",
+              "number": 25,
+              "started_at": "2026-12-17T13:29:10Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:29:10Z",
+              "conclusion": "success",
+              "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+              "number": 26,
+              "started_at": "2026-12-17T13:29:10Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:29:10Z",
+              "conclusion": "success",
+              "name": "Complete job",
+              "number": 27,
+              "started_at": "2026-12-17T13:29:10Z"
+            }
+          ]
+        },
+        {
+          "completed_at": "2026-12-17T13:38:39Z",
+          "conclusion": "failure",
+          "created_at": "2026-12-17T13:19:44Z",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50062326967/job/154336070934",
+          "id": 154336070934,
+          "labels": ["ubuntu-22.04"],
+          "name": "AI hook equivalence (Rust/Python)",
+          "run_attempt": 1,
+          "runner_name": "GitHub Actions 1000374091",
+          "started_at": "2026-12-17T13:24:33Z",
+          "status": "completed",
+          "steps": [
+            {
+              "completed_at": "2026-12-17T13:24:35Z",
+              "conclusion": "success",
+              "name": "Set up job",
+              "number": 1,
+              "started_at": "2026-12-17T13:24:34Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:24:36Z",
+              "conclusion": "success",
+              "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+              "number": 2,
+              "started_at": "2026-12-17T13:24:35Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:24:41Z",
+              "conclusion": "success",
+              "name": "Install uv and set the Python version",
+              "number": 3,
+              "started_at": "2026-12-17T13:24:36Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:24:44Z",
+              "conclusion": "success",
+              "name": "Install dependencies",
+              "number": 4,
+              "started_at": "2026-12-17T13:24:41Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:24:44Z",
+              "conclusion": "success",
+              "name": "Run actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
+              "number": 5,
+              "started_at": "2026-12-17T13:24:44Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:24:54Z",
+              "conclusion": "success",
+              "name": "Check formatting",
+              "number": 6,
+              "started_at": "2026-12-17T13:24:44Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:25:44Z",
+              "conclusion": "success",
+              "name": "Lint",
+              "number": 7,
+              "started_at": "2026-12-17T13:24:54Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:26:56Z",
+              "conclusion": "success",
+              "name": "Run unit tests",
+              "number": 8,
+              "started_at": "2026-12-17T13:25:44Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:26:56Z",
+              "conclusion": "success",
+              "name": "Check the vendored binary extension list is in sync",
+              "number": 9,
+              "started_at": "2026-12-17T13:26:56Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:30:39Z",
+              "conclusion": "success",
+              "name": "Build the release binary",
+              "number": 10,
+              "started_at": "2026-12-17T13:26:56Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:38:36Z",
+              "conclusion": "failure",
+              "name": "Compare against the Python hook",
+              "number": 11,
+              "started_at": "2026-12-17T13:30:39Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:38:36Z",
+              "conclusion": "skipped",
+              "name": "Post Run actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
+              "number": 20,
+              "started_at": "2026-12-17T13:38:36Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:38:36Z",
+              "conclusion": "skipped",
+              "name": "Post Install uv and set the Python version",
+              "number": 21,
+              "started_at": "2026-12-17T13:38:36Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:38:36Z",
+              "conclusion": "success",
+              "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+              "number": 22,
+              "started_at": "2026-12-17T13:38:36Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:38:36Z",
+              "conclusion": "success",
+              "name": "Complete job",
+              "number": 23,
+              "started_at": "2026-12-17T13:38:36Z"
+            }
+          ]
+        },
+        {
+          "completed_at": "2026-12-17T13:31:00Z",
+          "conclusion": "success",
+          "created_at": "2026-12-17T13:19:44Z",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50062326967/job/154336070962",
+          "id": 154336070962,
+          "labels": ["windows-2022"],
+          "name": "Build and Test (windows-2022, 3.9)",
+          "run_attempt": 1,
+          "runner_name": "GitHub Actions 1000374089",
+          "started_at": "2026-12-17T13:24:18Z",
+          "status": "completed",
+          "steps": [
+            {
+              "completed_at": "2026-12-17T13:24:21Z",
+              "conclusion": "success",
+              "name": "Set up job",
+              "number": 1,
+              "started_at": "2026-12-17T13:24:19Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:24:26Z",
+              "conclusion": "success",
+              "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+              "number": 2,
+              "started_at": "2026-12-17T13:24:21Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:24:32Z",
+              "conclusion": "success",
+              "name": "Install uv and set the Python version",
+              "number": 3,
+              "started_at": "2026-12-17T13:24:26Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:24:35Z",
+              "conclusion": "success",
+              "name": "Install dependencies",
+              "number": 4,
+              "started_at": "2026-12-17T13:24:32Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:24:35Z",
+              "conclusion": "success",
+              "name": "Override base Docker image used for functional tests on Windows",
+              "number": 5,
+              "started_at": "2026-12-17T13:24:35Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:25:10Z",
+              "conclusion": "success",
+              "name": "Restore the Rust build cache",
+              "number": 6,
+              "started_at": "2026-12-17T13:24:35Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:27:28Z",
+              "conclusion": "success",
+              "name": "Ensure a clean package installation",
+              "number": 7,
+              "started_at": "2026-12-17T13:25:10Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:27:28Z",
+              "conclusion": "skipped",
+              "name": "Save the Rust build cache",
+              "number": 8,
+              "started_at": "2026-12-17T13:27:28Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:30:10Z",
+              "conclusion": "success",
+              "name": "Run unit tests",
+              "number": 9,
+              "started_at": "2026-12-17T13:27:28Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:30:13Z",
+              "conclusion": "success",
+              "name": "Gather coverage report",
+              "number": 10,
+              "started_at": "2026-12-17T13:30:10Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:30:20Z",
+              "conclusion": "success",
+              "name": "Run codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5",
+              "number": 11,
+              "started_at": "2026-12-17T13:30:13Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:30:56Z",
+              "conclusion": "success",
+              "name": "Run functional tests (non-API)",
+              "number": 12,
+              "started_at": "2026-12-17T13:30:20Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:30:56Z",
+              "conclusion": "skipped",
+              "name": "Run contract tests (Rust)",
+              "number": 13,
+              "started_at": "2026-12-17T13:30:56Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:30:57Z",
+              "conclusion": "success",
+              "name": "Post Install uv and set the Python version",
+              "number": 25,
+              "started_at": "2026-12-17T13:30:57Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:30:58Z",
+              "conclusion": "success",
+              "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+              "number": 26,
+              "started_at": "2026-12-17T13:30:57Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:30:58Z",
+              "conclusion": "success",
+              "name": "Complete job",
+              "number": 27,
+              "started_at": "2026-12-17T13:30:58Z"
+            }
+          ]
+        },
+        {
+          "completed_at": "2026-12-17T13:47:07Z",
+          "conclusion": "success",
+          "created_at": "2026-12-17T13:19:44Z",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50062326967/job/154336070974",
+          "id": 154336070974,
+          "labels": ["macos-26"],
+          "name": "Build and Test (macos-26, 3.9)",
+          "run_attempt": 1,
+          "runner_name": "GitHub Actions 1000374132",
+          "started_at": "2026-12-17T13:39:41Z",
+          "status": "completed",
+          "steps": [
+            {
+              "completed_at": "2026-12-17T13:39:44Z",
+              "conclusion": "success",
+              "name": "Set up job",
+              "number": 1,
+              "started_at": "2026-12-17T13:39:42Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:39:47Z",
+              "conclusion": "success",
+              "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+              "number": 2,
+              "started_at": "2026-12-17T13:39:44Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:39:53Z",
+              "conclusion": "success",
+              "name": "Install uv and set the Python version",
+              "number": 3,
+              "started_at": "2026-12-17T13:39:47Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:39:55Z",
+              "conclusion": "success",
+              "name": "Install dependencies",
+              "number": 4,
+              "started_at": "2026-12-17T13:39:53Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:39:55Z",
+              "conclusion": "skipped",
+              "name": "Override base Docker image used for functional tests on Windows",
+              "number": 5,
+              "started_at": "2026-12-17T13:39:55Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:40:07Z",
+              "conclusion": "success",
+              "name": "Restore the Rust build cache",
+              "number": 6,
+              "started_at": "2026-12-17T13:39:55Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:43:49Z",
+              "conclusion": "success",
+              "name": "Ensure a clean package installation",
+              "number": 7,
+              "started_at": "2026-12-17T13:40:07Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:43:49Z",
+              "conclusion": "skipped",
+              "name": "Save the Rust build cache",
+              "number": 8,
+              "started_at": "2026-12-17T13:43:49Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:46:14Z",
+              "conclusion": "success",
+              "name": "Run unit tests",
+              "number": 9,
+              "started_at": "2026-12-17T13:43:49Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:46:18Z",
+              "conclusion": "success",
+              "name": "Gather coverage report",
+              "number": 10,
+              "started_at": "2026-12-17T13:46:14Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:46:24Z",
+              "conclusion": "success",
+              "name": "Run codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5",
+              "number": 11,
+              "started_at": "2026-12-17T13:46:18Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:46:57Z",
+              "conclusion": "success",
+              "name": "Run functional tests (non-API)",
+              "number": 12,
+              "started_at": "2026-12-17T13:46:24Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:46:57Z",
+              "conclusion": "skipped",
+              "name": "Run contract tests (Rust)",
+              "number": 13,
+              "started_at": "2026-12-17T13:46:57Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:46:58Z",
+              "conclusion": "success",
+              "name": "Post Install uv and set the Python version",
+              "number": 25,
+              "started_at": "2026-12-17T13:46:57Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:46:59Z",
+              "conclusion": "success",
+              "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+              "number": 26,
+              "started_at": "2026-12-17T13:46:58Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:47:04Z",
+              "conclusion": "success",
+              "name": "Complete job",
+              "number": 27,
+              "started_at": "2026-12-17T13:46:59Z"
+            }
+          ]
+        },
+        {
+          "completed_at": "2026-12-17T13:25:32Z",
+          "conclusion": "success",
+          "created_at": "2026-12-17T13:19:44Z",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50062326967/job/154336071156",
+          "id": 154336071156,
+          "labels": ["ubuntu-22.04"],
+          "name": "Lint package",
+          "run_attempt": 1,
+          "runner_name": "GitHub Actions 1000374090",
+          "started_at": "2026-12-17T13:24:30Z",
+          "status": "completed",
+          "steps": [
+            {
+              "completed_at": "2026-12-17T13:24:32Z",
+              "conclusion": "success",
+              "name": "Set up job",
+              "number": 1,
+              "started_at": "2026-12-17T13:24:31Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:24:36Z",
+              "conclusion": "success",
+              "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+              "number": 2,
+              "started_at": "2026-12-17T13:24:32Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:24:41Z",
+              "conclusion": "success",
+              "name": "Install uv",
+              "number": 3,
+              "started_at": "2026-12-17T13:24:36Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:24:43Z",
+              "conclusion": "success",
+              "name": "Install dependencies",
+              "number": 4,
+              "started_at": "2026-12-17T13:24:41Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:24:47Z",
+              "conclusion": "success",
+              "name": "Run actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
+              "number": 5,
+              "started_at": "2026-12-17T13:24:43Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:24:49Z",
+              "conclusion": "success",
+              "name": "Install pre-commit hooks",
+              "number": 6,
+              "started_at": "2026-12-17T13:24:47Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:24:49Z",
+              "conclusion": "skipped",
+              "name": "Skip ggshield hooks when running from a fork",
+              "number": 7,
+              "started_at": "2026-12-17T13:24:49Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:25:26Z",
+              "conclusion": "success",
+              "name": "Run pre-commit checks",
+              "number": 8,
+              "started_at": "2026-12-17T13:24:49Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:25:27Z",
+              "conclusion": "success",
+              "name": "Check commit messages",
+              "number": 9,
+              "started_at": "2026-12-17T13:25:26Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:25:27Z",
+              "conclusion": "success",
+              "name": "Post Run actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
+              "number": 16,
+              "started_at": "2026-12-17T13:25:27Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:25:27Z",
+              "conclusion": "success",
+              "name": "Post Install uv",
+              "number": 17,
+              "started_at": "2026-12-17T13:25:27Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:25:27Z",
+              "conclusion": "success",
+              "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+              "number": 18,
+              "started_at": "2026-12-17T13:25:27Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:25:28Z",
+              "conclusion": "success",
+              "name": "Complete job",
+              "number": 19,
+              "started_at": "2026-12-17T13:25:28Z"
+            }
+          ]
+        },
+        {
+          "completed_at": "2026-12-17T13:30:19Z",
+          "conclusion": "success",
+          "created_at": "2026-12-17T13:19:44Z",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50062326967/job/154336071201",
+          "id": 154336071201,
+          "labels": ["ubuntu-22.04"],
+          "name": "Build and Test (ubuntu-22.04, 3.9)",
+          "run_attempt": 1,
+          "runner_name": "GitHub Actions 1000374093",
+          "started_at": "2026-12-17T13:25:43Z",
+          "status": "completed",
+          "steps": [
+            {
+              "completed_at": "2026-12-17T13:25:45Z",
+              "conclusion": "success",
+              "name": "Set up job",
+              "number": 1,
+              "started_at": "2026-12-17T13:25:44Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:25:46Z",
+              "conclusion": "success",
+              "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+              "number": 2,
+              "started_at": "2026-12-17T13:25:45Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:25:49Z",
+              "conclusion": "success",
+              "name": "Install uv and set the Python version",
+              "number": 3,
+              "started_at": "2026-12-17T13:25:46Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:25:51Z",
+              "conclusion": "success",
+              "name": "Install dependencies",
+              "number": 4,
+              "started_at": "2026-12-17T13:25:49Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:25:51Z",
+              "conclusion": "skipped",
+              "name": "Override base Docker image used for functional tests on Windows",
+              "number": 5,
+              "started_at": "2026-12-17T13:25:51Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:25:56Z",
+              "conclusion": "success",
+              "name": "Restore the Rust build cache",
+              "number": 6,
+              "started_at": "2026-12-17T13:25:51Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:28:08Z",
+              "conclusion": "success",
+              "name": "Ensure a clean package installation",
+              "number": 7,
+              "started_at": "2026-12-17T13:25:56Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:28:08Z",
+              "conclusion": "skipped",
+              "name": "Save the Rust build cache",
+              "number": 8,
+              "started_at": "2026-12-17T13:28:08Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:29:45Z",
+              "conclusion": "success",
+              "name": "Run unit tests",
+              "number": 9,
+              "started_at": "2026-12-17T13:28:08Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:29:49Z",
+              "conclusion": "success",
+              "name": "Gather coverage report",
+              "number": 10,
+              "started_at": "2026-12-17T13:29:45Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:29:51Z",
+              "conclusion": "success",
+              "name": "Run codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5",
+              "number": 11,
+              "started_at": "2026-12-17T13:29:49Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:30:17Z",
+              "conclusion": "success",
+              "name": "Run functional tests (non-API)",
+              "number": 12,
+              "started_at": "2026-12-17T13:29:51Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:30:17Z",
+              "conclusion": "skipped",
+              "name": "Run contract tests (Rust)",
+              "number": 13,
+              "started_at": "2026-12-17T13:30:17Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:30:17Z",
+              "conclusion": "success",
+              "name": "Post Install uv and set the Python version",
+              "number": 25,
+              "started_at": "2026-12-17T13:30:17Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:30:17Z",
+              "conclusion": "success",
+              "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+              "number": 26,
+              "started_at": "2026-12-17T13:30:17Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:30:17Z",
+              "conclusion": "success",
+              "name": "Complete job",
+              "number": 27,
+              "started_at": "2026-12-17T13:30:17Z"
+            }
+          ]
+        },
+        {
+          "completed_at": "2026-12-17T13:47:08Z",
+          "conclusion": "skipped",
+          "created_at": "2026-12-17T13:47:08Z",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50062326967/job/154354335986",
+          "id": 154354335986,
+          "labels": ["ubuntu-22.04"],
+          "name": "Push Docker image to Docker Hub and GitHub Packages",
+          "run_attempt": 1,
+          "runner_name": null,
+          "started_at": "2026-12-17T13:47:08Z",
+          "status": "completed",
+          "steps": []
+        }
+      ],
+      "total_count": 14
+    },
+    "next": null
+  },
+  "/repos/GitGuardian/ggshield/actions/runs/50062327101/jobs?filter=all&per_page=100": {
+    "data": {
+      "jobs": [
+        {
+          "completed_at": "2026-12-17T13:23:08Z",
+          "conclusion": "success",
+          "created_at": "2026-12-17T13:19:43Z",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50062327101/job/154336070099",
+          "id": 154336070099,
+          "labels": ["ubuntu-22.04"],
+          "name": "Run performance benchmark",
+          "run_attempt": 1,
+          "runner_name": "GitHub Actions 1000374073",
+          "started_at": "2026-12-17T13:19:49Z",
+          "status": "completed",
+          "steps": [
+            {
+              "completed_at": "2026-12-17T13:19:51Z",
+              "conclusion": "success",
+              "name": "Set up job",
+              "number": 1,
+              "started_at": "2026-12-17T13:19:50Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:19:53Z",
+              "conclusion": "success",
+              "name": "Check out the repo",
+              "number": 2,
+              "started_at": "2026-12-17T13:19:51Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:19:56Z",
+              "conclusion": "success",
+              "name": "Install uv",
+              "number": 3,
+              "started_at": "2026-12-17T13:19:53Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:19:57Z",
+              "conclusion": "success",
+              "name": "Install dependencies",
+              "number": 4,
+              "started_at": "2026-12-17T13:19:56Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:20:35Z",
+              "conclusion": "success",
+              "name": "Setup benchmark",
+              "number": 5,
+              "started_at": "2026-12-17T13:19:57Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:23:05Z",
+              "conclusion": "success",
+              "name": "Run benchmark",
+              "number": 6,
+              "started_at": "2026-12-17T13:20:35Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:23:05Z",
+              "conclusion": "success",
+              "name": "Generate report",
+              "number": 7,
+              "started_at": "2026-12-17T13:23:05Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:23:05Z",
+              "conclusion": "success",
+              "name": "Post Install uv",
+              "number": 13,
+              "started_at": "2026-12-17T13:23:05Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:23:05Z",
+              "conclusion": "success",
+              "name": "Post Check out the repo",
+              "number": 14,
+              "started_at": "2026-12-17T13:23:05Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:23:05Z",
+              "conclusion": "success",
+              "name": "Complete job",
+              "number": 15,
+              "started_at": "2026-12-17T13:23:05Z"
+            }
+          ]
+        }
+      ],
+      "total_count": 1
+    },
+    "next": null
+  },
+  "/repos/GitGuardian/ggshield/actions/runs/50062327108/jobs?filter=all&per_page=100": {
+    "data": {
+      "jobs": [
+        {
+          "completed_at": "2026-12-17T13:19:56Z",
+          "conclusion": "success",
+          "created_at": "2026-12-17T13:19:43Z",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50062327108/job/154336070134",
+          "id": 154336070134,
+          "labels": ["ubuntu-22.04"],
+          "name": "check-changelog",
+          "run_attempt": 1,
+          "runner_name": "GitHub Actions 1000374074",
+          "started_at": "2026-12-17T13:19:51Z",
+          "status": "completed",
+          "steps": [
+            {
+              "completed_at": "2026-12-17T13:19:53Z",
+              "conclusion": "success",
+              "name": "Set up job",
+              "number": 1,
+              "started_at": "2026-12-17T13:19:52Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:19:53Z",
+              "conclusion": "success",
+              "name": "Check for changelog fragment",
+              "number": 2,
+              "started_at": "2026-12-17T13:19:53Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:19:53Z",
+              "conclusion": "success",
+              "name": "Complete job",
+              "number": 3,
+              "started_at": "2026-12-17T13:19:53Z"
+            }
+          ]
+        }
+      ],
+      "total_count": 1
+    },
+    "next": null
+  },
+  "/repos/GitGuardian/ggshield/actions/runs/50062327111/jobs?filter=all&per_page=100": {
+    "data": {
+      "jobs": [
+        {
+          "completed_at": "2026-12-17T13:24:16Z",
+          "conclusion": "success",
+          "created_at": "2026-12-17T13:19:44Z",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50062327111/job/154336070719",
+          "id": 154336070719,
+          "labels": ["ubuntu-22.04"],
+          "name": "Rust (ubuntu-22.04)",
+          "run_attempt": 1,
+          "runner_name": "GitHub Actions 1000374083",
+          "started_at": "2026-12-17T13:22:00Z",
+          "status": "completed",
+          "steps": [
+            {
+              "completed_at": "2026-12-17T13:22:02Z",
+              "conclusion": "success",
+              "name": "Set up job",
+              "number": 1,
+              "started_at": "2026-12-17T13:22:01Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:22:04Z",
+              "conclusion": "success",
+              "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+              "number": 2,
+              "started_at": "2026-12-17T13:22:02Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:22:05Z",
+              "conclusion": "success",
+              "name": "Cache cargo",
+              "number": 3,
+              "started_at": "2026-12-17T13:22:04Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:23:01Z",
+              "conclusion": "success",
+              "name": "Lint",
+              "number": 4,
+              "started_at": "2026-12-17T13:22:05Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:24:04Z",
+              "conclusion": "success",
+              "name": "Test",
+              "number": 5,
+              "started_at": "2026-12-17T13:23:01Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:24:13Z",
+              "conclusion": "success",
+              "name": "Post Cache cargo",
+              "number": 9,
+              "started_at": "2026-12-17T13:24:04Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:24:14Z",
+              "conclusion": "success",
+              "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+              "number": 10,
+              "started_at": "2026-12-17T13:24:13Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:24:14Z",
+              "conclusion": "success",
+              "name": "Complete job",
+              "number": 11,
+              "started_at": "2026-12-17T13:24:14Z"
+            }
+          ]
+        },
+        {
+          "completed_at": "2026-12-17T13:23:33Z",
+          "conclusion": "success",
+          "created_at": "2026-12-17T13:19:44Z",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50062327111/job/154336071276",
+          "id": 154336071276,
+          "labels": ["windows-2022"],
+          "name": "Rust (windows-2022)",
+          "run_attempt": 1,
+          "runner_name": "GitHub Actions 1000374079",
+          "started_at": "2026-12-17T13:19:46Z",
+          "status": "completed",
+          "steps": [
+            {
+              "completed_at": "2026-12-17T13:19:48Z",
+              "conclusion": "success",
+              "name": "Set up job",
+              "number": 1,
+              "started_at": "2026-12-17T13:19:47Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:19:54Z",
+              "conclusion": "success",
+              "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+              "number": 2,
+              "started_at": "2026-12-17T13:19:48Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:19:54Z",
+              "conclusion": "success",
+              "name": "Cache cargo",
+              "number": 3,
+              "started_at": "2026-12-17T13:19:54Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:21:24Z",
+              "conclusion": "success",
+              "name": "Lint",
+              "number": 4,
+              "started_at": "2026-12-17T13:19:54Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:22:59Z",
+              "conclusion": "success",
+              "name": "Test",
+              "number": 5,
+              "started_at": "2026-12-17T13:21:24Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:23:29Z",
+              "conclusion": "success",
+              "name": "Post Cache cargo",
+              "number": 9,
+              "started_at": "2026-12-17T13:22:59Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:23:31Z",
+              "conclusion": "success",
+              "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+              "number": 10,
+              "started_at": "2026-12-17T13:23:29Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:23:31Z",
+              "conclusion": "success",
+              "name": "Complete job",
+              "number": 11,
+              "started_at": "2026-12-17T13:23:31Z"
+            }
+          ]
+        },
+        {
+          "completed_at": "2026-12-17T13:43:25Z",
+          "conclusion": "success",
+          "created_at": "2026-12-17T13:19:44Z",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50062327111/job/154336071414",
+          "id": 154336071414,
+          "labels": ["macos-26"],
+          "name": "Rust (macos-26)",
+          "run_attempt": 1,
+          "runner_name": "GitHub Actions 1000374142",
+          "started_at": "2026-12-17T13:40:48Z",
+          "status": "completed",
+          "steps": [
+            {
+              "completed_at": "2026-12-17T13:40:50Z",
+              "conclusion": "success",
+              "name": "Set up job",
+              "number": 1,
+              "started_at": "2026-12-17T13:40:49Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:40:54Z",
+              "conclusion": "success",
+              "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+              "number": 2,
+              "started_at": "2026-12-17T13:40:50Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:40:54Z",
+              "conclusion": "success",
+              "name": "Cache cargo",
+              "number": 3,
+              "started_at": "2026-12-17T13:40:54Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:41:59Z",
+              "conclusion": "success",
+              "name": "Lint",
+              "number": 4,
+              "started_at": "2026-12-17T13:40:54Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:43:05Z",
+              "conclusion": "success",
+              "name": "Test",
+              "number": 5,
+              "started_at": "2026-12-17T13:41:59Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:43:21Z",
+              "conclusion": "success",
+              "name": "Post Cache cargo",
+              "number": 9,
+              "started_at": "2026-12-17T13:43:05Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:43:22Z",
+              "conclusion": "success",
+              "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+              "number": 10,
+              "started_at": "2026-12-17T13:43:21Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:43:22Z",
+              "conclusion": "success",
+              "name": "Complete job",
+              "number": 11,
+              "started_at": "2026-12-17T13:43:22Z"
+            }
+          ]
+        }
+      ],
+      "total_count": 3
+    },
+    "next": null
+  },
+  "/repos/GitGuardian/ggshield/actions/runs/50062327201/jobs?filter=all&per_page=100": {
+    "data": {
+      "jobs": [
+        {
+          "completed_at": "2026-12-17T13:22:05Z",
+          "conclusion": "success",
+          "created_at": "2026-12-17T13:19:44Z",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50062327201/job/154336070799",
+          "id": 154336070799,
+          "labels": ["ubuntu-22.04"],
+          "name": "build_os_packages / build_sdist",
+          "run_attempt": 1,
+          "runner_name": "GitHub Actions 1000374082",
+          "started_at": "2026-12-17T13:21:27Z",
+          "status": "completed",
+          "steps": [
+            {
+              "completed_at": "2026-12-17T13:21:33Z",
+              "conclusion": "success",
+              "name": "Set up job",
+              "number": 1,
+              "started_at": "2026-12-17T13:21:30Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:21:37Z",
+              "conclusion": "success",
+              "name": "Checkout",
+              "number": 2,
+              "started_at": "2026-12-17T13:21:33Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:21:45Z",
+              "conclusion": "success",
+              "name": "Install uv",
+              "number": 3,
+              "started_at": "2026-12-17T13:21:37Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:21:58Z",
+              "conclusion": "success",
+              "name": "Create the source distribution",
+              "number": 4,
+              "started_at": "2026-12-17T13:21:45Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:22:01Z",
+              "conclusion": "success",
+              "name": "Upload packages",
+              "number": 5,
+              "started_at": "2026-12-17T13:21:58Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:22:02Z",
+              "conclusion": "success",
+              "name": "Post Install uv",
+              "number": 9,
+              "started_at": "2026-12-17T13:22:01Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:22:03Z",
+              "conclusion": "success",
+              "name": "Post Checkout",
+              "number": 10,
+              "started_at": "2026-12-17T13:22:02Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:22:03Z",
+              "conclusion": "success",
+              "name": "Complete job",
+              "number": 11,
+              "started_at": "2026-12-17T13:22:03Z"
+            }
+          ]
+        },
+        {
+          "completed_at": "2026-12-17T13:31:11Z",
+          "conclusion": "success",
+          "created_at": "2026-12-17T13:19:44Z",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50062327201/job/154336071349",
+          "id": 154336071349,
+          "labels": ["ubuntu-22.04"],
+          "name": "build_os_packages / Build packages (ubuntu-22.04, rockylinux/rockylinux:8.10@sha256:e8a49c5403b687db05d4d67333fa45808...",
+          "run_attempt": 1,
+          "runner_name": "GitHub Actions 1000374088",
+          "started_at": "2026-12-17T13:24:18Z",
+          "status": "completed",
+          "steps": [
+            {
+              "completed_at": "2026-12-17T13:24:20Z",
+              "conclusion": "success",
+              "name": "Set up job",
+              "number": 1,
+              "started_at": "2026-12-17T13:24:19Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:24:26Z",
+              "conclusion": "success",
+              "name": "Initialize containers",
+              "number": 2,
+              "started_at": "2026-12-17T13:24:20Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:24:28Z",
+              "conclusion": "success",
+              "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+              "number": 3,
+              "started_at": "2026-12-17T13:24:26Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:31:06Z",
+              "conclusion": "success",
+              "name": "Run ./.github/actions/build-os-packages",
+              "number": 4,
+              "started_at": "2026-12-17T13:24:28Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:31:06Z",
+              "conclusion": "success",
+              "name": "Post Run ./.github/actions/build-os-packages",
+              "number": 6,
+              "started_at": "2026-12-17T13:31:06Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:31:06Z",
+              "conclusion": "success",
+              "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+              "number": 7,
+              "started_at": "2026-12-17T13:31:06Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:31:08Z",
+              "conclusion": "success",
+              "name": "Stop containers",
+              "number": 8,
+              "started_at": "2026-12-17T13:31:06Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:31:08Z",
+              "conclusion": "success",
+              "name": "Complete job",
+              "number": 9,
+              "started_at": "2026-12-17T13:31:08Z"
+            }
+          ]
+        },
+        {
+          "completed_at": "2026-12-17T13:26:50Z",
+          "conclusion": "success",
+          "created_at": "2026-12-17T13:19:44Z",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50062327201/job/154336071406",
+          "id": 154336071406,
+          "labels": ["windows-2022"],
+          "name": "build_os_packages / Build packages (windows-2022)",
+          "run_attempt": 1,
+          "runner_name": "GitHub Actions 1000374078",
+          "started_at": "2026-12-17T13:19:45Z",
+          "status": "completed",
+          "steps": [
+            {
+              "completed_at": "2026-12-17T13:19:46Z",
+              "conclusion": "success",
+              "name": "Set up job",
+              "number": 1,
+              "started_at": "2026-12-17T13:19:46Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:19:51Z",
+              "conclusion": "success",
+              "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+              "number": 2,
+              "started_at": "2026-12-17T13:19:46Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:26:47Z",
+              "conclusion": "success",
+              "name": "Run ./.github/actions/build-os-packages",
+              "number": 3,
+              "started_at": "2026-12-17T13:19:51Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:26:47Z",
+              "conclusion": "success",
+              "name": "Post Run ./.github/actions/build-os-packages",
+              "number": 5,
+              "started_at": "2026-12-17T13:26:47Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:26:49Z",
+              "conclusion": "success",
+              "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+              "number": 6,
+              "started_at": "2026-12-17T13:26:47Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:26:49Z",
+              "conclusion": "success",
+              "name": "Complete job",
+              "number": 7,
+              "started_at": "2026-12-17T13:26:49Z"
+            }
+          ]
+        },
+        {
+          "completed_at": "2026-12-17T13:45:25Z",
+          "conclusion": "success",
+          "created_at": "2026-12-17T13:19:44Z",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50062327201/job/154336071493",
+          "id": 154336071493,
+          "labels": ["macos-26"],
+          "name": "build_os_packages / Build packages (macos-26)",
+          "run_attempt": 1,
+          "runner_name": "GitHub Actions 1000374124",
+          "started_at": "2026-12-17T13:37:58Z",
+          "status": "completed",
+          "steps": [
+            {
+              "completed_at": "2026-12-17T13:37:58Z",
+              "conclusion": "success",
+              "name": "Set up job",
+              "number": 1,
+              "started_at": "2026-12-17T13:37:57Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:38:02Z",
+              "conclusion": "success",
+              "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+              "number": 2,
+              "started_at": "2026-12-17T13:37:58Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:45:19Z",
+              "conclusion": "success",
+              "name": "Run ./.github/actions/build-os-packages",
+              "number": 3,
+              "started_at": "2026-12-17T13:38:02Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:45:19Z",
+              "conclusion": "success",
+              "name": "Post Run ./.github/actions/build-os-packages",
+              "number": 5,
+              "started_at": "2026-12-17T13:45:19Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:45:19Z",
+              "conclusion": "success",
+              "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+              "number": 6,
+              "started_at": "2026-12-17T13:45:19Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:45:23Z",
+              "conclusion": "success",
+              "name": "Complete job",
+              "number": 7,
+              "started_at": "2026-12-17T13:45:19Z"
+            }
+          ]
+        },
+        {
+          "completed_at": "2026-12-17T13:25:37Z",
+          "conclusion": "success",
+          "created_at": "2026-12-17T13:19:44Z",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50062327201/job/154336071575",
+          "id": 154336071575,
+          "labels": ["ubuntu-24.04-arm"],
+          "name": "build_os_packages / Build packages (ubuntu-24.04-arm, rockylinux/rockylinux:8.10@sha256:e8a49c5403b687db05d4d67333fa4...",
+          "run_attempt": 1,
+          "runner_name": "GitHub Actions 1000374077",
+          "started_at": "2026-12-17T13:19:48Z",
+          "status": "completed",
+          "steps": [
+            {
+              "completed_at": "2026-12-17T13:19:49Z",
+              "conclusion": "success",
+              "name": "Set up job",
+              "number": 1,
+              "started_at": "2026-12-17T13:19:49Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:19:55Z",
+              "conclusion": "success",
+              "name": "Initialize containers",
+              "number": 2,
+              "started_at": "2026-12-17T13:19:49Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:19:56Z",
+              "conclusion": "success",
+              "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+              "number": 3,
+              "started_at": "2026-12-17T13:19:55Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:25:33Z",
+              "conclusion": "success",
+              "name": "Run ./.github/actions/build-os-packages",
+              "number": 4,
+              "started_at": "2026-12-17T13:19:56Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:25:33Z",
+              "conclusion": "success",
+              "name": "Post Run ./.github/actions/build-os-packages",
+              "number": 6,
+              "started_at": "2026-12-17T13:25:33Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:25:33Z",
+              "conclusion": "success",
+              "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+              "number": 7,
+              "started_at": "2026-12-17T13:25:33Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:25:35Z",
+              "conclusion": "success",
+              "name": "Stop containers",
+              "number": 8,
+              "started_at": "2026-12-17T13:25:33Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:25:35Z",
+              "conclusion": "success",
+              "name": "Complete job",
+              "number": 9,
+              "started_at": "2026-12-17T13:25:35Z"
+            }
+          ]
+        },
+        {
+          "completed_at": "2026-12-17T13:39:38Z",
+          "conclusion": "success",
+          "created_at": "2026-12-17T13:19:44Z",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50062327201/job/154336071577",
+          "id": 154336071577,
+          "labels": ["macos-15-intel"],
+          "name": "build_os_packages / Build packages (macos-15-intel)",
+          "run_attempt": 1,
+          "runner_name": "GitHub Actions 1000374084",
+          "started_at": "2026-12-17T13:22:08Z",
+          "status": "completed",
+          "steps": [
+            {
+              "completed_at": "2026-12-17T13:22:10Z",
+              "conclusion": "success",
+              "name": "Set up job",
+              "number": 1,
+              "started_at": "2026-12-17T13:22:09Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:22:15Z",
+              "conclusion": "success",
+              "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+              "number": 2,
+              "started_at": "2026-12-17T13:22:10Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:39:34Z",
+              "conclusion": "success",
+              "name": "Run ./.github/actions/build-os-packages",
+              "number": 3,
+              "started_at": "2026-12-17T13:22:15Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:39:34Z",
+              "conclusion": "success",
+              "name": "Post Run ./.github/actions/build-os-packages",
+              "number": 5,
+              "started_at": "2026-12-17T13:39:34Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:39:35Z",
+              "conclusion": "success",
+              "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+              "number": 6,
+              "started_at": "2026-12-17T13:39:34Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:39:36Z",
+              "conclusion": "success",
+              "name": "Complete job",
+              "number": 7,
+              "started_at": "2026-12-17T13:39:35Z"
+            }
+          ]
+        },
+        {
+          "completed_at": "2026-12-17T13:37:33Z",
+          "conclusion": "success",
+          "created_at": "2026-12-17T13:31:11Z",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50062327201/job/154343621813",
+          "id": 154343621813,
+          "labels": ["ubuntu-24.04-arm"],
+          "name": "build_os_packages / rhel7_package_smoke_test (ubuntu-24.04-arm)",
+          "run_attempt": 1,
+          "runner_name": "GitHub Actions 1000374121",
+          "started_at": "2026-12-17T13:37:13Z",
+          "status": "completed",
+          "steps": [
+            {
+              "completed_at": "2026-12-17T13:37:15Z",
+              "conclusion": "success",
+              "name": "Set up job",
+              "number": 1,
+              "started_at": "2026-12-17T13:37:14Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:37:20Z",
+              "conclusion": "success",
+              "name": "Download OS packages",
+              "number": 2,
+              "started_at": "2026-12-17T13:37:15Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:37:31Z",
+              "conclusion": "success",
+              "name": "Smoke test",
+              "number": 3,
+              "started_at": "2026-12-17T13:37:20Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:37:31Z",
+              "conclusion": "success",
+              "name": "Complete job",
+              "number": 4,
+              "started_at": "2026-12-17T13:37:31Z"
+            }
+          ]
+        },
+        {
+          "completed_at": "2026-12-17T13:33:06Z",
+          "conclusion": "success",
+          "created_at": "2026-12-17T13:31:11Z",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50062327201/job/154343621831",
+          "id": 154343621831,
+          "labels": ["ubuntu-22.04"],
+          "name": "build_os_packages / rhel7_package_smoke_test (ubuntu-22.04)",
+          "run_attempt": 1,
+          "runner_name": "GitHub Actions 1000374109",
+          "started_at": "2026-12-17T13:32:49Z",
+          "status": "completed",
+          "steps": [
+            {
+              "completed_at": "2026-12-17T13:32:51Z",
+              "conclusion": "success",
+              "name": "Set up job",
+              "number": 1,
+              "started_at": "2026-12-17T13:32:50Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:32:54Z",
+              "conclusion": "success",
+              "name": "Download OS packages",
+              "number": 2,
+              "started_at": "2026-12-17T13:32:51Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:33:04Z",
+              "conclusion": "success",
+              "name": "Smoke test",
+              "number": 3,
+              "started_at": "2026-12-17T13:32:54Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:33:04Z",
+              "conclusion": "success",
+              "name": "Complete job",
+              "number": 4,
+              "started_at": "2026-12-17T13:33:04Z"
+            }
+          ]
+        },
+        {
+          "completed_at": "2026-12-17T13:34:47Z",
+          "conclusion": "success",
+          "created_at": "2026-12-17T13:31:11Z",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50062327201/job/154343622006",
+          "id": 154343622006,
+          "labels": ["ubuntu-24.04-arm"],
+          "name": "build_os_packages / linux_package_smoke_tests (ubuntu-24.04-arm, ubuntu:26.04)",
+          "run_attempt": 1,
+          "runner_name": "GitHub Actions 1000374115",
+          "started_at": "2026-12-17T13:34:16Z",
+          "status": "completed",
+          "steps": [
+            {
+              "completed_at": "2026-12-17T13:34:18Z",
+              "conclusion": "success",
+              "name": "Set up job",
+              "number": 1,
+              "started_at": "2026-12-17T13:34:17Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:34:22Z",
+              "conclusion": "success",
+              "name": "Initialize containers",
+              "number": 2,
+              "started_at": "2026-12-17T13:34:18Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:34:38Z",
+              "conclusion": "success",
+              "name": "Install requirements",
+              "number": 3,
+              "started_at": "2026-12-17T13:34:22Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:34:42Z",
+              "conclusion": "success",
+              "name": "Download OS packages",
+              "number": 4,
+              "started_at": "2026-12-17T13:34:38Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:34:42Z",
+              "conclusion": "success",
+              "name": "Setup",
+              "number": 5,
+              "started_at": "2026-12-17T13:34:42Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:34:43Z",
+              "conclusion": "success",
+              "name": "Smoke test",
+              "number": 6,
+              "started_at": "2026-12-17T13:34:42Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:34:45Z",
+              "conclusion": "success",
+              "name": "Stop containers",
+              "number": 12,
+              "started_at": "2026-12-17T13:34:43Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:34:45Z",
+              "conclusion": "success",
+              "name": "Complete job",
+              "number": 13,
+              "started_at": "2026-12-17T13:34:45Z"
+            }
+          ]
+        },
+        {
+          "completed_at": "2026-12-17T13:34:33Z",
+          "conclusion": "success",
+          "created_at": "2026-12-17T13:31:11Z",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50062327201/job/154343622071",
+          "id": 154343622071,
+          "labels": ["ubuntu-22.04"],
+          "name": "build_os_packages / linux_package_smoke_tests (ubuntu-22.04, ubuntu:26.04)",
+          "run_attempt": 1,
+          "runner_name": "GitHub Actions 1000374113",
+          "started_at": "2026-12-17T13:33:53Z",
+          "status": "completed",
+          "steps": [
+            {
+              "completed_at": "2026-12-17T13:33:55Z",
+              "conclusion": "success",
+              "name": "Set up job",
+              "number": 1,
+              "started_at": "2026-12-17T13:33:54Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:34:04Z",
+              "conclusion": "success",
+              "name": "Initialize containers",
+              "number": 2,
+              "started_at": "2026-12-17T13:33:55Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:34:20Z",
+              "conclusion": "success",
+              "name": "Install requirements",
+              "number": 3,
+              "started_at": "2026-12-17T13:34:04Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:34:26Z",
+              "conclusion": "success",
+              "name": "Download OS packages",
+              "number": 4,
+              "started_at": "2026-12-17T13:34:20Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:34:27Z",
+              "conclusion": "success",
+              "name": "Setup",
+              "number": 5,
+              "started_at": "2026-12-17T13:34:26Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:34:28Z",
+              "conclusion": "success",
+              "name": "Smoke test",
+              "number": 6,
+              "started_at": "2026-12-17T13:34:27Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:34:31Z",
+              "conclusion": "success",
+              "name": "Stop containers",
+              "number": 12,
+              "started_at": "2026-12-17T13:34:28Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:34:31Z",
+              "conclusion": "success",
+              "name": "Complete job",
+              "number": 13,
+              "started_at": "2026-12-17T13:34:31Z"
+            }
+          ]
+        },
+        {
+          "completed_at": "2026-12-17T13:38:03Z",
+          "conclusion": "success",
+          "created_at": "2026-12-17T13:31:11Z",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50062327201/job/154343622092",
+          "id": 154343622092,
+          "labels": ["ubuntu-22.04"],
+          "name": "build_os_packages / linux_package_smoke_tests (ubuntu-22.04, opensuse/leap:16.0)",
+          "run_attempt": 1,
+          "runner_name": "GitHub Actions 1000374123",
+          "started_at": "2026-12-17T13:37:38Z",
+          "status": "completed",
+          "steps": [
+            {
+              "completed_at": "2026-12-17T13:37:40Z",
+              "conclusion": "success",
+              "name": "Set up job",
+              "number": 1,
+              "started_at": "2026-12-17T13:37:39Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:37:46Z",
+              "conclusion": "success",
+              "name": "Initialize containers",
+              "number": 2,
+              "started_at": "2026-12-17T13:37:40Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:37:56Z",
+              "conclusion": "success",
+              "name": "Install requirements",
+              "number": 3,
+              "started_at": "2026-12-17T13:37:46Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:37:58Z",
+              "conclusion": "success",
+              "name": "Download OS packages",
+              "number": 4,
+              "started_at": "2026-12-17T13:37:56Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:38:00Z",
+              "conclusion": "success",
+              "name": "Setup",
+              "number": 5,
+              "started_at": "2026-12-17T13:37:58Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:38:01Z",
+              "conclusion": "success",
+              "name": "Smoke test",
+              "number": 6,
+              "started_at": "2026-12-17T13:38:00Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:38:01Z",
+              "conclusion": "success",
+              "name": "Stop containers",
+              "number": 12,
+              "started_at": "2026-12-17T13:38:01Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:38:01Z",
+              "conclusion": "success",
+              "name": "Complete job",
+              "number": 13,
+              "started_at": "2026-12-17T13:38:01Z"
+            }
+          ]
+        },
+        {
+          "completed_at": "2026-12-17T13:39:03Z",
+          "conclusion": "success",
+          "created_at": "2026-12-17T13:31:11Z",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50062327201/job/154343622214",
+          "id": 154343622214,
+          "labels": ["ubuntu-24.04-arm"],
+          "name": "build_os_packages / linux_package_smoke_tests (ubuntu-24.04-arm, rockylinux/rockylinux:8)",
+          "run_attempt": 1,
+          "runner_name": "GitHub Actions 1000374128",
+          "started_at": "2026-12-17T13:38:24Z",
+          "status": "completed",
+          "steps": [
+            {
+              "completed_at": "2026-12-17T13:38:26Z",
+              "conclusion": "success",
+              "name": "Set up job",
+              "number": 1,
+              "started_at": "2026-12-17T13:38:25Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:38:32Z",
+              "conclusion": "success",
+              "name": "Initialize containers",
+              "number": 2,
+              "started_at": "2026-12-17T13:38:26Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:38:56Z",
+              "conclusion": "success",
+              "name": "Install requirements",
+              "number": 3,
+              "started_at": "2026-12-17T13:38:32Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:38:59Z",
+              "conclusion": "success",
+              "name": "Download OS packages",
+              "number": 4,
+              "started_at": "2026-12-17T13:38:56Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:38:59Z",
+              "conclusion": "success",
+              "name": "Setup",
+              "number": 5,
+              "started_at": "2026-12-17T13:38:59Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:39:01Z",
+              "conclusion": "success",
+              "name": "Smoke test",
+              "number": 6,
+              "started_at": "2026-12-17T13:38:59Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:39:02Z",
+              "conclusion": "success",
+              "name": "Stop containers",
+              "number": 12,
+              "started_at": "2026-12-17T13:39:01Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:39:02Z",
+              "conclusion": "success",
+              "name": "Complete job",
+              "number": 13,
+              "started_at": "2026-12-17T13:39:02Z"
+            }
+          ]
+        },
+        {
+          "completed_at": "2026-12-17T13:38:20Z",
+          "conclusion": "success",
+          "created_at": "2026-12-17T13:31:11Z",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50062327201/job/154343622253",
+          "id": 154343622253,
+          "labels": ["ubuntu-24.04-arm"],
+          "name": "build_os_packages / linux_package_smoke_tests (ubuntu-24.04-arm, debian:stable-20260824)",
+          "run_attempt": 1,
+          "runner_name": "GitHub Actions 1000374126",
+          "started_at": "2026-12-17T13:37:58Z",
+          "status": "completed",
+          "steps": [
+            {
+              "completed_at": "2026-12-17T13:38:00Z",
+              "conclusion": "success",
+              "name": "Set up job",
+              "number": 1,
+              "started_at": "2026-12-17T13:37:59Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:38:05Z",
+              "conclusion": "success",
+              "name": "Initialize containers",
+              "number": 2,
+              "started_at": "2026-12-17T13:38:00Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:38:11Z",
+              "conclusion": "success",
+              "name": "Install requirements",
+              "number": 3,
+              "started_at": "2026-12-17T13:38:05Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:38:15Z",
+              "conclusion": "success",
+              "name": "Download OS packages",
+              "number": 4,
+              "started_at": "2026-12-17T13:38:11Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:38:15Z",
+              "conclusion": "success",
+              "name": "Setup",
+              "number": 5,
+              "started_at": "2026-12-17T13:38:15Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:38:16Z",
+              "conclusion": "success",
+              "name": "Smoke test",
+              "number": 6,
+              "started_at": "2026-12-17T13:38:15Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:38:18Z",
+              "conclusion": "success",
+              "name": "Stop containers",
+              "number": 12,
+              "started_at": "2026-12-17T13:38:16Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:38:18Z",
+              "conclusion": "success",
+              "name": "Complete job",
+              "number": 13,
+              "started_at": "2026-12-17T13:38:18Z"
+            }
+          ]
+        },
+        {
+          "completed_at": "2026-12-17T13:37:52Z",
+          "conclusion": "success",
+          "created_at": "2026-12-17T13:31:11Z",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50062327201/job/154343622254",
+          "id": 154343622254,
+          "labels": ["ubuntu-24.04-arm"],
+          "name": "build_os_packages / linux_package_smoke_tests (ubuntu-24.04-arm, rockylinux/rockylinux:9)",
+          "run_attempt": 1,
+          "runner_name": "GitHub Actions 1000374122",
+          "started_at": "2026-12-17T13:37:31Z",
+          "status": "completed",
+          "steps": [
+            {
+              "completed_at": "2026-12-17T13:37:33Z",
+              "conclusion": "success",
+              "name": "Set up job",
+              "number": 1,
+              "started_at": "2026-12-17T13:37:32Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:37:38Z",
+              "conclusion": "success",
+              "name": "Initialize containers",
+              "number": 2,
+              "started_at": "2026-12-17T13:37:33Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:37:46Z",
+              "conclusion": "success",
+              "name": "Install requirements",
+              "number": 3,
+              "started_at": "2026-12-17T13:37:38Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:37:48Z",
+              "conclusion": "success",
+              "name": "Download OS packages",
+              "number": 4,
+              "started_at": "2026-12-17T13:37:46Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:37:49Z",
+              "conclusion": "success",
+              "name": "Setup",
+              "number": 5,
+              "started_at": "2026-12-17T13:37:48Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:37:50Z",
+              "conclusion": "success",
+              "name": "Smoke test",
+              "number": 6,
+              "started_at": "2026-12-17T13:37:49Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:37:50Z",
+              "conclusion": "success",
+              "name": "Stop containers",
+              "number": 12,
+              "started_at": "2026-12-17T13:37:50Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:37:51Z",
+              "conclusion": "success",
+              "name": "Complete job",
+              "number": 13,
+              "started_at": "2026-12-17T13:37:50Z"
+            }
+          ]
+        },
+        {
+          "completed_at": "2026-12-17T13:39:01Z",
+          "conclusion": "success",
+          "created_at": "2026-12-17T13:31:11Z",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50062327201/job/154343622264",
+          "id": 154343622264,
+          "labels": ["ubuntu-22.04"],
+          "name": "build_os_packages / linux_package_smoke_tests (ubuntu-22.04, rockylinux/rockylinux:9)",
+          "run_attempt": 1,
+          "runner_name": "GitHub Actions 1000374130",
+          "started_at": "2026-12-17T13:38:38Z",
+          "status": "completed",
+          "steps": [
+            {
+              "completed_at": "2026-12-17T13:38:39Z",
+              "conclusion": "success",
+              "name": "Set up job",
+              "number": 1,
+              "started_at": "2026-12-17T13:38:39Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:38:47Z",
+              "conclusion": "success",
+              "name": "Initialize containers",
+              "number": 2,
+              "started_at": "2026-12-17T13:38:39Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:38:55Z",
+              "conclusion": "success",
+              "name": "Install requirements",
+              "number": 3,
+              "started_at": "2026-12-17T13:38:47Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:38:57Z",
+              "conclusion": "success",
+              "name": "Download OS packages",
+              "number": 4,
+              "started_at": "2026-12-17T13:38:55Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:38:58Z",
+              "conclusion": "success",
+              "name": "Setup",
+              "number": 5,
+              "started_at": "2026-12-17T13:38:57Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:38:59Z",
+              "conclusion": "success",
+              "name": "Smoke test",
+              "number": 6,
+              "started_at": "2026-12-17T13:38:58Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:39:00Z",
+              "conclusion": "success",
+              "name": "Stop containers",
+              "number": 12,
+              "started_at": "2026-12-17T13:38:59Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:39:00Z",
+              "conclusion": "success",
+              "name": "Complete job",
+              "number": 13,
+              "started_at": "2026-12-17T13:39:00Z"
+            }
+          ]
+        },
+        {
+          "completed_at": "2026-12-17T13:39:33Z",
+          "conclusion": "success",
+          "created_at": "2026-12-17T13:31:11Z",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50062327201/job/154343622266",
+          "id": 154343622266,
+          "labels": ["ubuntu-22.04"],
+          "name": "build_os_packages / linux_package_smoke_tests (ubuntu-22.04, rockylinux/rockylinux:8)",
+          "run_attempt": 1,
+          "runner_name": "GitHub Actions 1000374131",
+          "started_at": "2026-12-17T13:38:46Z",
+          "status": "completed",
+          "steps": [
+            {
+              "completed_at": "2026-12-17T13:38:48Z",
+              "conclusion": "success",
+              "name": "Set up job",
+              "number": 1,
+              "started_at": "2026-12-17T13:38:47Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:38:55Z",
+              "conclusion": "success",
+              "name": "Initialize containers",
+              "number": 2,
+              "started_at": "2026-12-17T13:38:48Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:39:22Z",
+              "conclusion": "success",
+              "name": "Install requirements",
+              "number": 3,
+              "started_at": "2026-12-17T13:38:55Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:39:28Z",
+              "conclusion": "success",
+              "name": "Download OS packages",
+              "number": 4,
+              "started_at": "2026-12-17T13:39:22Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:39:29Z",
+              "conclusion": "success",
+              "name": "Setup",
+              "number": 5,
+              "started_at": "2026-12-17T13:39:28Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:39:30Z",
+              "conclusion": "success",
+              "name": "Smoke test",
+              "number": 6,
+              "started_at": "2026-12-17T13:39:29Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:39:31Z",
+              "conclusion": "success",
+              "name": "Stop containers",
+              "number": 12,
+              "started_at": "2026-12-17T13:39:30Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:39:31Z",
+              "conclusion": "success",
+              "name": "Complete job",
+              "number": 13,
+              "started_at": "2026-12-17T13:39:31Z"
+            }
+          ]
+        },
+        {
+          "completed_at": "2026-12-17T13:38:49Z",
+          "conclusion": "success",
+          "created_at": "2026-12-17T13:31:11Z",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50062327201/job/154343622278",
+          "id": 154343622278,
+          "labels": ["ubuntu-22.04"],
+          "name": "build_os_packages / linux_package_smoke_tests (ubuntu-22.04, debian:stable-20260824)",
+          "run_attempt": 1,
+          "runner_name": "GitHub Actions 1000374129",
+          "started_at": "2026-12-17T13:38:29Z",
+          "status": "completed",
+          "steps": [
+            {
+              "completed_at": "2026-12-17T13:38:31Z",
+              "conclusion": "success",
+              "name": "Set up job",
+              "number": 1,
+              "started_at": "2026-12-17T13:38:30Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:38:37Z",
+              "conclusion": "success",
+              "name": "Initialize containers",
+              "number": 2,
+              "started_at": "2026-12-17T13:38:31Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:38:43Z",
+              "conclusion": "success",
+              "name": "Install requirements",
+              "number": 3,
+              "started_at": "2026-12-17T13:38:37Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:38:45Z",
+              "conclusion": "success",
+              "name": "Download OS packages",
+              "number": 4,
+              "started_at": "2026-12-17T13:38:43Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:38:46Z",
+              "conclusion": "success",
+              "name": "Setup",
+              "number": 5,
+              "started_at": "2026-12-17T13:38:45Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:38:47Z",
+              "conclusion": "success",
+              "name": "Smoke test",
+              "number": 6,
+              "started_at": "2026-12-17T13:38:46Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:38:48Z",
+              "conclusion": "success",
+              "name": "Stop containers",
+              "number": 12,
+              "started_at": "2026-12-17T13:38:47Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:38:48Z",
+              "conclusion": "success",
+              "name": "Complete job",
+              "number": 13,
+              "started_at": "2026-12-17T13:38:48Z"
+            }
+          ]
+        },
+        {
+          "completed_at": "2026-12-17T13:38:33Z",
+          "conclusion": "success",
+          "created_at": "2026-12-17T13:31:11Z",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50062327201/job/154343622324",
+          "id": 154343622324,
+          "labels": ["ubuntu-24.04-arm"],
+          "name": "build_os_packages / linux_package_smoke_tests (ubuntu-24.04-arm, opensuse/leap:16.0)",
+          "run_attempt": 1,
+          "runner_name": "GitHub Actions 1000374127",
+          "started_at": "2026-12-17T13:38:07Z",
+          "status": "completed",
+          "steps": [
+            {
+              "completed_at": "2026-12-17T13:38:08Z",
+              "conclusion": "success",
+              "name": "Set up job",
+              "number": 1,
+              "started_at": "2026-12-17T13:38:08Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:38:13Z",
+              "conclusion": "success",
+              "name": "Initialize containers",
+              "number": 2,
+              "started_at": "2026-12-17T13:38:08Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:38:26Z",
+              "conclusion": "success",
+              "name": "Install requirements",
+              "number": 3,
+              "started_at": "2026-12-17T13:38:13Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:38:29Z",
+              "conclusion": "success",
+              "name": "Download OS packages",
+              "number": 4,
+              "started_at": "2026-12-17T13:38:26Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:38:30Z",
+              "conclusion": "success",
+              "name": "Setup",
+              "number": 5,
+              "started_at": "2026-12-17T13:38:29Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:38:31Z",
+              "conclusion": "success",
+              "name": "Smoke test",
+              "number": 6,
+              "started_at": "2026-12-17T13:38:30Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:38:31Z",
+              "conclusion": "success",
+              "name": "Stop containers",
+              "number": 12,
+              "started_at": "2026-12-17T13:38:31Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:38:31Z",
+              "conclusion": "success",
+              "name": "Complete job",
+              "number": 13,
+              "started_at": "2026-12-17T13:38:31Z"
+            }
+          ]
+        },
+        {
+          "completed_at": "2026-12-17T13:46:31Z",
+          "conclusion": "success",
+          "created_at": "2026-12-17T13:45:25Z",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50062327201/job/154353176490",
+          "id": 154353176490,
+          "labels": ["ubuntu-latest"],
+          "name": "build_os_packages / scan_vulnerabilities / Scan built packages for vulnerabilities",
+          "run_attempt": 1,
+          "runner_name": "GitHub Actions 1000374159",
+          "started_at": "2026-12-17T13:45:49Z",
+          "status": "completed",
+          "steps": [
+            {
+              "completed_at": "2026-12-17T13:45:51Z",
+              "conclusion": "success",
+              "name": "Set up job",
+              "number": 1,
+              "started_at": "2026-12-17T13:45:50Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:45:52Z",
+              "conclusion": "success",
+              "name": "Checkout",
+              "number": 2,
+              "started_at": "2026-12-17T13:45:51Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:45:55Z",
+              "conclusion": "success",
+              "name": "Download built packages",
+              "number": 3,
+              "started_at": "2026-12-17T13:45:52Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:45:55Z",
+              "conclusion": "success",
+              "name": "Compute cache date",
+              "number": 4,
+              "started_at": "2026-12-17T13:45:55Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:46:15Z",
+              "conclusion": "success",
+              "name": "Cache Grype vulnerability database",
+              "number": 5,
+              "started_at": "2026-12-17T13:45:55Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:46:17Z",
+              "conclusion": "success",
+              "name": "Install Grype",
+              "number": 6,
+              "started_at": "2026-12-17T13:46:15Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:46:29Z",
+              "conclusion": "success",
+              "name": "Scan and report",
+              "number": 7,
+              "started_at": "2026-12-17T13:46:17Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:46:29Z",
+              "conclusion": "success",
+              "name": "Post Cache Grype vulnerability database",
+              "number": 13,
+              "started_at": "2026-12-17T13:46:29Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:46:30Z",
+              "conclusion": "success",
+              "name": "Post Checkout",
+              "number": 14,
+              "started_at": "2026-12-17T13:46:29Z"
+            },
+            {
+              "completed_at": "2026-12-17T13:46:30Z",
+              "conclusion": "success",
+              "name": "Complete job",
+              "number": 15,
+              "started_at": "2026-12-17T13:46:30Z"
+            }
+          ]
+        }
+      ],
+      "total_count": 19
+    },
+    "next": null
+  },
+  "/repos/GitGuardian/ggshield/actions/runs?per_page=100&created=2026-12-17T13:19:00Z..2026-12-17T13:20:59Z": {
+    "data": {
+      "total_count": 6,
+      "workflow_runs": [
+        {
+          "conclusion": "success",
+          "created_at": "2026-12-17T13:19:43Z",
+          "event": "pull_request",
+          "head_branch": "bport/config-set-port",
+          "head_repository": {
+            "full_name": "GitGuardian/ggshield"
+          },
+          "head_sha": "25160508d33abdc9dc9a358f60c9bbf2989f2560",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50062327101",
+          "id": 50062327101,
+          "name": "Performance benchmark",
+          "pull_requests": [],
+          "run_attempt": 1,
+          "run_started_at": "2026-12-17T13:19:43Z",
+          "status": "completed"
+        },
+        {
+          "conclusion": "success",
+          "created_at": "2026-12-17T13:19:43Z",
+          "event": "pull_request",
+          "head_branch": "bport/config-set-port",
+          "head_repository": {
+            "full_name": "GitGuardian/ggshield"
+          },
+          "head_sha": "25160508d33abdc9dc9a358f60c9bbf2989f2560",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50062326854",
+          "id": 50062326854,
+          "name": "wheels",
+          "pull_requests": [],
+          "run_attempt": 1,
+          "run_started_at": "2026-12-17T13:19:43Z",
+          "status": "completed"
+        },
+        {
+          "conclusion": "success",
+          "created_at": "2026-12-17T13:19:43Z",
+          "event": "pull_request",
+          "head_branch": "bport/config-set-port",
+          "head_repository": {
+            "full_name": "GitGuardian/ggshield"
+          },
+          "head_sha": "25160508d33abdc9dc9a358f60c9bbf2989f2560",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50062327108",
+          "id": 50062327108,
+          "name": "Changelog check",
+          "pull_requests": [],
+          "run_attempt": 1,
+          "run_started_at": "2026-12-17T13:19:43Z",
+          "status": "completed"
+        },
+        {
+          "conclusion": "success",
+          "created_at": "2026-12-17T13:19:43Z",
+          "event": "pull_request",
+          "head_branch": "bport/config-set-port",
+          "head_repository": {
+            "full_name": "GitGuardian/ggshield"
+          },
+          "head_sha": "25160508d33abdc9dc9a358f60c9bbf2989f2560",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50062327111",
+          "id": 50062327111,
+          "name": "Rust",
+          "pull_requests": [],
+          "run_attempt": 1,
+          "run_started_at": "2026-12-17T13:19:43Z",
+          "status": "completed"
+        },
+        {
+          "conclusion": "success",
+          "created_at": "2026-12-17T13:19:43Z",
+          "event": "pull_request",
+          "head_branch": "bport/config-set-port",
+          "head_repository": {
+            "full_name": "GitGuardian/ggshield"
+          },
+          "head_sha": "25160508d33abdc9dc9a358f60c9bbf2989f2560",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50062327201",
+          "id": 50062327201,
+          "name": "Packages",
+          "pull_requests": [],
+          "run_attempt": 1,
+          "run_started_at": "2026-12-17T13:19:43Z",
+          "status": "completed"
+        },
+        {
+          "conclusion": "failure",
+          "created_at": "2026-12-17T13:19:43Z",
+          "event": "pull_request",
+          "head_branch": "bport/config-set-port",
+          "head_repository": {
+            "full_name": "GitGuardian/ggshield"
+          },
+          "head_sha": "25160508d33abdc9dc9a358f60c9bbf2989f2560",
+          "html_url": "https://github.com/GitGuardian/ggshield/actions/runs/50062326967",
+          "id": 50062326967,
+          "name": "CI",
+          "pull_requests": [],
+          "run_attempt": 1,
+          "run_started_at": "2026-12-17T13:19:43Z",
+          "status": "completed"
+        }
+      ]
+    },
+    "next": null
+  },
+  "/repos/GitGuardian/ggshield/branches/main": {
+    "data": {
+      "protection": {
+        "required_status_checks": {
+          "contexts": [
+            "Lint package",
+            "Build and Test (windows-2022, 3.9)",
+            "Test GitHub action for `secret scan`",
+            "check-changelog",
+            "Build and Test (ubuntu-22.04, 3.9)",
+            "Build and Test (ubuntu-22.04, 3.10)",
+            "Build and Test (ubuntu-22.04, 3.11)",
+            "Push Docker image to Docker Hub and GitHub Packages",
+            "Build and Test (ubuntu-22.04, 3.12)"
+          ]
+        }
+      }
+    },
+    "next": null
+  },
+  "/repos/GitGuardian/ggshield/pulls/1780/files?per_page=100": {
+    "data": [
+      {
+        "filename": "rust/AGENTS.md"
+      },
+      {
+        "filename": "rust/Cargo.lock"
+      },
+      {
+        "filename": "rust/Cargo.toml"
+      },
+      {
+        "filename": "rust/src/cli.rs"
+      },
+      {
+        "filename": "rust/src/config.rs"
+      },
+      {
+        "filename": "rust/src/config/file.rs"
+      },
+      {
+        "filename": "rust/src/config/sources.rs"
+      },
+      {
+        "filename": "rust/src/error.rs"
+      },
+      {
+        "filename": "rust/src/exit_code.rs"
+      },
+      {
+        "filename": "rust/src/subcommands.rs"
+      },
+      {
+        "filename": "rust/src/subcommands/auth/login.rs"
+      },
+      {
+        "filename": "rust/src/subcommands/config.rs"
+      },
+      {
+        "filename": "rust/src/subcommands/config/set.rs"
+      },
+      {
+        "filename": "rust/src/subcommands/secret/scan/ai_hook/error.rs"
+      },
+      {
+        "filename": "tests/contract/config_set/api_timeout_variable_not_read/expected/expected.yaml"
+      },
+      {
+        "filename": "tests/contract/config_set/api_timeout_variable_not_read/expected/stderr.txt"
+      },
+      {
+        "filename": "tests/contract/config_set/api_timeout_variable_not_read/test.yaml"
+      },
+      {
+        "filename": "tests/contract/config_set/api_url_variable_not_read/expected/expected.yaml"
+      },
+      {
+        "filename": "tests/contract/config_set/api_url_variable_not_read/expected/stderr.txt"
+      },
+      {
+        "filename": "tests/contract/config_set/api_url_variable_not_read/test.yaml"
+      },
+      {
+        "filename": "tests/contract/config_set/default_token_lifetime_instance_without_scheme_unknown/config/auth_config.yaml"
+      },
+      {
+        "filename": "tests/contract/config_set/default_token_lifetime_instance_without_scheme_unknown/expected/expected.yaml"
+      },
+      {
+        "filename": "tests/contract/config_set/default_token_lifetime_instance_without_scheme_unknown/expected/files/config/auth_config.yaml"
+      },
+      {
+        "filename": "tests/contract/config_set/default_token_lifetime_instance_without_scheme_unknown/test.yaml"
+      },
+      {
+        "filename": "tests/contract/config_set/insecure_option_not_written/expected/expected.yaml"
+      },
+      {
+        "filename": "tests/contract/config_set/insecure_option_not_written/expected/files/home/.gitguardian.yaml"
+      },
+      {
+        "filename": "tests/contract/config_set/insecure_option_not_written/expected/stderr.txt"
+      },
+      {
+        "filename": "tests/contract/config_set/insecure_option_not_written/test.yaml"
+      },
+      {
+        "filename": "tests/contract/config_set/instance_empty_secret_in_global_config/expected/expected.yaml"
+      },
+      {
+        "filename": "tests/contract/config_set/instance_empty_secret_in_global_config/expected/files/home/.gitguardian.yaml"
+      },
+      {
+        "filename": "tests/contract/config_set/instance_empty_secret_in_global_config/home/.gitguardian.yaml"
+      },
+      {
+        "filename": "tests/contract/config_set/instance_empty_secret_in_global_config/test.yaml"
+      },
+      {
+        "filename": "tests/contract/config_set/instance_empty_value/expected/expected.yaml"
+      },
+      {
+        "filename": "tests/contract/config_set/instance_empty_value/test.yaml"
+      },
+      {
+        "filename": "tests/contract/config_set/instance_existing_global_config/expected/expected.yaml"
+      },
+      {
+        "filename": "tests/contract/config_set/instance_existing_global_config/expected/files/home/.gitguardian.yml"
+      },
+      {
+        "filename": "tests/contract/config_set/instance_existing_global_config/home/.gitguardian.yml"
+      },
+      {
+        "filename": "tests/contract/config_set/instance_existing_global_config/test.yaml"
+      },
+      {
+        "filename": "tests/contract/config_set/instance_global_config_values_normalized/expected/expected.yaml"
+      },
+      {
+        "filename": "tests/contract/config_set/instance_global_config_values_normalized/expected/files/home/.gitguardian.yaml"
+      },
+      {
+        "filename": "tests/contract/config_set/instance_global_config_values_normalized/home/.gitguardian.yaml"
+      },
+      {
+        "filename": "tests/contract/config_set/instance_global_config_values_normalized/test.yaml"
+      },
+      {
+        "filename": "tests/contract/config_set/instance_invalid_global_config/expected/expected.yaml"
+      },
+      {
+        "filename": "tests/contract/config_set/instance_invalid_value_in_global_config/expected/expected.yaml"
+      },
+      {
+        "filename": "tests/contract/config_set/instance_invalid_value_in_global_config/expected/files/home/.gitguardian.yaml"
+      },
+      {
+        "filename": "tests/contract/config_set/instance_invalid_value_in_global_config/home/.gitguardian.yaml"
+      },
+      {
+        "filename": "tests/contract/config_set/instance_invalid_value_in_global_config/test.yaml"
+      },
+      {
+        "filename": "tests/contract/config_set/instance_not_validated/expected/expected.yaml"
+      },
+      {
+        "filename": "tests/contract/config_set/instance_not_validated/test.yaml"
+      },
+      {
+        "filename": "tests/contract/config_set/instance_replaces_refused_global_instance/expected/expected.yaml"
+      },
+      {
+        "filename": "tests/contract/config_set/instance_replaces_refused_global_instance/expected/files/home/.gitguardian.yaml"
+      },
+      {
+        "filename": "tests/contract/config_set/instance_replaces_refused_global_instance/home/.gitguardian.yaml"
+      },
+      {
+        "filename": "tests/contract/config_set/instance_replaces_refused_global_instance/test.yaml"
+      },
+      {
+        "filename": "tests/contract/config_set/instance_top_level_option_sets_global/expected/files/config/auth_config.yaml"
+      },
+      {
+        "filename": "tests/contract/config_set/instance_top_level_option_sets_global/test.yaml"
+      },
+      {
+        "filename": "tests/contract/config_set/lifetime_beyond_64_bits/expected/expected.yaml"
+      },
+      {
+        "filename": "tests/contract/config_set/lifetime_beyond_64_bits/expected/files/config/auth_config.yaml"
+      },
+      {
+        "filename": "tests/contract/config_set/lifetime_beyond_64_bits/test.yaml"
+      },
+      {
+        "filename": "tests/contract/config_set/lifetime_negative/expected/expected.yaml"
+      },
+      {
+        "filename": "tests/contract/config_set/lifetime_negative/expected/files/config/auth_config.yaml"
+      },
+      {
+        "filename": "tests/contract/config_set/lifetime_negative/test.yaml"
+      },
+      {
+        "filename": "tests/contract/config_set/lifetime_non_ascii_digits/expected/expected.yaml"
+      },
+      {
+        "filename": "tests/contract/config_set/lifetime_non_ascii_digits/expected/files/config/auth_config.yaml"
+      },
+      {
+        "filename": "tests/contract/config_set/lifetime_non_ascii_digits/test.yaml"
+      }
+    ],
+    "next": null
+  },
+  "/repos/GitGuardian/ggshield/pulls?state=all&sort=updated&direction=desc&per_page=100": {
+    "data": [
+      {
+        "created_at": "2026-12-17T13:59:00Z",
+        "draft": false,
+        "head": {
+          "ref": "achillemascia/end-2193-support-the-grok-build-cli-grok-in",
+          "repo": {
+            "full_name": "GitGuardian/ggshield"
+          }
+        },
+        "html_url": "https://github.com/GitGuardian/ggshield/pull/1791",
+        "labels": [],
+        "number": 1791,
+        "updated_at": "2026-12-17T15:08:07Z"
+      },
+      {
+        "created_at": "2026-12-17T14:51:35Z",
+        "draft": false,
+        "head": {
+          "ref": "bport/ai-discover-port",
+          "repo": {
+            "full_name": "GitGuardian/ggshield"
+          }
+        },
+        "html_url": "https://github.com/GitGuardian/ggshield/pull/1794",
+        "labels": [
+          {
+            "name": "skip-changelog"
+          },
+          {
+            "name": "rust"
+          }
+        ],
+        "number": 1794,
+        "updated_at": "2026-12-17T14:51:37Z"
+      },
+      {
+        "created_at": "2026-12-17T14:12:40Z",
+        "draft": false,
+        "head": {
+          "ref": "achillemascia/fix-equivalence-plain-text-session-cleanup",
+          "repo": {
+            "full_name": "GitGuardian/ggshield"
+          }
+        },
+        "html_url": "https://github.com/GitGuardian/ggshield/pull/1793",
+        "labels": [],
+        "number": 1793,
+        "updated_at": "2026-12-17T14:45:48Z"
+      },
+      {
+        "created_at": "2026-12-17T13:52:35Z",
+        "draft": false,
+        "head": {
+          "ref": "achillemascia/end-2192-rename-cursor-to-grok-build-in",
+          "repo": {
+            "full_name": "GitGuardian/ggshield"
+          }
+        },
+        "html_url": "https://github.com/GitGuardian/ggshield/pull/1790",
+        "labels": [],
+        "number": 1790,
+        "updated_at": "2026-12-17T14:45:40Z"
+      },
+      {
+        "created_at": "2026-12-14T13:53:47Z",
+        "draft": false,
+        "head": {
+          "ref": "achillemascia/end-1778-show-where-the-secret-is-in-the-ai",
+          "repo": {
+            "full_name": "GitGuardian/ggshield"
+          }
+        },
+        "html_url": "https://github.com/GitGuardian/ggshield/pull/1764",
+        "labels": [],
+        "number": 1764,
+        "updated_at": "2026-12-17T14:45:21Z"
+      },
+      {
+        "created_at": "2026-12-17T14:03:05Z",
+        "draft": false,
+        "head": {
+          "ref": "nathanriviere/end-2198-skip-non-regular-files",
+          "repo": {
+            "full_name": "GitGuardian/ggshield"
+          }
+        },
+        "html_url": "https://github.com/GitGuardian/ggshield/pull/1792",
+        "labels": [],
+        "number": 1792,
+        "updated_at": "2026-12-17T14:36:17Z"
+      },
+      {
+        "created_at": "2026-12-16T19:49:38Z",
+        "draft": false,
+        "head": {
+          "ref": "dependabot/cargo/rust/cargo-minor-patch-f7f9e2b39d",
+          "repo": {
+            "full_name": "GitGuardian/ggshield"
+          }
+        },
+        "html_url": "https://github.com/GitGuardian/ggshield/pull/1785",
+        "labels": [
+          {
+            "name": "dependencies"
+          },
+          {
+            "name": "skip-changelog"
+          },
+          {
+            "name": "rust"
+          }
+        ],
+        "number": 1785,
+        "updated_at": "2026-12-17T14:25:38Z"
+      },
+      {
+        "created_at": "2026-12-10T04:14:15Z",
+        "draft": false,
+        "head": {
+          "ref": "dependabot/cargo/rust/getrandom-0.4.3",
+          "repo": {
+            "full_name": "GitGuardian/ggshield"
+          }
+        },
+        "html_url": "https://github.com/GitGuardian/ggshield/pull/1742",
+        "labels": [
+          {
+            "name": "dependencies"
+          },
+          {
+            "name": "skip-changelog"
+          },
+          {
+            "name": "rust"
+          }
+        ],
+        "number": 1742,
+        "updated_at": "2026-12-17T14:24:00Z"
+      },
+      {
+        "created_at": "2026-12-16T14:29:32Z",
+        "draft": false,
+        "head": {
+          "ref": "bport/config-set-port",
+          "repo": {
+            "full_name": "GitGuardian/ggshield"
+          }
+        },
+        "html_url": "https://github.com/GitGuardian/ggshield/pull/1780",
+        "labels": [
+          {
+            "name": "skip-changelog"
+          },
+          {
+            "name": "rust"
+          }
+        ],
+        "number": 1780,
+        "updated_at": "2026-12-17T14:08:51Z"
+      },
+      {
+        "created_at": "2026-12-17T13:40:34Z",
+        "draft": false,
+        "head": {
+          "ref": "achillemascia/end-1779-fix-equivalence-after-merge",
+          "repo": {
+            "full_name": "GitGuardian/ggshield"
+          }
+        },
+        "html_url": "https://github.com/GitGuardian/ggshield/pull/1789",
+        "labels": [
+          {
+            "name": "skip-changelog"
+          }
+        ],
+        "number": 1789,
+        "updated_at": "2026-12-17T13:52:34Z"
+      },
+      {
+        "created_at": "2026-12-16T15:56:57Z",
+        "draft": false,
+        "head": {
+          "ref": "bport/END-1934/scan-path-tests",
+          "repo": {
+            "full_name": "GitGuardian/ggshield"
+          }
+        },
+        "html_url": "https://github.com/GitGuardian/ggshield/pull/1784",
+        "labels": [
+          {
+            "name": "skip-changelog"
+          },
+          {
+            "name": "rust"
+          }
+        ],
+        "number": 1784,
+        "updated_at": "2026-12-17T13:48:16Z"
+      },
+      {
+        "created_at": "2026-12-14T13:44:29Z",
+        "draft": false,
+        "head": {
+          "ref": "achillemascia/end-1779-write-the-ai-hook-block-message-for",
+          "repo": {
+            "full_name": "GitGuardian/ggshield"
+          }
+        },
+        "html_url": "https://github.com/GitGuardian/ggshield/pull/1763",
+        "labels": [],
+        "number": 1763,
+        "updated_at": "2026-12-17T13:08:37Z"
+      }
+    ],
+    "next": null
+  },
+  "/repos/GitGuardian/ggshield/commits/25160508d33abdc9dc9a358f60c9bbf2989f2560/statuses?per_page=100": {
+    "data": [],
+    "next": null
+  }
+}

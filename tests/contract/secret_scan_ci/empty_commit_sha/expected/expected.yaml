@@ -1,0 +1,10 @@
+exit_code: 128
+stdout:
+  matches:
+  - \A\s*\Z
+stderr:
+  contains:
+  - Unable to get commit range
+  - GITLAB
+  matches:
+  - (?m)^\s*BASE_COMMIT:\s*$

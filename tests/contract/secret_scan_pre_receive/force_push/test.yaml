@@ -1,0 +1,18 @@
+# A force push replaces the last commit of main, which holds a secret, with a
+# clean commit. Only the new commit is scanned: the replaced one is still on
+# main on the server, and is not scanned.
+# GITGUARDIAN_TIMEOUT=0: the scan must not depend on the speed of the machine.
+setup:
+  - [git, init, -q]
+  - [git, add, notes.txt]
+  - [git, commit, -q, -m, base]
+  - [git, add, config.env]
+  - [git, commit, -q, -m, add config]
+  - [git, checkout, -q, --detach, HEAD~1]
+  - [git, add, CHANGELOG.md]
+  - [git, commit, -q, -m, add changelog]
+env:
+  GITGUARDIAN_TIMEOUT: '0'
+command: [secret, scan, pre-receive]
+stdin: |
+  059f25fbc8057f313711cf6cdd42666ffcab77a9 ce908546194ff0aecb30481c8c148b378a644442 refs/heads/main

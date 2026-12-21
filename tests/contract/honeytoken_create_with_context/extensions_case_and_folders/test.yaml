@@ -1,0 +1,5 @@
+# Extensions keep their case: .PY and .py are counted apart. A folder with
+# a suffix (lib.d, pkg.egg) is not counted, only the files in it.
+command:
+  [honeytoken, create-with-context, --type, AWS, --name, contract-honeytoken]
+record_api: false

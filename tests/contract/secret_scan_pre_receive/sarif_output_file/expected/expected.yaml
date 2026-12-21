@@ -1,0 +1,7 @@
+exit_code: 1
+stdout: full
+stderr: full
+files:
+  work/report.sarif: full
+file_modes:
+  work/report.sarif: '0644'

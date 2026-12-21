@@ -1,0 +1,7 @@
+exit_code: 0
+stdout: full
+stderr: full
+files:
+  work/settings.ini: bytes
+file_modes:
+  work/settings.ini: '0644'

@@ -1,0 +1,15 @@
+# A secret in node_modules/: the folder is excluded by default, and nothing is
+# sent.
+# GITGUARDIAN_TIMEOUT=0: the scan must not depend on the speed of the machine.
+setup:
+  - [git, init, -q]
+  - [git, add, notes.txt]
+  - [git, commit, -q, -m, base]
+  - [git, checkout, -q, --detach]
+  - [git, add, node_modules/lib/config.env]
+  - [git, commit, -q, -m, add dependency]
+env:
+  GITGUARDIAN_TIMEOUT: '0'
+command: [secret, scan, pre-receive]
+stdin: |
+  6eaad3d9b1268c8baa4ae402594ddd467d48f700 1a0572d5a9f3f1a3b05ca3797f2188a15bce7b12 refs/heads/main

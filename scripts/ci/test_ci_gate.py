@@ -1,4 +1,6 @@
 import json
+import os
+import subprocess
 from pathlib import Path
 
 import ci_gate as gate
@@ -455,6 +457,7 @@ def test_pr_1803_fails_on_perfbench_while_the_legacy_required_jobs_pass():
         "Build dispatcher (macos-26)",
         "Build dispatcher (windows-2022)",
         "Push Docker image to Docker Hub and GitHub Packages",
+        "build_os_packages / Build packages (macos-15-intel)",
         "from sdist (${{ matrix.case }})",
         "sdist",
     ]
@@ -475,6 +478,128 @@ def test_pr_1793_lacks_the_new_jobs_of_this_policy():
         *(f"ci/contract_shards/ubuntu-22.04/{n}" for n in range(2)),
         *(f"ci/ai_hook_equivalence_shards/{n}" for n in range(3)),
     }
+
+
+# The workflow changed on main after the runs started
+
+CI_CHANGED = {"ci.yml": "2026-12-18T08:49:10Z"}
+HINT = "CI changed on main since this run: update the branch to re-run CI. "
+
+
+def changed_plan(*checks, changed=CI_CHANGED):
+    return dict(plan(*checks), workflows_changed_at=changed)
+
+
+def test_pr_1793_says_ci_changed_and_must_rerun():
+    narrow_plan, snap = recorded(1793)
+    result = gate.evaluate(dict(narrow_plan, workflows_changed_at=CI_CHANGED), snap)
+    assert result["state"] == "failure"
+    assert result["stale"] == ["ci.yml"]
+    assert gate.describe(result).startswith(HINT + "15 failed: ")
+    summary = gate.render_summary(result)
+    assert "`ci.yml` changed on the default branch after its run started" in summary
+    # A re-run cannot fix a stale workflow, so the summary does not advise one
+    assert "re-run the whole workflow run" not in summary
+
+
+def test_rerun_advice_stays_for_missing_jobs_outside_stale_workflows():
+    snap = snapshot(
+        [run("ci.yml", 10), run("changelog-check.yml", 11)], {10: [], 11: []}
+    )
+    result = gate.evaluate(changed_plan(LINT, CHANGELOG), snap)
+    assert result["stale"] == ["ci.yml"]
+    assert result["missing"] == ["changelog-check.yml", "ci.yml"]
+    assert "- A missing job or run: re-run the whole workflow run." in (
+        gate.render_summary(result)
+    )
+
+
+def test_missing_job_without_a_stale_workflow_keeps_the_rerun_advice():
+    result = gate.evaluate(plan(LINT), snapshot([run("ci.yml", 10)], {10: []}))
+    assert "- A missing job or run: re-run the whole workflow run." in (
+        gate.render_summary(result)
+    )
+
+
+@pytest.mark.parametrize(
+    "changed",
+    [
+        # The run started after the workflow changed
+        {"ci.yml": "2026-12-17T09:00:00Z"},
+        # Only another workflow changed, or none has a history
+        {"rust.yml": "2026-12-18T08:49:10Z"},
+        {"ci.yml": None},
+        {},
+    ],
+)
+def test_missing_job_without_a_later_workflow_change_is_only_missing(changed):
+    snap = snapshot([run("ci.yml", 10)], {10: []})
+    result = gate.evaluate(changed_plan(LINT, changed=changed), snap)
+    assert result["stale"] == []
+    assert gate.describe(result) == "1 failed: ci/lint"
+
+
+@pytest.mark.parametrize(
+    "snap, description",
+    [
+        # A failed job is a failure, whenever its run started
+        (lint_only("failure"), "1 failed: ci/lint"),
+        # A cancelled run is re-run as it is
+        (
+            snapshot([run("ci.yml", 10, conclusion="cancelled")], {10: []}),
+            "1 failed: ci/lint",
+        ),
+        # A running run may not list its later jobs yet
+        (
+            snapshot([run("ci.yml", 10, status="in_progress")], {10: []}),
+            "Waiting for 1: ci/lint",
+        ),
+    ],
+)
+def test_no_rerun_hint_when_the_run_explains_itself(snap, description):
+    result = gate.evaluate(changed_plan(LINT), snap)
+    assert result["stale"] == []
+    assert gate.describe(result) == description
+
+
+def test_changed_at_is_the_merge_time_in_utc(tmp_path, monkeypatch):
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
+    monkeypatch.setenv("GIT_CONFIG_SYSTEM", os.devnull)
+    path = ".github/workflows/ci.yml"
+
+    def git(*args, when=None):
+        env = dict(os.environ)
+        if when:
+            env.update(GIT_AUTHOR_DATE=when, GIT_COMMITTER_DATE=when)
+        subprocess.run(["git", "-C", str(tmp_path), *args], check=True, env=env)
+
+    def commit(name, text, message, when):
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text(text)
+        git("add", ".")
+        git("commit", "-q", "-m", message, when=when)
+
+    git("init", "-q", "-b", "main")
+    git("config", "user.email", "ci@example.invalid")
+    git("config", "user.name", "ci")
+    commit("README", "first\n", "first", "2026-12-01T10:00:00+01:00")
+    assert gate.changed_at(tmp_path, path) is None
+    commit(path, "v1\n", "workflow", "2026-12-17T22:45:00+01:00")
+    git("switch", "-q", "-c", "feature")
+    commit(path, "v2\n", "change", "2026-12-17T23:00:00+01:00")
+    git("switch", "-q", "main")
+    git(
+        "merge",
+        "-q",
+        "--no-ff",
+        "-m",
+        "merge",
+        "feature",
+        when="2026-12-18T09:49:10+01:00",
+    )
+    commit("README", "later\n", "other", "2026-12-18T12:00:00+01:00")
+
+    assert gate.changed_at(tmp_path, path) == CI_CHANGED["ci.yml"]
 
 
 # Names, workflows and output

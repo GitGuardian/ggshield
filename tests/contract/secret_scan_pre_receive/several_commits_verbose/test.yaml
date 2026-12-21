@@ -1,0 +1,22 @@
+# Three clean commits pushed to an existing branch, with --verbose: the number
+# of commits to scan is shown, and the push is accepted.
+# GITGUARDIAN_TIMEOUT=0: the scan must not depend on the speed of the machine.
+# The scan runs in a child process, started with fork on Linux and spawn on
+# macOS and Windows. Only with fork, the child prints "Scanned <commit>", so
+# stderr is checked with contains.
+setup:
+  - [git, init, -q]
+  - [git, add, notes.txt]
+  - [git, commit, -q, -m, base]
+  - [git, checkout, -q, --detach]
+  - [git, add, CHANGELOG.md]
+  - [git, commit, -q, -m, add changelog]
+  - [git, add, README.md]
+  - [git, commit, -q, -m, add readme]
+  - [git, add, docs.txt]
+  - [git, commit, -q, -m, add docs]
+env:
+  GITGUARDIAN_TIMEOUT: '0'
+command: [--verbose, secret, scan, pre-receive]
+stdin: |
+  6eaad3d9b1268c8baa4ae402594ddd467d48f700 34a9ced4a1880101d357add94a58295dff81dc5f refs/heads/main

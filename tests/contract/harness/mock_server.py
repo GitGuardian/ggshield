@@ -15,6 +15,7 @@ import socket
 import socketserver
 import sys
 import threading
+import time
 from abc import ABC, abstractmethod
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Callable, Dict, List, Set
@@ -159,6 +160,16 @@ class MockServer(ABC):
                     },
                 )
                 response = server._answer(request, uri, dict(self.headers), raw_body)
+                if response.delay:
+                    # Outside the lock: other requests are answered meanwhile
+                    time.sleep(response.delay)
+                try:
+                    self._send(response)
+                except (BrokenPipeError, ConnectionResetError):
+                    # A delayed answer the command no longer waits for
+                    pass
+
+            def _send(self, response: Response) -> None:
                 # Standard reason phrase ("OK", "Not Found"); ggshield never reads it
                 self.send_response(response.status)
                 for name, value in response.headers.items():
@@ -244,6 +255,7 @@ class ReplayMockServer(MockServer):
                         status=call.response.status,
                         headers=call.response.headers,
                         body=_expanded(body, self.expand),
+                        delay=call.response.delay,
                     )
             message = f"Request not in api_calls.yaml:\n  {request.describe()}"
             closest = closest_entry(request, [c.request for c in self._remaining])

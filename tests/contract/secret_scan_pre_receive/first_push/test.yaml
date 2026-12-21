@@ -1,0 +1,14 @@
+# The first push to an empty repository: the server has no branch, and the
+# root commit, which adds a secret, is scanned.
+# GITGUARDIAN_TIMEOUT=0: the scan must not depend on the speed of the machine.
+setup:
+  - [git, init, -q]
+  - [git, add, config.env]
+  - [git, commit, -q, -m, add config]
+  - [git, checkout, -q, --detach]
+  - [git, update-ref, -d, refs/heads/main]
+env:
+  GITGUARDIAN_TIMEOUT: '0'
+command: [secret, scan, pre-receive]
+stdin: |
+  0000000000000000000000000000000000000000 3b90e5e8121156a15d0410a40fc7015eb10d9b27 refs/heads/main

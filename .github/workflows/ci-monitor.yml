@@ -1,0 +1,110 @@
+name: CI monitor
+
+# Reports how long pull requests wait for CI, and how the shadow `CI passed`
+# gate compares with the legacy required checks (scripts/ci/ci_baseline.py).
+# It only reads the API: each day it collects the previous two UTC days into a
+# snapshot artifact, then reports the last 7 daily snapshots together and
+# compares them with the 7 before.
+# See scripts/README.md for what to do when it fails.
+
+on:
+  schedule:
+    - cron: '17 5 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: ci-monitor
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  report:
+    name: CI monitor
+    runs-on: ubuntu-22.04
+    # The collector waits for the next rate limit window rather than go below its floor.
+    timeout-minutes: 150
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+      statuses: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # origin/main with its history, for the times the planner changed.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Collect the previous two days
+        # The day before is collected again, so runs unfinished at the last
+        # collection are complete in this snapshot, which replaces them.
+        # The token allows about 1,000 calls an hour for the repository, shared
+        # with the CI gate: the collector leaves it at least 400.
+        run: |
+          day=$(date -u -d yesterday +%F)
+          echo "DAY=$day" >> "$GITHUB_ENV"
+          mkdir -p snapshots
+          python3 scripts/ci/ci_baseline.py collect --repo "$GITHUB_REPOSITORY" \
+            --since "$(date -u -d '2 days ago' +%F)" --until "$(date -u +%F)" \
+            --keep-remaining 400 --output "snapshots/$day.json"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ci-snapshot-${{ env.DAY }}
+          path: snapshots/${{ env.DAY }}.json
+          retention-days: 35
+
+      - name: Fetch the 30 earlier snapshots
+        # Only from scheduled or dispatched runs of this file on main: a fork
+        # pull request run can upload an artifact with the same name. The oldest
+        # was uploaded 30 days ago, within the 35-day retention.
+        run: |
+          names=$(for i in $(seq 2 31); do echo "ci-snapshot-$(date -u -d "-$i day" +%F)"; done)
+          cut="ci-snapshot-$(date -u -d '-7 day' +%F)"
+          python3 scripts/ci/ci_baseline.py snapshots --repo "$GITHUB_REPOSITORY" $names > runs.txt
+          while read -r run name; do
+            if [ "$run" = "-" ]; then
+              echo "No $name: the report leaves that day out." | tee -a "$GITHUB_STEP_SUMMARY"
+              continue
+            fi
+            dir=snapshots
+            if [[ "$name" < "$cut" ]]; then dir=baseline; fi
+            gh run download "$run" --repo "$GITHUB_REPOSITORY" --name "$name" --dir "$dir"
+          done < runs.txt
+
+      - name: Report the last 7 days
+        # Fails when the gate is green on a revision of the previous day that
+        # the legacy checks block. Snapshots sort by day, so the newest wins.
+        run: |
+          set +e
+          python3 scripts/ci/ci_baseline.py report snapshots/*.json --git-dir . \
+            --min-sample 10 --fail-on-false-green "$DAY" > report.txt
+          status=$?
+          { echo '```'; cat report.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          cat report.txt
+          exit $status
+
+      - name: Compare with the 7 days before and the 23 days before them
+        # Its own step, so a regression and a false green fail apart. Fails while
+        # p90 feedback time or median runner-minutes per revision is more than 20%
+        # above the 7 days before, or above the 23 days before them, in a
+        # group with at least 10 revisions in each window compared.
+        # Both windows end before yesterday, the last day collected only once, and
+        # older snapshots come first so the recollected copy of a run wins.
+        if: success() || failure()
+        run: |
+          set +e
+          # Until 8 days of snapshots exist, the baseline is empty: insufficient data.
+          shopt -s nullglob
+          python3 scripts/ci/ci_baseline.py regressions baseline/*.json snapshots/*.json \
+            --reference-since "$(date -u -d '31 days ago' +%F)" \
+            --baseline-since "$(date -u -d '15 days ago' +%F)" \
+            --since "$(date -u -d '8 days ago' +%F)" \
+            --until "$(date -u -d '1 day ago' +%F)" --min-sample 10 > regressions.txt
+          status=$?
+          { echo '```'; cat regressions.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          cat regressions.txt
+          exit $status

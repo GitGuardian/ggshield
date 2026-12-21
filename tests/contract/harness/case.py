@@ -92,6 +92,8 @@ class ContractCase(pytest.Item):
             pytest.skip(test_spec.skip_on_windows)
         if os.name != "nt" and test_spec.only_on_windows:
             pytest.skip(test_spec.only_on_windows)
+        if os.name != "nt" and os.geteuid() == 0 and test_spec.changes_permissions():
+            pytest.skip("setup restricts permissions, which root ignores")
         return test_spec, ggshield_command(impl, rust_bin)
 
     def _record_api_calls(self, test_spec: spec.Spec, ggshield: List[str]) -> None:

@@ -3,8 +3,9 @@
     command: [api-status, --json]
     program: git              # optional; runs `git <command>` instead of ggshield,
                               # for a git hook that calls ggshield, see README
-    setup:                    # optional; commands run in {{work}} before it, git only
-      - [git, init]
+    setup:                    # optional; commands run in {{work}} before it: git,
+      - [git, init]           # or ln, chmod and mkfifo (POSIX only: the test
+                              # needs skip_on_windows)
     cwd: src                  # optional; folder of {{work}} the command runs in
     env:                      # optional; for the command only; null unsets a variable
       GITGUARDIAN_INSTANCE: null
@@ -45,8 +46,12 @@ _ALLOWED_KEYS = {
     "program",
 }
 
+# Setup programs that make what input folders can't hold (symbolic links, FIFOs,
+# restricted permissions): POSIX only, so a test using one needs skip_on_windows
+POSIX_SETUP_PROGRAMS = {"ln", "chmod", "mkfifo"}
+
 # Programs a setup step may run
-_SETUP_PROGRAMS = {"git"}
+_SETUP_PROGRAMS = {"git"} | POSIX_SETUP_PROGRAMS
 
 # Programs the command may run instead of ggshield
 _COMMAND_PROGRAMS = {"git"}
@@ -80,6 +85,10 @@ class Spec:
     # Program the command runs instead of ggshield (git, for a hook that calls
     # ggshield); None: ggshield
     program: Optional[str] = None
+
+    def changes_permissions(self) -> bool:
+        """Whether a setup step restricts permissions, which root ignores."""
+        return any(step[0] == "chmod" for step in self.setup)
 
     def callbacks(self) -> List[Callback]:
         if self.browser is None:
@@ -134,6 +143,20 @@ def validate(spec: Any) -> List[str]:
         else:
             for index, step in enumerate(setup):
                 errors.extend(_validate_setup_step(index, step))
+            posix_only = sorted(
+                {
+                    step[0]
+                    for step in setup
+                    if isinstance(step, list)
+                    and step
+                    and step[0] in POSIX_SETUP_PROGRAMS
+                }
+            )
+            if posix_only and not spec.get("skip_on_windows"):
+                errors.append(
+                    f"setup runs {posix_only}, which exist on POSIX only:"
+                    " `skip_on_windows` must give the reason"
+                )
 
     env = spec.get("env")
     if env is not None:
