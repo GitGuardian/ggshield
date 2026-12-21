@@ -1,0 +1,17 @@
+{
+  "global_values": {
+    "default_token_lifetime": null,
+    "instance": null
+  },
+  "instances": [
+    {
+      "default_token_lifetime": null,
+      "expiry": "never",
+      "instance_name": "https://dashboard.example.com",
+      "token": "stored in keyring",
+      "token_name": "contract-test-token",
+      "url": "https://dashboard.example.com",
+      "workspace_id": 1
+    }
+  ]
+}

@@ -1,0 +1,2 @@
+# --insecure is accepted and has no effect: the command sends no request, and no warning is printed.
+command: [config, list, --insecure]

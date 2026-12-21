@@ -1,0 +1,2 @@
+# A global user config in the legacy format (version 1) with an api_url: the instance shown is its dashboard URL, and a warning names the legacy format.
+command: [config, list]

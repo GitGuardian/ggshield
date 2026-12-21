@@ -1,0 +1,2 @@
+# An unknown key in the user config prints a warning on stderr that names it: stdout stays valid JSON.
+command: [config, list, --json]

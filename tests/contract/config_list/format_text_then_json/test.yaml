@@ -1,0 +1,2 @@
+# --format text then --json: the last option given decides the format.
+command: [config, list, --format, text, --json]

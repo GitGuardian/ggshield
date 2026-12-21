@@ -1,0 +1,2 @@
+# A token that expired is listed with its expiry date, without a warning.
+command: [config, list]

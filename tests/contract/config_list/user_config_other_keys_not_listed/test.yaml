@@ -1,0 +1,2 @@
+# Keys of the user config other than instance are not listed.
+command: [config, list]

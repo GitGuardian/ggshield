@@ -1,0 +1,2 @@
+# A token name with characters outside ASCII is shown as is, in JSON.
+command: [config, list, --json]

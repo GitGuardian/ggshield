@@ -1,0 +1,2 @@
+# No user config and no auth_config.yaml: both global values are null, and the list of instances is empty.
+command: [config, list, --json]

@@ -1,0 +1,2 @@
+instance: https://dashboard.example.com
+default_token_lifetime: None

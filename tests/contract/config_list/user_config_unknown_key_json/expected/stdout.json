@@ -1,0 +1,7 @@
+{
+  "global_values": {
+    "default_token_lifetime": null,
+    "instance": "https://dashboard.example.com"
+  },
+  "instances": []
+}

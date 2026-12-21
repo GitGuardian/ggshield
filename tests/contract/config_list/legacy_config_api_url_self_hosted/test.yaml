@@ -1,0 +1,2 @@
+# A legacy user config (version 1) with the API URL of a self-hosted instance: the instance shown is that URL without /exposed.
+command: [config, list]

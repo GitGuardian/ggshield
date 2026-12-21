@@ -1,0 +1,2 @@
+# The URL of an instance is shown as written in auth_config.yaml, with its trailing slash.
+command: [config, list]

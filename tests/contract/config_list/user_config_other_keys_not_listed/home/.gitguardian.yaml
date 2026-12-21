@@ -1,0 +1,6 @@
+version: 2
+instance: https://dashboard.example.com
+exit_zero: true
+max_commits_for_hook: 10
+secret:
+  show_secrets: true

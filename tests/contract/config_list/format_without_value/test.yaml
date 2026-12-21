@@ -1,0 +1,2 @@
+# --format without a value: usage error.
+command: [config, list, --format]

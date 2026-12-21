@@ -1,0 +1,2 @@
+# -v is accepted and changes nothing in the output.
+command: [config, list, -v]

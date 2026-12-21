@@ -1,0 +1,2 @@
+instance: https://dashboard.eu1.gitguardian.com
+default_token_lifetime: None

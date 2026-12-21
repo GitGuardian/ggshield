@@ -1,0 +1,26 @@
+{
+  "global_values": {
+    "default_token_lifetime": 90,
+    "instance": "https://dashboard.example.com"
+  },
+  "instances": [
+    {
+      "default_token_lifetime": 42,
+      "expiry": "never",
+      "instance_name": "https://prod.example.com",
+      "token": "cont****-****-****-*oken",
+      "token_name": "contract-test-token",
+      "url": "https://prod.example.com",
+      "workspace_id": 1
+    },
+    {
+      "default_token_lifetime": 90,
+      "expiry": "2030-06-15T08:30:00Z",
+      "instance_name": "https://other.example.com",
+      "token": "contr***-****-****-*****-other",
+      "token_name": "contract-test-token",
+      "url": "https://other.example.com",
+      "workspace_id": 2
+    }
+  ]
+}

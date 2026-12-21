@@ -1,0 +1,8 @@
+# An instance after auth logout: its only account is null.
+default_token_lifetime: null
+instances:
+- url: https://dashboard.example.com
+  name: null
+  default_token_lifetime: null
+  accounts:
+  - null

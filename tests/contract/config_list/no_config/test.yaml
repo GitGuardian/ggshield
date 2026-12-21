@@ -1,0 +1,4 @@
+# No user config, no auth_config.yaml and no API key, as for a user who never logged in: both global values are shown as None, and no instance.
+command: [config, list]
+env:
+  GITGUARDIAN_API_KEY: null

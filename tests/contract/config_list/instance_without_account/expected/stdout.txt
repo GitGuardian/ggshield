@@ -1,0 +1,10 @@
+instance: None
+default_token_lifetime: None
+
+[https://dashboard.example.com]
+default_token_lifetime: None
+workspace_id: not set
+url: https://dashboard.example.com
+token: not set
+token_name: not set
+expiry: not set

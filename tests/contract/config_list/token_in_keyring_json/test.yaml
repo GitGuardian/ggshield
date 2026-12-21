@@ -1,0 +1,2 @@
+# A token in the keyring is shown as stored in keyring, in JSON. The keyring is not read.
+command: [config, list, --json]

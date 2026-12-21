@@ -1,0 +1,12 @@
+# An instance whose token expiry has microseconds (fabricated token).
+default_token_lifetime: null
+instances:
+- url: https://dashboard.example.com
+  name: null
+  default_token_lifetime: null
+  accounts:
+  - workspace_id: 1
+    token: contract-test-fake-token
+    type: personal_access_token
+    token_name: contract-test-token
+    expire_at: '2030-01-01T00:00:00.123456+00:00'

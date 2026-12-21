@@ -1,0 +1,2 @@
+# Records current behavior that is not intended: an unknown top-level key in auth_config.yaml makes the command crash with a traceback (exit code 1).
+command: [config, list]

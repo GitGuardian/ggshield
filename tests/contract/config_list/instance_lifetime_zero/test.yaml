@@ -1,0 +1,2 @@
+# Records current behavior that is not intended: an instance with a lifetime of 0 shows the global lifetime, as 0 counts as not set.
+command: [config, list]

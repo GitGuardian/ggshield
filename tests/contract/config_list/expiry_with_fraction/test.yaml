@@ -1,0 +1,2 @@
+# An expiry date with fractions of a second is shown without them.
+command: [config, list]

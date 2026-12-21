@@ -1,0 +1,2 @@
+# --allow-self-signed is accepted and has no effect, with a warning that the option is deprecated.
+command: [config, list, --allow-self-signed]

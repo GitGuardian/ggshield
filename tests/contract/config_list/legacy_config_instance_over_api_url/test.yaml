@@ -1,0 +1,2 @@
+# A legacy user config (version 1) with both an instance and an api_url: the instance is shown, the api_url is not used.
+command: [config, list]

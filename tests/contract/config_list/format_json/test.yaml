@@ -1,0 +1,2 @@
+# --format json gives the JSON output.
+command: [config, list, --format, json]
