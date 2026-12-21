@@ -1,8 +1,11 @@
 import json
+import logging
 import subprocess
+import sys
+import urllib.request
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Any, List, Sequence, TextIO
+from typing import Any, List, Sequence, Set, TextIO
 
 import click
 
@@ -10,6 +13,9 @@ import click
 DEFAULT_WORK_DIR = (Path(__file__).parent / ".perfbench").absolute()
 
 REPO_DIR = Path(__file__).parents[2].absolute()
+
+# The PyPI simple index, which uv installs from by default
+PYPI_INDEX_URL = "https://pypi.org/simple/ggshield/"
 
 
 @dataclass
@@ -68,14 +74,38 @@ def get_raw_report_path(work_dir: Path) -> Path:
     return work_dir / "benchmark.json"
 
 
+def get_published_versions() -> Set[str]:
+    """Return the ggshield versions PyPI serves"""
+    request = urllib.request.Request(
+        PYPI_INDEX_URL, headers={"Accept": "application/vnd.pypi.simple.v1+json"}
+    )
+    with urllib.request.urlopen(request, timeout=30) as response:
+        return set(json.load(response)["versions"])
+
+
 def find_latest_prod_version() -> str:
-    """Assumes we are in a ggshield checkout: returns the version for the latest tag"""
-    # List latest v* tag first
+    """
+    Assumes we are in a ggshield checkout: returns the version of the latest tag
+    published on PyPI. A new tag reaches PyPI only when its release workflow ends.
+    """
+    # List latest v* tag first, with v1.0.0 above v1.0.0rc1
     out = check_run(
-        ["git", "tag", "--list", "v*", "--sort=-v:refname"],
+        [
+            "git",
+            "-c",
+            "versionsort.suffix=rc",
+            "tag",
+            "--list",
+            "v*",
+            "--sort=-v:refname",
+        ],
         capture_output=True,
         text=True,
     )
-    lines: Sequence[str] = out.stdout.splitlines()
-    assert lines
-    return lines[0][1:]
+    published = get_published_versions()
+    for line in out.stdout.splitlines():
+        version = line[1:]
+        if version in published:
+            return version
+        logging.info("Skipping %s: not on PyPI", version)
+    sys.exit("No v* tag matches a release on PyPI")
