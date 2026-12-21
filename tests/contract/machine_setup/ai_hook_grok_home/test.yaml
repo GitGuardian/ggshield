@@ -1,0 +1,14 @@
+# GROK_HOME moves Grok's folder: the hooks file is written there.
+command:
+  [
+    machine,
+    setup,
+    --agent,
+    grok,
+    --no-git-hooks,
+    --no-plugins,
+    --no-honeytokens,
+  ]
+env:
+  GGSHIELD_NO_ENDPOINT_REGISTRATION: '1'
+  GROK_HOME: '{{home}}/grok-home'

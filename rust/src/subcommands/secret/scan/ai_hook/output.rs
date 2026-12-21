@@ -148,7 +148,9 @@ pub fn can_redact_tool_output(payload: &Payload) -> bool {
             // place of the output, whatever the tool (checked on the request
             // bodies of 1.0.83 and 1.0.104). Its session log on disk still
             // records the raw output it handed the hook.
-            Agent::Codex | Agent::Vibe | Agent::Copilot => true,
+            // Grok Build CLI hands the model `updatedToolOutput` in place of any
+            // tool's output when the value is a string.
+            Agent::Codex | Agent::Vibe | Agent::Copilot | Agent::Grok => true,
             // Grok Build can replace an MCP tool's output only, and the rest cannot
             // at all. Until each is established against a real payload they
             // keep the leaked wording: telling someone to rotate a secret that
@@ -184,8 +186,9 @@ pub fn has_user_only_channel(payload: &Payload) -> bool {
         Agent::Vibe => event == EventType::PostToolUse,
         // Copilot CLI parses hook output in its native runtime, so where it sends
         // `systemMessage` is unknown; Junie reads it only on session events; Kiro
-        // has no JSON protocol.
-        Agent::Copilot | Agent::Junie | Agent::Kiro => false,
+        // has no JSON protocol. Grok's docs do not say whether the model reads
+        // `systemMessage` on a block.
+        Agent::Copilot | Agent::Grok | Agent::Junie | Agent::Kiro => false,
     }
 }
 
@@ -213,7 +216,9 @@ pub fn renders_markdown(payload: &Payload) -> bool {
         // Copilot CLI 1.0.125 renders a blocked prompt, and shows a tool
         // event's reason raw.
         Agent::Copilot => payload.event_type == EventType::UserPrompt,
-        Agent::Cursor | Agent::VsCode | Agent::Junie | Agent::Kiro | Agent::Vibe => true,
+        Agent::Cursor | Agent::Grok | Agent::VsCode | Agent::Junie | Agent::Kiro | Agent::Vibe => {
+            true
+        }
     }
 }
 
@@ -582,6 +587,41 @@ pub fn emission(result: &HookResult) -> Emission {
                         decision_block(message)
                     }
                     _ => obj(vec![
+                        ("continue", false.into()),
+                        ("stopReason", message.into()),
+                    ]),
+                }
+            },
+            0,
+        ),
+
+        // Grok reads Claude's `decision` key, but a PostToolUse replacement must
+        // be a string or Grok's own output shape, never Claude's: Grok drops any
+        // other object and the model reads the original output.
+        Agent::Grok => Emission::Stdout(
+            if !result.block {
+                allow_with_optional_warning(&result.warning)
+            } else {
+                match event {
+                    EventType::UserPrompt => decision_block(message),
+                    EventType::PreToolUse => obj(vec![
+                        ("decision", "deny".into()),
+                        ("reason", message.into()),
+                    ]),
+                    EventType::PostToolUse => {
+                        let mut value = decision_block(message);
+                        if let Value::Object(map) = &mut value {
+                            map.insert(
+                                "hookSpecificOutput".into(),
+                                obj(vec![
+                                    ("hookEventName", "PostToolUse".into()),
+                                    ("updatedToolOutput", message.into()),
+                                ]),
+                            );
+                        }
+                        value
+                    }
+                    EventType::Other => obj(vec![
                         ("continue", false.into()),
                         ("stopReason", message.into()),
                     ]),
@@ -1337,9 +1377,9 @@ mod tests {
                 );
             }
         }
-        // Codex, Vibe and Copilot replace the tool result whatever the tool, so
-        // none needs a shape of its own and every tool redacts.
-        for agent in [Agent::Codex, Agent::Vibe, Agent::Copilot] {
+        // Codex, Vibe, Copilot and Grok replace the tool result whatever the
+        // tool, so none needs a shape of its own and every tool redacts.
+        for agent in [Agent::Codex, Agent::Vibe, Agent::Copilot, Agent::Grok] {
             for tool in [Some(Tool::Bash), Some(Tool::Read), Some(Tool::Mcp), None] {
                 assert!(
                     can_redact_tool_output(&payload_with_tool(agent, EventType::PostToolUse, tool)),
@@ -1353,6 +1393,45 @@ mod tests {
                 "{agent:?} has no verified way to replace an output"
             );
         }
+    }
+
+    /// GIVEN an allow, a fail-open warning and a block on each Grok event
+    /// WHEN they are emitted
+    /// THEN a tool call is denied with Grok's own `decision`, a blocked output is
+    /// replaced by the message as a plain string, and nothing is user-only.
+    #[test]
+    fn grok_contract() {
+        assert_eq!(
+            allowed(Agent::Grok, EventType::PreToolUse).as_deref(),
+            Some(r#"{"continue":true}"#)
+        );
+        assert_eq!(
+            warned(Agent::Grok, EventType::PostToolUse).as_deref(),
+            Some(r#"{"continue":true,"systemMessage":"could not scan"}"#)
+        );
+        assert_eq!(
+            blocked(Agent::Grok, EventType::UserPrompt).as_deref(),
+            Some(r#"{"decision":"block","reason":"nope"}"#)
+        );
+        assert_eq!(
+            blocked(Agent::Grok, EventType::PreToolUse).as_deref(),
+            Some(r#"{"decision":"deny","reason":"nope"}"#)
+        );
+        // Grok drops a Claude-shaped object here, so the replacement is a
+        // string whatever the tool.
+        for tool in [Some(Tool::Bash), Some(Tool::Read), Some(Tool::Mcp), None] {
+            assert_eq!(
+                blocked_tool(Agent::Grok, EventType::PostToolUse, tool).as_deref(),
+                Some(
+                    r#"{"decision":"block","reason":"nope","hookSpecificOutput":{"hookEventName":"PostToolUse","updatedToolOutput":"nope"}}"#
+                ),
+                "{tool:?}"
+            );
+        }
+        assert_eq!(
+            blocked(Agent::Grok, EventType::Other).as_deref(),
+            Some(r#"{"continue":false,"stopReason":"nope"}"#)
+        );
     }
 
     /// `(stderr text, exit code)`, or `None` when the adapter emits nothing.

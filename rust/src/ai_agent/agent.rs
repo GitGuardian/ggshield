@@ -34,6 +34,7 @@ pub enum Agent {
     /// Grok Build, formerly Cursor, and the legacy Cursor CLI.
     #[value(alias = "grok-build")]
     Cursor,
+    Grok,
     Junie,
     Kiro,
     Vibe,
@@ -109,9 +110,10 @@ pub struct InstallOutcome {
 
 impl Agent {
     /// Every agent, in the order in which they are detected.
-    pub const ALL: [Agent; 8] = [
+    pub const ALL: [Agent; 9] = [
         Agent::Vibe,
         Agent::Cursor,
+        Agent::Grok,
         Agent::Codex,
         Agent::Vscode,
         Agent::Junie,
@@ -127,6 +129,7 @@ impl Agent {
             Agent::Codex => "codex",
             Agent::Copilot => "copilot",
             Agent::Cursor => "cursor",
+            Agent::Grok => "grok",
             Agent::Junie => "junie",
             Agent::Kiro => "kiro",
             Agent::Vibe => "vibe",
@@ -141,6 +144,7 @@ impl Agent {
             Agent::Codex => "Codex",
             Agent::Copilot => "Copilot CLI",
             Agent::Cursor => "Grok Build",
+            Agent::Grok => "Grok Build CLI",
             Agent::Junie => "Junie CLI",
             Agent::Kiro => "Kiro",
             Agent::Vibe => "Mistral Vibe",
@@ -169,6 +173,7 @@ impl Agent {
                 home.join(".copilot").join("hooks").join("hooks.json")
             }
             Agent::Cursor => home.join(".cursor").join("hooks.json"),
+            Agent::Grok => self.config_folder(home).join("hooks").join("ggshield.json"),
             Agent::Junie => home.join(".junie").join("config.json"),
             Agent::Kiro => home.join(".kiro").join("hooks").join("ggshield.json"),
             Agent::Vibe => self.config_folder(home).join("hooks.toml"),
@@ -197,6 +202,11 @@ impl Agent {
                  build may ignore this file entirely, and the prompt event fires in the \
                  interactive TUI only, so prompts submitted in batch (-p) or ACP mode are not \
                  scanned. Tool calls are scanned in both TUI and batch.",
+            ),
+            Agent::Grok => Some(
+                "Grok runs your own hooks only in folders you trust, so trust each project \
+                 when Grok asks, or run /hooks-trust in it. Headless runs (grok -p) trust the \
+                 folder for these hooks.",
             ),
             Agent::Kiro => Some(
                 "Kiro loads hooks when a session starts: restart Kiro, or open a new chat, for \
@@ -348,6 +358,10 @@ impl Agent {
             Agent::Codex => home.join(".codex"),
             Agent::Copilot => home.join(".copilot"),
             Agent::Cursor => home.join(".cursor"),
+            Agent::Grok => match var_os("GROK_HOME").filter(|value| !value.is_empty()) {
+                Some(grok_home) => expand_tilde(Path::new(&grok_home), home),
+                None => home.join(".grok"),
+            },
             Agent::Junie => home.join(".junie"),
             Agent::Kiro => home.join(".kiro"),
             Agent::Vibe => match var_os("VIBE_HOME").filter(|value| !value.is_empty()) {
@@ -420,7 +434,7 @@ impl Agent {
                     },
                 ],
             }),
-            Agent::ClaudeCode | Agent::Codex | Agent::Copilot | Agent::Vscode => {
+            Agent::ClaudeCode | Agent::Codex | Agent::Copilot | Agent::Grok | Agent::Vscode => {
                 let entry = json!([{
                     "matcher": ".*",
                     "hooks": [{"type": "command", "command": COMMAND_SLOT}],
@@ -488,6 +502,7 @@ mod tests {
     use tempfile::{TempDir, tempdir};
 
     use super::*;
+    use crate::utils::test_utils::exclusive;
 
     /// GIVEN `grok-build`, the current name of Cursor's desktop app
     /// WHEN it is given as an assistant on the command line
@@ -751,5 +766,45 @@ mod tests {
                 .remove_global_hooks(home.path())
                 .expect("nothing to remove")
         );
+    }
+
+    /// GIVEN a home without Grok settings, first with no `GROK_HOME` and then
+    /// with one
+    /// WHEN the Grok hook is installed
+    /// THEN it is a file of its own under `hooks` in Grok's folder, with one
+    /// Claude-style matcher group per event.
+    #[test]
+    fn grok_hooks_go_in_a_file_of_their_own_in_the_grok_folder() {
+        let _guard = exclusive();
+        let (home, command) = ggshield();
+        let previous = std::env::var_os("GROK_HOME");
+        let custom = home.path().join("custom-grok");
+        for (grok_home, folder) in [
+            (None, home.path().join(".grok")),
+            (Some(&custom), custom.clone()),
+        ] {
+            unsafe {
+                match grok_home {
+                    Some(value) => std::env::set_var("GROK_HOME", value),
+                    None => std::env::remove_var("GROK_HOME"),
+                }
+            }
+            let path = Agent::Grok.global_settings_path(home.path());
+            let installed = Agent::Grok.install_global_hooks(home.path(), &command);
+            unsafe { std::env::remove_var("GROK_HOME") };
+
+            installed.expect("the install succeeds");
+            assert_eq!(path, folder.join("hooks").join("ggshield.json"));
+            let config: Value =
+                from_str(&read_to_string(&path).expect("the file is read")).expect("JSON");
+            let group = json!([{"matcher": ".*",
+                                "hooks": [{"type": "command", "command": command.as_str()}]}]);
+            for event in ["PreToolUse", "PostToolUse", "UserPromptSubmit"] {
+                assert_eq!(config["hooks"][event], group, "{event}");
+            }
+        }
+        if let Some(value) = previous {
+            unsafe { std::env::set_var("GROK_HOME", value) };
+        }
     }
 }
