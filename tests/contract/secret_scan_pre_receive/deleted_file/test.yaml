@@ -1,0 +1,17 @@
+# The pushed commit deletes a file that holds a secret: the deletion is sent,
+# its secret is counted as ignored, and the push is accepted.
+# GITGUARDIAN_TIMEOUT=0: the scan must not depend on the speed of the machine.
+setup:
+  - [git, init, -q]
+  - [git, add, notes.txt]
+  - [git, commit, -q, -m, base]
+  - [git, add, config.env]
+  - [git, commit, -q, -m, add config]
+  - [git, checkout, -q, --detach]
+  - [git, rm, -q, config.env]
+  - [git, commit, -q, -m, remove config]
+env:
+  GITGUARDIAN_TIMEOUT: '0'
+command: [secret, scan, pre-receive]
+stdin: |
+  059f25fbc8057f313711cf6cdd42666ffcab77a9 27e6a3d0e13751cf8be784a896b76c5196c2127f refs/heads/main

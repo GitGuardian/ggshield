@@ -1,0 +1,15 @@
+GL-HOOK-ERR: ggshield found 1 incident in these changes: Generic High Entropy Secret (Validity: No Checker, apikey: "7dfc7a8**************************99def9a"). The commit has been rejected.
+> How to remediate
+
+  A pre-receive hook set server side prevented you from pushing secrets.
+
+  Since the secret was detected during the push BUT after the commit, you need to:
+  1. rewrite the git history making sure to replace the secret with its reference (e.g. environment variable).
+  2. push again.
+
+  To prevent having to rewrite git history in the future, setup ggshield as a pre-commit hook:
+    https://docs.gitguardian.com/ggshield-docs/integrations/git-hooks/pre-commit
+
+> [Apply with caution] If you want to bypass ggshield (false positive or other reason), run:
+
+    git push -o breakglass

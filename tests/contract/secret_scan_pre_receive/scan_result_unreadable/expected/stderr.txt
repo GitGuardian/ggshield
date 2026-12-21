@@ -1,0 +1,1 @@
+Error: Could not read the scan result sent by GitGuardian.

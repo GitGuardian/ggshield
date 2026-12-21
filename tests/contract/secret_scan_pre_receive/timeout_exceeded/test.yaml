@@ -1,0 +1,19 @@
+# GITGUARDIAN_TIMEOUT=0.001: the scan does not finish in time. The command says
+# so, and accepts the push without a result.
+# GITGUARDIAN_API_URL is an address that never answers: no call reaches the
+# mock, however fast the worker starts.
+# Python prints "Error: " on a line of its own before the message: stderr is
+# checked with contains.
+setup:
+  - [git, init, -q]
+  - [git, add, notes.txt]
+  - [git, commit, -q, -m, base]
+  - [git, checkout, -q, --detach]
+  - [git, add, config.env]
+  - [git, commit, -q, -m, add config]
+env:
+  GITGUARDIAN_TIMEOUT: '0.001'
+  GITGUARDIAN_API_URL: https://192.0.2.1
+command: [secret, scan, pre-receive]
+stdin: |
+  6eaad3d9b1268c8baa4ae402594ddd467d48f700 059f25fbc8057f313711cf6cdd42666ffcab77a9 refs/heads/main
