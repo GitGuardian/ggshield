@@ -47,7 +47,10 @@ others (exact text, after placeholders). Change a mode by hand when needed (e.g.
 endings and encoding included (CRLF, cp1252), with no placeholders, so the file
 must not hold a sandbox path. The permissions of each written
 file are recorded under `file_modes` (`auth_config.yaml` must stay `'0600'`,
-it holds tokens); input files are copied as 0644 (0755 if executable) and the
+it holds tokens); input files are copied as 0644 (0755 if executable),
+`config/auth_config.yaml` as 0600 and with the line endings of the platform
+(CRLF on Windows), like ggshield writes it (so a command that writes it back
+unchanged is not reported), and the
 command runs with umask 022, so modes are the same on every machine. Modes are not checked on Windows.
 
 `test.yaml`:
