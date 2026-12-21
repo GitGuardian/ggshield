@@ -201,7 +201,7 @@ def pull_docker_image(docker_image: str):
 
 
 @click.command(
-    epilog='VERSION can be "prod" for the latest released version and "current" for'
+    epilog='VERSION can be "prod" for the latest version published on PyPI and "current" for'
     " the version from the current branch.",
 )
 @work_dir_option
@@ -244,7 +244,7 @@ def run_cmd(
 
     Default values for VERSION are `prod` and `current`.
 
-    - `prod`: assumes $PWD is a checkout of ggshield repository. Look for the latest `vX.Y.Z` tag.
+    - `prod`: assumes $PWD is a checkout of ggshield repository. Use the latest `vX.Y.Z` tag published on PyPI.
     - `current`: uses the `ggshield` executable from the checkout venv.
 
     The first version is the reference."""
