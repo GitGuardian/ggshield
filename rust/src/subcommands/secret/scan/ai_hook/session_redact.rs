@@ -993,6 +993,71 @@ mod tests {
         assert_eq!(fs::read_to_string(&other).expect("read"), content);
     }
 
+    /// GIVEN a Junie PostToolUse event, with the fields Junie 26.12.2 sends, for a
+    /// `cat` whose output holds the value, and the session's events.jsonl holding
+    /// that output inside a nested event
+    /// WHEN the hook builds the job and the helper runs it
+    /// THEN the value is stars on that line, which keeps its length and stays
+    /// valid JSON, and the other lines are untouched.
+    #[test]
+    fn redacts_a_junie_tool_output_line() {
+        let _guard = crate::utils::test_utils::exclusive();
+        let base = tempfile::tempdir().expect("tempdir");
+        let saved = std::env::var_os("JUNIE_HOME");
+        // SAFETY: `exclusive()` serializes the tests that touch the environment.
+        unsafe { std::env::set_var("JUNIE_HOME", base.path()) };
+        let output = format!("API_KEY={VALUE}\nREGION=eu\n");
+        let event = json!({
+            "hook_event_name": "PostToolUse",
+            "cwd": "/p",
+            "session_id": "session-1",
+            "project_path": "/p",
+            "tool_name": "Bash",
+            "tool_input": {"command": "cat .env"},
+            "tool_response": {
+                "output": output, "exit_code": 0, "stdout": output,
+                "stderr": "", "interrupted": false, "isImage": false,
+            },
+            "tool_use_id": "call-1",
+            "duration_ms": 12,
+        });
+        let payloads =
+            crate::subcommands::secret::scan::ai_hook::payload::parse(&event.to_string())
+                .expect("parses");
+        let path = base.path().join("sessions/session-1/events.jsonl");
+        let before = json!({"kind": "prompt", "event": {"prompt": "show .env"}});
+        let tool_line = json!({
+            "kind": "tool_result",
+            "event": {"result": {"content": output, "exitCode": 0}},
+        });
+        let content = format!("{before}\n{tool_line}\n");
+        fs::create_dir_all(path.parent().expect("parent")).expect("mkdir");
+        fs::write(&path, &content).expect("write");
+
+        let bytes = super::job(&payloads, &[secret(&[("apikey", VALUE)])]);
+        if let Some(bytes) = &bytes {
+            redact_job(&serde_json::from_slice(bytes).expect("job json"), &QUICK);
+        }
+        // SAFETY: as above.
+        unsafe {
+            match saved {
+                Some(value) => std::env::set_var("JUNIE_HOME", value),
+                None => std::env::remove_var("JUNIE_HOME"),
+            }
+        }
+
+        assert_eq!(payloads[0].agent, Agent::Junie);
+        assert_eq!(payloads[0].event_type, EventType::PostToolUse);
+        assert!(bytes.is_some());
+        let redacted = fs::read_to_string(&path).expect("read");
+        assert_eq!(redacted.len(), content.len());
+        let lines: Vec<&str> = redacted.lines().collect();
+        assert_eq!(lines[0], before.to_string());
+        assert!(!lines[1].contains("FakeValue"), "{redacted}");
+        assert!(lines[1].contains("REGION=eu"), "{redacted}");
+        serde_json::from_str::<Value>(lines[1]).expect("valid JSON");
+    }
+
     /// GIVEN an agent holding the session file without sharing it for a moment
     /// WHEN the helper runs
     /// THEN it opens the file once released and redacts it.
