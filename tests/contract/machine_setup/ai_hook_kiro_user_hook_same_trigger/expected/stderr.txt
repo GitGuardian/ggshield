@@ -1,2 +1,2 @@
 Warning: Another command holds the Kiro hook slot for PreToolUse in {{home}}/.kiro/hooks/ggshield.json: ggshield left it in place. Remove it, then run this command again.
-Warning: Kiro loads hooks when a session starts: restart Kiro, or open a new chat, for these to take effect.
+Warning: Kiro loads hooks when a session starts: restart Kiro, or open a new chat, for these to take effect. The Kiro IDE runs no hooks in an untrusted workspace: trust the workspace, then open a new chat.
