@@ -18,6 +18,7 @@ use serde_json::{Map, Value, from_str};
 use tracing::warn;
 
 use crate::ai_agent::Agent;
+use crate::ai_discovery::agent_files::file_uri_path;
 use crate::ai_discovery::claude_code::resolve_server_name;
 use crate::ai_discovery::configuration::{
     Order, for_each_jsonl_object, for_each_line, load_file, matching_files,
@@ -416,7 +417,7 @@ fn vscode_events(folder: &Path, context: &Context, emit: &mut Emit) -> ControlFl
             .and_then(|data| {
                 data.get("folder")
                     .and_then(Value::as_str)
-                    .map(|folder| folder.strip_prefix("file://").unwrap_or(folder).to_owned())
+                    .map(|folder| file_uri_path(folder).to_string_lossy().into_owned())
             })
             .unwrap_or_default();
         for session in sessions {
@@ -713,7 +714,7 @@ fn composer_cwd_from_bubbles(
         .and_then(|uris| {
             uris.get(0)
                 .and_then(Value::as_str)
-                .map(|uri| uri.strip_prefix("file://").unwrap_or(uri).to_owned())
+                .map(|uri| file_uri_path(uri).to_string_lossy().into_owned())
         });
     Ok(first.unwrap_or_default())
 }

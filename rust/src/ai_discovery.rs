@@ -1,7 +1,7 @@
 //! Discovery of the AI agents of the machine and of the MCP servers they
 //! configure, as `ai discover` reports it to GitGuardian.
 
-mod agent_files;
+pub mod agent_files;
 pub mod cache;
 pub mod claude_code;
 mod codex;

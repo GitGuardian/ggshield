@@ -855,6 +855,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "ureq",
+ "url",
  "uuid",
  "wait-timeout",
  "webpki-root-certs",

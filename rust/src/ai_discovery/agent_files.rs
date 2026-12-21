@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use gg_fs::paths::canonicalize;
 use gitguardian_api::models::ai_discovery::scope::McpScope;
 use serde_json::Value;
+use url::Url;
 
 use crate::ai_agent::Agent;
 use crate::ai_discovery::configuration::{
@@ -73,7 +74,7 @@ pub fn workspace_project_directories(folder: &Path) -> Vec<PathBuf> {
         let Some(Value::String(uri)) = data.get("folder") else {
             continue;
         };
-        let path = PathBuf::from(uri.strip_prefix("file://").unwrap_or(uri));
+        let path = file_uri_path(uri);
         if let Ok(path) = canonicalize(&path)
             && path.is_dir()
         {
@@ -81,4 +82,57 @@ pub fn workspace_project_directories(folder: &Path) -> Vec<PathBuf> {
         }
     }
     directories
+}
+
+/// The path of a `file://` URI, as VS Code-family editors record the folders
+/// they open: its `%XX` escapes decoded and, on Windows, its drive letter
+/// read. A value that is not such a URI is read as a path, without its
+/// `file://` prefix.
+pub fn file_uri_path(uri: &str) -> PathBuf {
+    Url::parse(uri)
+        .ok()
+        .filter(|url| url.scheme() == "file")
+        .and_then(|url| url.to_file_path().ok())
+        .unwrap_or_else(|| PathBuf::from(uri.strip_prefix("file://").unwrap_or(uri)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// GIVEN file URIs with escaped characters, and values that are not file URIs
+    /// WHEN they are read as paths
+    /// THEN the escapes are decoded, and the other values are kept as paths.
+    #[cfg(unix)]
+    #[test]
+    fn reads_file_uris_as_paths() {
+        assert_eq!(
+            file_uri_path("file:///home/me/my%20proj%C3%A9"),
+            PathBuf::from("/home/me/my proj\u{e9}")
+        );
+        assert_eq!(
+            file_uri_path("file:///home/me/proj"),
+            PathBuf::from("/home/me/proj")
+        );
+        assert_eq!(
+            file_uri_path("/home/me/proj"),
+            PathBuf::from("/home/me/proj")
+        );
+        assert_eq!(
+            file_uri_path("vscode-remote://ssh-remote%2Bhost/srv/app"),
+            PathBuf::from("vscode-remote://ssh-remote%2Bhost/srv/app")
+        );
+    }
+
+    /// GIVEN the file URI of a folder on a Windows drive, as VS Code writes it
+    /// WHEN it is read as a path
+    /// THEN it is the path on that drive.
+    #[cfg(windows)]
+    #[test]
+    fn reads_a_windows_file_uri_as_a_drive_path() {
+        assert_eq!(
+            file_uri_path("file:///c%3A/Users/me/my%20proj"),
+            PathBuf::from(r"C:\Users\me\my proj")
+        );
+    }
 }
