@@ -24,7 +24,7 @@ use crate::dispatch::REDACT_SESSION_ARGS;
 use crate::subcommands::secret::scan::ai_hook::api::Secret;
 use crate::subcommands::secret::scan::ai_hook::payload::{AGENTS, Agent, EventType, Payload};
 use crate::subcommands::secret::scan::ai_hook::{
-    session_copies, session_paths, vibe, vibe_session, vibe_store,
+    junie_logs, session_copies, session_paths, vibe, vibe_session, vibe_store,
 };
 
 #[cfg(windows)]
@@ -320,7 +320,16 @@ fn redact_under(agent: Agent, job: &Job, root: &Path, codex_home: Option<&Path>,
     #[cfg(not(unix))]
     let (_, mut after_pass) = (codex_home, || {});
     let whole_files = session_copies::whole_files(agent, &job.transcript_path);
-    redact_whole_files(&whole_files, root, &needles);
+    let logs_since = std::time::SystemTime::now()
+        .checked_sub(junie_logs::RECENT)
+        .unwrap_or(std::time::UNIX_EPOCH);
+    let redact_copies = || {
+        redact_whole_files(&whole_files, root, &needles);
+        if agent == Agent::Junie {
+            junie_logs::redact(root, &needles, logs_since);
+        }
+    };
+    redact_copies();
     std::thread::scope(|scope| {
         let needles = &needles;
         if let Some(path) = &job.subagent_transcript_path {
@@ -341,7 +350,7 @@ fn redact_under(agent: Agent, job: &Job, root: &Path, codex_home: Option<&Path>,
         thread.finish();
     }
     // Again once the watch ends, in case the agent wrote them meanwhile.
-    redact_whole_files(&whole_files, root, &needles);
+    redact_copies();
 }
 
 /// `open_inside`, tried again at each poll of the watch while the agent holds
@@ -380,7 +389,8 @@ fn redact_whole_files(paths: &[PathBuf], root: &Path, needles: &[String]) {
     }
 }
 
-/// The folder an agent keeps its sessions in; the helper writes nowhere else.
+/// The folder an agent keeps its sessions in; the helper writes nowhere else,
+/// except in Junie's logs folder beside it.
 fn session_root(agent: Agent) -> Option<PathBuf> {
     let config_dir = |var: &str, default: &str| {
         std::env::var_os(var)
@@ -498,6 +508,9 @@ pub(super) enum Format {
     Text,
     /// Like `Text`, and redacted only if it still parses as YAML afterwards.
     Yaml,
+    /// Text the agent appends to: read up to its last newline, since the line
+    /// after it may still be written, and redacted as one piece.
+    Log,
 }
 
 /// Redacts every complete line written since the last pass, and runs
@@ -550,12 +563,14 @@ pub(super) fn redact_range(
     reader.seek(SeekFrom::Start(offset))?;
     reader.read_to_end(&mut bytes)?;
     let complete = match format {
-        Format::JsonLines => bytes.iter().rposition(|&b| b == b'\n').map_or(0, |i| i + 1),
+        Format::JsonLines | Format::Log => {
+            bytes.iter().rposition(|&b| b == b'\n').map_or(0, |i| i + 1)
+        }
         Format::Text | Format::Yaml => bytes.len(),
     };
     let pieces: Vec<&[u8]> = match format {
         Format::JsonLines => bytes[..complete].split_inclusive(|&b| b == b'\n').collect(),
-        Format::Text | Format::Yaml => vec![&bytes[..complete]],
+        Format::Text | Format::Yaml | Format::Log => vec![&bytes[..complete]],
     };
     let mut line_start = 0;
     for line in pieces {
@@ -595,7 +610,7 @@ pub(super) fn redact_line(line: &[u8], needles: &[String], format: Format) -> Op
         Format::Yaml => [redacted, masked('x')]
             .into_iter()
             .find(|text| session_copies::still_valid(text)),
-        Format::Text => Some(redacted),
+        Format::Text | Format::Log => Some(redacted),
     }
 }
 
@@ -794,6 +809,35 @@ mod tests {
         let job: Job = serde_json::from_slice(&bytes).expect("job json");
         assert!(bytes.len() <= MAX_JOB_SIZE);
         assert!(!job.values.is_empty() && job.values.len() < 100);
+    }
+
+    /// GIVEN a Junie session whose log and Junie's own log hold the value
+    /// WHEN the helper runs
+    /// THEN both become stars of the same length.
+    #[test]
+    fn redacts_junie_logs_with_the_session() {
+        let home = tempfile::tempdir().expect("tempdir");
+        let sessions = home.path().join("sessions");
+        let session = sessions.join("s1/events.jsonl");
+        let log = home
+            .path()
+            .join("logs/log-2026-12-21_104536-pid-3019467.log");
+        fs::create_dir_all(session.parent().expect("parent")).expect("mkdir");
+        fs::create_dir_all(log.parent().expect("parent")).expect("mkdir");
+        let events = format!("{}\n", json!({"type": "tool.result", "output": VALUE}));
+        let logged = format!("INFO responses - DB_PASSWORD={VALUE}\n");
+        fs::write(&session, &events).expect("write");
+        fs::write(&log, &logged).expect("write");
+
+        let mut job = job_for(&session, "s1", &[VALUE]);
+        job.agent = Agent::Junie.name().into();
+        redact_under(Agent::Junie, &job, &sessions, None, &QUICK);
+
+        for (path, original) in [(&session, &events), (&log, &logged)] {
+            let redacted = fs::read_to_string(path).expect("read");
+            assert_eq!(redacted.len(), original.len());
+            assert!(!redacted.contains("FakeValue"), "{redacted}");
+        }
     }
 
     /// GIVEN a Claude Code session holding the value raw, in a tool input
