@@ -302,7 +302,7 @@ fn sources(agent: Agent, home: &Path) -> Vec<Source> {
                 ),
             ]
         }
-        Agent::Vibe => Vec::new(),
+        Agent::Grok | Agent::Vibe => Vec::new(),
     }
 }
 

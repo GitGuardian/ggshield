@@ -23,6 +23,7 @@ pub fn user_mcp_file(agent: Agent, home: &Path) -> PathBuf {
         Agent::Cursor | Agent::Vscode => folder.join("mcp.json"),
         Agent::Junie => folder.join("mcp").join("mcp.json"),
         Agent::Kiro => folder.join("settings").join("mcp.json"),
+        Agent::Grok => unreachable!("ai discover does not read the Grok Build CLI"),
     }
 }
 
@@ -37,6 +38,7 @@ pub fn project_mcp_file(agent: Agent, directory: &Path) -> PathBuf {
         Agent::Kiro => directory.join(".kiro").join("settings").join("mcp.json"),
         Agent::Vibe => directory.join(".vibe").join("config.toml"),
         Agent::Vscode => directory.join(".vscode").join("mcp.json"),
+        Agent::Grok => unreachable!("ai discover does not read the Grok Build CLI"),
     }
 }
 

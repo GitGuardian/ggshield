@@ -109,7 +109,7 @@ fn history_events(
         Agent::Cursor => cursor_events(home, &context, emit),
         Agent::Kiro => kiro_events(&folder, &context, emit),
         Agent::Vscode => vscode_events(&folder, &context, emit),
-        Agent::Junie | Agent::Vibe => ControlFlow::Continue(()),
+        Agent::Grok | Agent::Junie | Agent::Vibe => ControlFlow::Continue(()),
     }
 }
 

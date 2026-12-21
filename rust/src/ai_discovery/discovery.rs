@@ -26,9 +26,11 @@ use crate::git::Git;
 /// configurations.
 pub fn discover(home: &Path, git: &Git) -> AiDiscovery {
     let start = Instant::now();
+    // The Python command does not discover the Grok Build CLI, and both report
+    // the same agents.
     let present: Vec<Agent> = Agent::ALL
         .into_iter()
-        .filter(|agent| agent.is_present(home))
+        .filter(|agent| *agent != Agent::Grok && agent.is_present(home))
         .collect();
 
     let mut projects = BTreeSet::new();
@@ -119,6 +121,7 @@ fn user_configurations(agent: Agent, home: &Path) -> Vec<Configuration> {
         Agent::Codex => codex::user_configurations(home),
         Agent::Copilot | Agent::Vscode => vscode::user_configurations(agent, home),
         Agent::Cursor => cursor::user_configurations(home),
+        Agent::Grok => Vec::new(),
         Agent::Junie => block_user_configurations(agent, home),
         Agent::Kiro => kiro::user_configurations(home),
         Agent::Vibe => vibe::user_configurations(home),
@@ -130,6 +133,7 @@ fn project_configurations(agent: Agent, directory: &Path) -> Vec<Configuration> 
     match agent {
         Agent::Codex => codex::project_configurations(directory),
         Agent::Vibe => vibe::project_configurations(directory),
+        Agent::Grok => Vec::new(),
         _ => block_project_configurations(agent, directory),
     }
 }
@@ -141,6 +145,7 @@ fn project_directories(agent: Agent, home: &Path) -> Vec<PathBuf> {
         Agent::Codex => codex::project_directories(home),
         Agent::Copilot | Agent::Vscode => vscode::project_directories(agent, home),
         Agent::Cursor => cursor::project_directories(home),
+        Agent::Grok => Vec::new(),
         Agent::Junie => junie::project_directories(home),
         Agent::Kiro => kiro::project_directories(home),
         Agent::Vibe => vibe::project_directories(home),
