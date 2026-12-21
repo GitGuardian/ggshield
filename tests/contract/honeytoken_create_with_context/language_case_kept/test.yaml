@@ -1,0 +1,14 @@
+# --language is sent as given, without changing its case. The language
+# printed is the one of the answer (python), not the option.
+command:
+  [
+    honeytoken,
+    create-with-context,
+    --type,
+    AWS,
+    --name,
+    contract-honeytoken,
+    --language,
+    Python,
+  ]
+record_api: false

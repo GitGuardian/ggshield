@@ -1,0 +1,15 @@
+# An answer without a file name fails before anything is written. Python
+# crashes with a traceback (exit 1). Only the failure is checked: exit 1
+# or 128 (a handled error), and the missing field in stderr.
+command:
+  [
+    honeytoken,
+    create-with-context,
+    --type,
+    AWS,
+    --name,
+    contract-honeytoken,
+    --language,
+    python,
+  ]
+record_api: false

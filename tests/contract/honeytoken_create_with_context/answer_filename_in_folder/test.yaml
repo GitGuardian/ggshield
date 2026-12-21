@@ -1,0 +1,13 @@
+# A file name with a folder in the answer is written in that folder.
+command:
+  [
+    honeytoken,
+    create-with-context,
+    --type,
+    AWS,
+    --name,
+    contract-honeytoken,
+    --language,
+    python,
+  ]
+record_api: false

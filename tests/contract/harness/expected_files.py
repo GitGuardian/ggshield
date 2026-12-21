@@ -7,13 +7,16 @@ and their entries in expected.yaml:
     files:                       # how each file is compared (kept on re-record)
       config/auth_config.yaml: data   # parsed (YAML/JSON/TOML) and compared as data
       work/notes.txt: full            # exact text (after placeholders)
+      work/settings.ini: bytes        # hand-set: exact bytes, as written
     file_modes:                  # permissions (not on Windows)
       config/auth_config.yaml: '0600'
     deleted_files: [config/auth_config.yaml]   # only when the command deletes some
 
 Written files get placeholders and \\n line endings, like outputs. Only text
 files are supported: no ported command writes a binary file (plugin install
-does, and plugins are not ported), so a binary one fails the run.
+does, and plugins are not ported), so a binary one fails the run. A file set to
+`bytes` by hand is the exception: it is kept and compared byte for byte, with
+no placeholders and its own line endings and encoding (CRLF, cp1252).
 
 Git refuses to track a path containing a `.git` folder, so a `.git` folder is
 stored as `_git` under expected/files/ (expected.yaml keeps the real path).
@@ -28,7 +31,7 @@ import sys
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Set
+from typing import AbstractSet, Any, Callable, Dict, List, Optional, Set
 
 import yaml
 
@@ -76,6 +79,7 @@ class CompareMode(str, Enum):
     DATA = "data"  # parsed YAML/JSON/TOML, compared as data: written files only
     CONTAINS = "contains"  # {contains: [words]}, hand-written: streams only
     MATCHES = "matches"  # {matches: [regexes]}, hand-written: streams only
+    BYTES = "bytes"  # exact bytes, no placeholders, hand-set: written files only
 
 
 # Written files compared as data by default when recorded; others in full
@@ -99,6 +103,8 @@ class WrittenFiles:
     # (`file_modes` in expected.yaml)
     permissions: Dict[str, str] = field(default_factory=dict)
     deleted: List[str] = field(default_factory=list)
+    # Files compared as `bytes`: their content as written
+    raw: Dict[str, bytes] = field(default_factory=dict)
 
     @classmethod
     def from_changes(
@@ -106,13 +112,21 @@ class WrittenFiles:
         written: Dict[str, FileState],
         deleted: List[str],
         collapse: Callable[[str], str],
+        raw_keys: AbstractSet[str] = frozenset(),
     ) -> WrittenFiles:
-        texts = {key: decode_text(data) for key, (data, _) in written.items()}
+        """`raw_keys`: the files compared as `bytes` (see bytes_keys()), kept
+        as written; the others must be UTF-8 text."""
+        texts = {
+            key: decode_text(data)
+            for key, (data, _) in written.items()
+            if key not in raw_keys
+        }
         binary = sorted(key for key, text in texts.items() if text is None)
         if binary:
             raise BinaryFileWritten(
                 "The command wrote binary files, which contract tests don't"
-                " support (text files only): " + ", ".join(binary)
+                " support (text files only, or `bytes` set by hand under"
+                " `files:` in expected.yaml): " + ", ".join(binary)
             )
         return cls(
             files={
@@ -120,6 +134,7 @@ class WrittenFiles:
                 for key, text in texts.items()
                 if text is not None
             },
+            raw={key: data for key, (data, _) in written.items() if key in raw_keys},
             permissions=(
                 {key: f"{mode:04o}" for key, (_, mode) in written.items()}
                 if CHECKS_PERMISSIONS
@@ -127,6 +142,15 @@ class WrittenFiles:
             ),
             deleted=deleted,
         )
+
+
+def bytes_keys(expected_dir: Path) -> Set[str]:
+    """The files expected.yaml compares as `bytes`."""
+    path = expected_dir / "expected.yaml"
+    if not path.exists():
+        return set()
+    modes = (yaml.safe_load(read_utf8(path)) or {}).get("files") or {}
+    return {key for key, mode in modes.items() if mode == CompareMode.BYTES}
 
 
 def record(
@@ -141,13 +165,17 @@ def record(
         path = files_dir / stored_path(key)
         path.parent.mkdir(parents=True, exist_ok=True)
         write_utf8(path, content)
+    for key, data in written.raw.items():
+        path = files_dir / stored_path(key)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
 
     entries: Dict[str, Any] = {}
     previous_compare_modes = previous.get("files") or {}
-    if written.files:
+    if written.files or written.raw:
         entries["files"] = {
             key: previous_compare_modes.get(key, default_compare_mode(key))
-            for key in sorted(written.files)
+            for key in sorted([*written.files, *written.raw])
         }
     if written.permissions:
         entries["file_modes"] = dict(sorted(written.permissions.items()))
@@ -163,14 +191,18 @@ def compare(
     file (content, then permissions), then deletions."""
     files_dir = expected_dir / "files"
     recorded = _recorded_keys(files_dir)
-    actual = set(written.files)
+    actual = set(written.files) | set(written.raw)
     failures = [
         f"file {key}: expected to be written, but was not"
         for key in sorted(recorded - actual)
     ]
     failures += [
         f"file {key}: written, but not expected:\n"
-        + indent(written.files[key] or "<empty>")
+        + indent(
+            (written.files[key] or "<empty>")
+            if key in written.files
+            else _bytes_lines(written.raw[key])
+        )
         for key in sorted(actual - recorded)
     ]
     compare_modes = spec.get("files") or {}
@@ -178,11 +210,17 @@ def compare(
     for key in sorted(recorded & actual):
         mode = compare_modes.get(key, default_compare_mode(key))
         for failure in (
-            _compare_content(
-                key,
-                read_utf8(files_dir / stored_path(key)),
-                written.files[key],
-                mode,
+            (
+                _compare_bytes(
+                    key, (files_dir / stored_path(key)).read_bytes(), written.raw[key]
+                )
+                if key in written.raw
+                else _compare_content(
+                    key,
+                    read_utf8(files_dir / stored_path(key)),
+                    written.files[key],
+                    mode,
+                )
             ),
             _compare_permissions(
                 key, expected_permissions.get(key), written.permissions.get(key)
@@ -261,6 +299,22 @@ def _compare_content(
             recorded_text, content, f"expected/files/{stored_path(key)}"
         )
     return f"file {key}: unknown compare mode {mode!r} in expected.yaml"
+
+
+def _compare_bytes(key: str, recorded: bytes, actual: bytes) -> Optional[str]:
+    if recorded == actual:
+        return None
+    return f"file {key} (compared as bytes):\n" + diff(
+        _bytes_lines(recorded),
+        _bytes_lines(actual),
+        f"expected/files/{stored_path(key)}",
+    )
+
+
+def _bytes_lines(data: bytes) -> str:
+    """`data` one line per line, each shown as a bytes literal, so that line
+    endings and encodings are visible."""
+    return "\n".join(repr(line) for line in data.splitlines(keepends=True)) or "<empty>"
 
 
 def _compare_permissions(

@@ -1,0 +1,4 @@
+# Only the three most common extensions are sent, most common first.
+command:
+  [honeytoken, create-with-context, --type, AWS, --name, contract-honeytoken]
+record_api: false

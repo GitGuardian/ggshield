@@ -1,0 +1,17 @@
+# A file name in the answer that leaves the current folder (sub/) is written
+# there as is: the API decides where the file goes. This Python fault is
+# recorded as is, on purpose: a port that refuses such a name changes this
+# case.
+command:
+  [
+    honeytoken,
+    create-with-context,
+    --type,
+    AWS,
+    --name,
+    contract-honeytoken,
+    --language,
+    python,
+  ]
+cwd: sub
+record_api: false

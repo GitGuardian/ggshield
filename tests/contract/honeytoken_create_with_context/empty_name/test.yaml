@@ -1,0 +1,5 @@
+# --name '' counts as no name: one is generated, and printed: stdout is
+# matched by a pattern.
+command:
+  [honeytoken, create-with-context, --type, AWS, --name, '', --language, python]
+record_api: false

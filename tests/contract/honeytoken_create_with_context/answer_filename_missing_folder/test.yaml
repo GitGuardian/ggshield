@@ -1,0 +1,16 @@
+# The answer names a file in a folder that does not exist: the success
+# message is printed, then writing fails and the context is lost (Python
+# fault). Only the failure is checked: exit 1 (Python's traceback) or 128
+# (a handled error), the file name in stderr, and no file written.
+command:
+  [
+    honeytoken,
+    create-with-context,
+    --type,
+    AWS,
+    --name,
+    contract-honeytoken,
+    --language,
+    python,
+  ]
+record_api: false

@@ -1,0 +1,3 @@
+# Only AWS is accepted.
+command: [honeytoken, create-with-context, --type, GCP]
+record_api: false

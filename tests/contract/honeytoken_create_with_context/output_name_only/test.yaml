@@ -1,0 +1,15 @@
+# --output sends only the file name, and no extension is inferred. Its
+# folder is neither checked nor created: config/ does not exist. The file
+# is written under the name the answer gives, in the current folder.
+command:
+  [
+    honeytoken,
+    create-with-context,
+    --type,
+    AWS,
+    --name,
+    contract-honeytoken,
+    --output,
+    '{{work}}/config/aws_settings.py',
+  ]
+record_api: false

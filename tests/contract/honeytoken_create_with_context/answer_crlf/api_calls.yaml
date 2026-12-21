@@ -1,0 +1,14 @@
+calls:
+- request:
+    method: POST
+    uri: /v1/honeytokens/with-context
+    headers:
+      Authorization: Token {{api_key}}
+      User-Agent: '*'
+      Content-Type: application/json
+    body: '{"name": "contract-honeytoken", "type": "AWS", "description": null, "project_extensions": "", "filename": null, "language": "ini"}'
+  response:
+    status: 200
+    headers:
+      Content-Type: application/json
+    body: '{"content": "[default]\r\naws_access_key_id = contract-test-access-key-id\r\naws_secret_access_key = contract-test-secret-access-key\r\n", "filename": "settings.ini", "language": "ini", "suggested_commit_message": "Add AWS configuration", "honeytoken_id": "d45a123f-b15d-4fea-abf6-ff2a8479de5b", "gitguardian_url": "https://dashboard.gitguardian.com/workspace/1/honeytokens/d45a123f-b15d-4fea-abf6-ff2a8479de5b"}'

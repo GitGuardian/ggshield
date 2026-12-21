@@ -1,0 +1,19 @@
+# A dangling link at the file name of the answer: the success message is
+# printed, then writing fails and the context is lost (Python fault). Only
+# the failure is checked: exit 1 (Python's traceback) or 128 (a handled
+# error), the file name in stderr, and no file written.
+command:
+  [
+    honeytoken,
+    create-with-context,
+    --type,
+    AWS,
+    --name,
+    contract-honeytoken,
+    --language,
+    python,
+  ]
+setup:
+  - [ln, -s, missing/x.py, aws_config.py]
+skip_on_windows: symbolic links need privileges on Windows
+record_api: false

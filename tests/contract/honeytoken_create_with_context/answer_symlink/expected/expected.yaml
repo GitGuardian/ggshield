@@ -1,0 +1,7 @@
+exit_code: 0
+stdout: full
+stderr: full
+files:
+  work/real/target.py: full
+file_modes:
+  work/real/target.py: '0644'

@@ -1,0 +1,14 @@
+calls:
+- request:
+    method: POST
+    uri: /v1/honeytokens/with-context
+    headers:
+      Authorization: Token {{api_key}}
+      User-Agent: '*'
+      Content-Type: application/json
+    body: '{"name": "contract-honeytoken", "type": "AWS", "description": null, "project_extensions": "", "filename": null, "language": "python"}'
+  response:
+    status: 401
+    headers:
+      Content-Type: application/json
+    body: '{"detail": "Invalid API key."}'
