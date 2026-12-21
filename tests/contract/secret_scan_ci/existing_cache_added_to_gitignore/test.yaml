@@ -1,0 +1,19 @@
+# A .cache_ggshield of an earlier scan is in the clone and no rule ignores it:
+# it is added to a new .gitignore. The scan finds a secret, but the command
+# does not write .cache_ggshield: its content is unchanged.
+setup:
+  - [git, init, -q]
+  - [git, init, -q, --bare, '{{tmp}}/remote.git']
+  - [git, remote, add, origin, '{{tmp}}/remote.git']
+  - [git, add, notes.txt]
+  - [git, commit, -q, -m, base]
+  - [git, push, -q, origin, main]
+  - [git, add, CHANGELOG.md]
+  - [git, commit, -q, -m, add changelog]
+  - [git, add, config.env]
+  - [git, commit, -q, -m, add config]
+env:
+  GITLAB_CI: 'true'
+  CI_COMMIT_BEFORE_SHA: ce908546194ff0aecb30481c8c148b378a644442
+  CI_COMMIT_SHA: db1f1e9e5106a08503f66ee9b5e1fd179cee0d9c
+command: [secret, scan, ci]

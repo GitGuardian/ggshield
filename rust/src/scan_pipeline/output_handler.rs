@@ -5,7 +5,7 @@ mod sarif;
 mod text;
 
 use json::JsonOutputHandler;
-use last_found_secrets::LastFoundSecretsOutputHandler;
+use last_found_secrets::{LastFoundSecretsOutputHandler, ReadOnlyLastFoundSecretsOutputHandler};
 use progress::ProgressOutputHandler;
 use sarif::SarifOutputHandler;
 use text::TextOutputHandler;
@@ -77,7 +77,45 @@ pub fn output_handlers<'ui, I: ScanInput>(
     ProgressOutputHandler<'ui>,
     (LastFoundSecretsOutputHandler, ReportOutputHandler),
 ) {
-    let report_handler = match secret_config.output_format {
+    (
+        ProgressOutputHandler::new(ui, input.total()),
+        (
+            LastFoundSecretsOutputHandler::default(),
+            report_output_handler::<I>(secret_config, command_id),
+        ),
+    )
+}
+
+/// Returns the output handlers of a scan of `input` by the command `command_id`
+/// that does not write `.cache_ggshield`: the one that shows progress on `ui`, the
+/// one that adds a `.cache_ggshield` of an earlier scan to `.gitignore`, and the one
+/// that writes the report in the output format of `secret_config`. They finish in
+/// this order.
+pub fn read_only_output_handlers<'ui, I: ScanInput>(
+    secret_config: &SecretScanConfig,
+    command_id: Uuid,
+    input: &I,
+    ui: &'ui Ui,
+) -> (
+    ProgressOutputHandler<'ui>,
+    (ReadOnlyLastFoundSecretsOutputHandler, ReportOutputHandler),
+) {
+    (
+        ProgressOutputHandler::new(ui, input.total()),
+        (
+            ReadOnlyLastFoundSecretsOutputHandler,
+            report_output_handler::<I>(secret_config, command_id),
+        ),
+    )
+}
+
+/// Returns the handler that writes the report of a scan of `I` in the output format
+/// of `secret_config`.
+fn report_output_handler<I: ScanInput>(
+    secret_config: &SecretScanConfig,
+    command_id: Uuid,
+) -> ReportOutputHandler {
+    match secret_config.output_format {
         OutputFormat::Text => ReportOutputHandler::Text(TextOutputHandler::new(secret_config)),
         OutputFormat::Json => ReportOutputHandler::Json(JsonOutputHandler::new(
             secret_config,
@@ -85,13 +123,7 @@ pub fn output_handlers<'ui, I: ScanInput>(
             I::SCAN_TYPE,
         )),
         OutputFormat::Sarif => ReportOutputHandler::Sarif(SarifOutputHandler::new(secret_config)),
-    };
-    let progress_handler = ProgressOutputHandler::new(ui, input.total());
-    let last_found_secrets_handler = LastFoundSecretsOutputHandler::default();
-    (
-        progress_handler,
-        (last_found_secrets_handler, report_handler),
-    )
+    }
 }
 
 /// Returns `secrets` grouped by ignore hash, in the order of their first secret.

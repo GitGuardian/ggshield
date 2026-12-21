@@ -86,13 +86,7 @@ impl CommitHookConfig {
     pub fn new(sources: &Sources) -> Result<Self, Error> {
         Ok(Self {
             max_commits: Self::max_commits(sources)?,
-            max_docs_per_commit: *sources
-                .setting(
-                    Setting::new()
-                        .variable("GG_MAX_DOCS_PER_COMMIT")
-                        .default_value(DEFAULT_MAX_DOCS_PER_COMMIT),
-                )?
-                .value(),
+            max_docs_per_commit: max_docs_per_commit(sources)?,
         })
     }
 
@@ -113,6 +107,17 @@ impl CommitHookConfig {
         )?;
         Ok(*key.value())
     }
+}
+
+/// Returns the number of files of a commit that one git command reads at most:
+/// `GG_MAX_DOCS_PER_COMMIT`, or 20.
+pub fn max_docs_per_commit(sources: &Sources) -> Result<usize, Error> {
+    let max_docs = sources.setting(
+        Setting::new()
+            .variable("GG_MAX_DOCS_PER_COMMIT")
+            .default_value(DEFAULT_MAX_DOCS_PER_COMMIT),
+    )?;
+    Ok(*max_docs.value())
 }
 
 #[derive(Debug, Default, Args)]
