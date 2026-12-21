@@ -369,4 +369,14 @@ mod tests {
             assert!(CI_VARIABLES.contains(&variable), "{variable} is missing");
         }
     }
+
+    /// GIVEN each supported CI
+    /// WHEN its scan mode is compared with its display name
+    /// THEN the scan mode is `ci/` and the display name.
+    #[test]
+    fn each_scan_mode_is_the_display_name_after_ci() {
+        for ci in SupportedCi::ALL {
+            assert_eq!(ci.scan_mode(), format!("ci/{}", ci.display_name()));
+        }
+    }
 }
