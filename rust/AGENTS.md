@@ -80,7 +80,7 @@ A command writes three kinds of text. `output.rs` and `ui.rs` each handle one ki
 | Messages and progress | `ui.rs`                       | stderr                         | by verbosity                   |
 | Log lines             | none, the macros of `tracing` | stderr or the log file         | with `--debug` or `--log-file` |
 
-`Output` is where a command writes its result, as text or as JSON. `Output::new` writes to stdout, or replaces the file of `--output`. `Output::from_file_to_append` adds the result to the end of a file, which can be a pipe such as `/dev/stdout`, and creates the file if it does not exist, for `honeytoken create`. `FormatArgs` and `Format` are the `--format` and `--json` options of a command whose result is text or JSON. The command matches on the format and calls `Output::text` or `Output::json`. `output.rs` also holds the text helpers that results share.
+`Output` is where a command writes its result, as text or as JSON. `Output::new` writes to stdout, or replaces the file of `--output`. `Output::from_file_to_append` adds the result to the end of a file, which can be a named pipe, and creates the file if it does not exist, for `honeytoken create`. `FormatArgs` and `Format` are the `--format` and `--json` options of a command whose result is text or JSON. The command matches on the format and calls `Output::text` or `Output::json`. `output.rs` also holds the text helpers that results share.
 
 `Ui` prints errors, warnings, messages and verbose messages, and creates a `Progress`. Code that tells the person something receives a `&Ui`. Code that receives none prints nothing, and returns what it has to say as data or writes a log line.
 
