@@ -36,8 +36,10 @@ jobs:
         id: date
         run: echo "date=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
 
-      - name: Cache Grype vulnerability database
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Restore Grype vulnerability database
+        # Only main saves this cache, so pull requests never evict it with copies of their own.
+        id: grype-db-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/grype/db
           # The DB is refreshed daily upstream; keying on the date avoids
@@ -56,6 +58,20 @@ jobs:
             "${GRYPE_SHA256}"
           tar -xzf /tmp/grype.tar.gz -C /tmp grype
           install -m 0755 /tmp/grype /usr/local/bin/grype
+
+      - name: Update Grype vulnerability database
+        # Only on a miss: db update fails when the update check fails, while the scan
+        # falls back to a valid cached database. Before the scan, so a failing scan on
+        # main still saves the database below.
+        if: steps.grype-db-cache.outputs.cache-hit != 'true'
+        run: grype db update
+
+      - name: Save Grype vulnerability database
+        if: github.ref == 'refs/heads/main' && github.event_name == 'push' && steps.grype-db-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/grype/db
+          key: ${{ steps.grype-db-cache.outputs.cache-primary-key }}
 
       - name: Scan and report
         # tee, not >>: the report is genuinely useful in the plain job log
