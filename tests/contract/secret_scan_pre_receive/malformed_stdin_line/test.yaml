@@ -1,7 +1,7 @@
 # A line of stdin with two fields instead of three: the command fails.
 # GITGUARDIAN_TIMEOUT=0: the scan must not depend on the speed of the machine.
-# Python crashes with a traceback and exit code 1: stderr is checked with
-# contains on the error.
+# Rust exits with code 128. Python crashes with a traceback and exit code 1:
+# stderr is checked with contains on the error.
 setup:
   - [git, init, -q]
   - [git, add, notes.txt]

@@ -1,5 +1,5 @@
-exit_code: 1
+exit_code: 128
 stdout: full
 stderr:
   contains:
-  - returned non-zero exit status 128
+  - Not a git directory.

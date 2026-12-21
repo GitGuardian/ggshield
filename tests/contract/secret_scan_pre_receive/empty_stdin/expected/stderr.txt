@@ -1,1 +1,2 @@
-Error: Invalid input arguments: ''
+Error: ggshield could not read the input: Invalid input arguments: ''
+  The first line of stdin must be `<old sha> <new sha> <ref name>`, as git writes it for a pre-receive hook.

@@ -2,18 +2,20 @@
 # directory of that repository holds a .gitguardian.yaml that ignores
 # config.env: the file is read, and the push is accepted. The pushed commit is
 # under refs/incoming, not on a branch, as before git updates the branch.
+# The client repository is in a folder of its own, so that no folder above the
+# server repository holds a .git entry.
 # GITGUARDIAN_TIMEOUT=0: the scan must not depend on the speed of the machine.
 setup:
-  - [git, init, -q]
+  - [git, init, -q, client]
   - [git, init, -q, --bare, remote.git]
   - [git, -C, remote.git, config, receive.autogc, 'false']
-  - [git, remote, add, origin, remote.git]
-  - [git, add, notes.txt]
-  - [git, commit, -q, -m, base]
-  - [git, push, -q, origin, main]
-  - [git, add, config.env]
-  - [git, commit, -q, -m, add config]
-  - [git, push, -q, origin, HEAD:refs/incoming/main]
+  - [git, -C, client, remote, add, origin, ../remote.git]
+  - [git, -C, client, add, notes.txt]
+  - [git, -C, client, commit, -q, -m, base]
+  - [git, -C, client, push, -q, origin, main]
+  - [git, -C, client, add, config.env]
+  - [git, -C, client, commit, -q, -m, add config]
+  - [git, -C, client, push, -q, origin, HEAD:refs/incoming/main]
 env:
   GITGUARDIAN_TIMEOUT: '0'
 command: [secret, scan, pre-receive]

@@ -1,7 +1,8 @@
 # Run outside a git repository: the command fails before calling the API.
 # GITGUARDIAN_TIMEOUT=0: the scan must not depend on the speed of the machine.
-# Python crashes with a traceback and exit code 1: stderr is checked with
-# contains on the error.
+# Rust says it is not in a git repository, and exits with code 128. Python
+# crashes with a traceback and exit code 1: stderr is checked with contains on
+# the error.
 env:
   GITGUARDIAN_TIMEOUT: '0'
 command: [secret, scan, pre-receive]
