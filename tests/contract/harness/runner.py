@@ -43,10 +43,11 @@ def run(
     ggshield: List[str],
     server: MockServer,
     sandbox_root: Path,
+    inherits_access: bool = False,
 ) -> Outputs:
     """Run `ggshield` (or the test's `program`) + the test's arguments in a
-    sandbox at `sandbox_root`."""
-    sandbox = Sandbox.create(sandbox_root)
+    sandbox at `sandbox_root` (see Sandbox.create for `inherits_access`)."""
+    sandbox = Sandbox.create(sandbox_root, inherits_access)
     with server as mock, sandbox.permissions_restored():
         placeholders = Placeholders.for_run(sandbox, mock.url).with_value(
             "ggshield", _hook_executable(ggshield)

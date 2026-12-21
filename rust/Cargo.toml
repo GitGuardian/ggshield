@@ -47,6 +47,8 @@ chrono = { version = "0.4", default-features = false, features = ["std", "clock"
 
 thiserror = "2.0.21"
 gg_url = "0.2.0"
+# Reads the file URIs of the folders that VS Code-family editors record.
+url = "2.5"
 form_urlencoded = "1"
 gg_fs = "0.7.0"
 dotenv = { package = "dotenv-ng", version = "1.0.0" }
@@ -54,8 +56,8 @@ clap = { version = "4.6.10", features = ["derive"] }
 uuid = { version = "1.24.0", features = ["v4"] }
 gg_credential_store = { git = "https://github.com/GitGuardian/rust-libraries", tag = "gg_credential_store-v0.2.7" }
 gg_machine_info = { git = "https://github.com/GitGuardian/rust-libraries", tag = "gg_machine_info-v0.2.2" }
-gitguardian-client = { version = "0.6.0", default-features = false, features = ["ureq"] }
-gitguardian-api = "0.6.0"
+gitguardian-client = { version = "0.6.1", default-features = false, features = ["ureq"] }
+gitguardian-api = "0.6.1"
 pariter = "0.6.0"
 anstream = "1.0.0"
 anstyle = "1.0.14"
@@ -81,14 +83,15 @@ yaml-edit = { version = "0.3.6", default-features = false }
 toml_edit = "0.23"
 # Quotes and splits the AI hook command as Python's shlex does.
 shlex = "1.3"
+# `ai discover` reads the databases of Cursor and Codex, and the AI hook's
+# session helper rewrites Codex's SQLite copies of a thread. `bundled` compiles
+# SQLite in: the static musl build has none to link.
+rusqlite = { version = "0.44", features = ["bundled"] }
 
 # O_NOFOLLOW and getuid for the cache files' ownership checks. Already in the
 # tree transitively; std exposes none of them.
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
-# The AI hook's session helper rewrites Codex's SQLite copies of a thread.
-# `bundled` compiles SQLite in: the static musl build has none to link.
-rusqlite = { version = "0.44", features = ["bundled"] }
 
 # Ctrl-C has to be handed to the child, which needs SetConsoleCtrlHandler. The
 # machine identity reads the hostname and username as Python does

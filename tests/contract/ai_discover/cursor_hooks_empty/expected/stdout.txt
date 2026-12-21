@@ -1,6 +1,6 @@
 
 Agents discovered: 1 agent
-  ✗ Cursor  hook unreadable
+  ✗ Grok Build  hook unreadable
   Run `ggshield machine doctor` for details.
 No MCP servers discovered
 Upload to GitGuardian: sent

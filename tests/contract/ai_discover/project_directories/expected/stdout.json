@@ -8,7 +8,7 @@
     {
       "hook_status": "not configured",
       "hooks_installed": false,
-      "name": "Cursor"
+      "name": "Grok Build"
     },
     {
       "hook_status": "not configured",
@@ -49,7 +49,7 @@
     },
     {
       "agents": [
-        "Cursor"
+        "Grok Build"
       ],
       "installed_globally": false,
       "name": "cursor-srv",

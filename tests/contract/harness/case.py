@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import os
 from collections import Counter
 from pathlib import Path
@@ -12,7 +13,17 @@ import pytest
 from . import api_calls, expected, runner, scrub, spec
 from .environment import check_rust_bin, ggshield_command
 from .expected_files import BinaryFileWritten
-from .mock_server import MockServer, RecordMockServer, ReplayMockServer
+from .mock_server import (
+    MockServer,
+    RecordMockServer,
+    ReplayMockServer,
+)
+from .sandbox import make_root, restrict_to_user
+
+
+# This worker's folder holding the sandboxes, without --per-case-setup
+_SHARED_PARENT = pytest.StashKey[Path]()
+_sandbox_numbers = itertools.count()
 
 
 class ContractFailure(Exception):
@@ -39,6 +50,10 @@ class ContractCase(pytest.Item):
     @property
     def api_calls_path(self) -> Path:
         return self.folder / "api_calls.yaml"
+
+    @property
+    def per_case_setup(self) -> bool:
+        return self.config.getoption("--per-case-setup")
 
     def runtest(self) -> None:
         test_spec, ggshield = self._prepare()
@@ -130,6 +145,7 @@ class ContractCase(pytest.Item):
         return RecordMockServer(
             os.environ.get("GITGUARDIAN_API_URL", "https://api.gitguardian.com"),
             api_key,
+            self.per_case_setup,
         )
 
     def _replay(self, test_spec: spec.Spec, ggshield: List[str]) -> expected.Outputs:
@@ -140,7 +156,9 @@ class ContractCase(pytest.Item):
         # unexpected call is reported by name instead of hitting a closed port
         # (retried with backoff, then a ggshield connection error). It also
         # gives {{mock_url}} a value for commands that print the instance URL.
-        mock = ReplayMockServer(api_calls.load(self.api_calls_path))
+        mock = ReplayMockServer(
+            api_calls.load(self.api_calls_path), self.per_case_setup
+        )
         outputs = self._run(test_spec, ggshield, mock)
         api_errors = mock.errors + mock.unused()
         if api_errors:
@@ -161,7 +179,12 @@ class ContractCase(pytest.Item):
         self.sandbox_root = self._make_sandbox_root()
         try:
             return runner.run(
-                test_spec, self.folder, ggshield, server, self.sandbox_root
+                test_spec,
+                self.folder,
+                ggshield,
+                server,
+                self.sandbox_root,
+                inherits_access=not self.per_case_setup,
             )
         except (runner.SetupError, BinaryFileWritten) as error:
             raise ContractFailure([str(error)])  # shows the sandbox path
@@ -171,4 +194,15 @@ class ContractCase(pytest.Item):
         # after the run, old runs removed by pytest. Custom items get no fixtures,
         # hence the config attribute.
         factory = self.config._tmp_path_factory  # type: ignore[attr-defined]
-        return factory.mktemp(f"{self.folder.parent.name}-{self.folder.name}")
+        name = f"{self.folder.parent.name}-{self.folder.name}"
+        if self.per_case_setup:
+            return factory.mktemp(name)
+        # One restricted folder per worker: on Windows, restricting each test's
+        # folder runs three processes (whoami, icacls twice)
+        parent = self.config.stash.get(_SHARED_PARENT, None)
+        if parent is None:
+            parent = factory.mktemp("sandboxes")
+            if os.name == "nt":
+                restrict_to_user(parent)
+            self.config.stash[_SHARED_PARENT] = parent
+        return make_root(parent, f"{name}-{next(_sandbox_numbers)}")
