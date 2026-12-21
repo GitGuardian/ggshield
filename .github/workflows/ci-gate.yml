@@ -1,7 +1,7 @@
 name: CI gate
 
-# Shadow mode: posts the `CI passed` commit status on pull request heads, which
-# no branch protection requires yet. scripts/ci/ci_gate.py fails it unless every
+# Posts the `CI passed` commit status on pull request heads, a required check of
+# `main`. scripts/ci/ci_gate.py fails it unless every
 # check of the plan (scripts/ci/plan_checks.py) has a verified result. See
 # scripts/README.md for the rollout and rollback steps.
 #
@@ -22,12 +22,15 @@ on:
       - Install scripts
     types: [completed]
 
-# One evaluation at a time per head; a newer queued one replaces an older one,
-# so the last status posted comes from the latest results. Push runs of the same head
-# get their own group, so their skipped gate runs never replace a pull request one.
+# One evaluation at a time per head. A newer one cancels an older one, queued or running,
+# and starts once that one has stopped, so the last status posted comes from the latest
+# results. A cancelled evaluation leaves the pending it posted first or its own complete
+# verdict, and the newer one marks the head pending again before it evaluates. Push runs
+# of the same head get their own group, so their skipped gate runs never cancel a pull
+# request one.
 concurrency:
   group: ci-gate-${{ github.event.workflow_run.event }}-${{ github.event.workflow_run.head_sha }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 permissions: {}
 

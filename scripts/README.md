@@ -174,8 +174,8 @@ disable the `CI plan` workflow in the repository settings: nothing depends on it
 
 ## ci/ci_gate.py
 
-Decides the `CI passed` commit status of a pull request head, in shadow mode: no branch
-protection requires it yet. The `CI gate` workflow (`ci-gate.yml`) runs on `workflow_run` each
+Decides the `CI passed` commit status of a pull request head, a required check of `main`.
+The `CI gate` workflow (`ci-gate.yml`) runs on `workflow_run` each
 time a watched workflow completes. That event runs the workflow and the scripts of the default
 branch, so a pull request cannot change how it is judged. The job reads the API and fetches the
 pull request commits; it never runs pull request code.
@@ -200,6 +200,12 @@ head get the worst of their states; a head with no open pull request gets no sta
 fails once every other run has completed. A malformed plan fails. Each evaluation first marks
 the head pending, so a gate error never leaves an earlier success behind. The job summary lists
 every decision with its job link and how to retry.
+
+The workflow keeps one evaluation per head at a time (`cancel-in-progress: true`): a newer
+evaluation cancels an older one, even one still waiting for a runner, and starts once it has
+stopped. A cancelled evaluation leaves either the pending it posted first or its own verdict,
+which only counts finished jobs; the newer one then marks the head pending again. Several gate
+runs of one head, all cancelled but the last, are expected.
 
 A run keeps the workflow file of its original event, even when re-run, so it lacks any job added to
 that file on `main` after the run started. When a completed, uncancelled run lacks a planned job and
@@ -235,7 +241,9 @@ Rollout, with the legacy checks kept required until the last step:
 
 Rollback, at any step: remove `CI passed` from the required checks and restore the legacy
 contexts as they were. To stop the status, disable the `CI gate` workflow in the Actions
-settings. Nothing else depends on it.
+settings. Nothing else depends on it. To have gate runs of one head wait in line again instead
+of replacing each other, set `cancel-in-progress: false` in `ci-gate.yml`; nothing else depends
+on that setting.
 
 ## ci/replay.py
 

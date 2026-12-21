@@ -807,3 +807,22 @@ def test_pull_requests_sharing_a_head_post_the_worst_state(monkeypatch, capsys):
     assert posted[1][0] == "failure" and posted[1][1].startswith("PR #2: ")
     summary = capsys.readouterr().out
     assert "PR #1, head" in summary and "PR #2, head" in summary
+
+
+def test_evaluation_cancelled_before_its_verdict_leaves_the_head_pending(monkeypatch):
+    # A newer gate run cancels this one (cancel-in-progress): the runner interrupts it.
+    posted = fake_api(monkeypatch, [pull_request()])
+
+    def cancelled(*args):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(gate, "collect", cancelled)
+    with pytest.raises(KeyboardInterrupt):
+        gate.main(ARGS)
+    assert posted == [("pending", "Evaluating")]
+
+
+def test_newer_gate_evaluation_cancels_an_older_one_of_the_same_head():
+    concurrency = yaml.safe_load((WORKFLOWS / "ci-gate.yml").read_text())["concurrency"]
+    assert concurrency["cancel-in-progress"] is True
+    assert "head_sha" in concurrency["group"] and "event" in concurrency["group"]
