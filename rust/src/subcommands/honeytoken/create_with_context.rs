@@ -96,21 +96,32 @@ fn run_command(
     };
     let context = client.send(&request).map_err(creation_error)?;
 
-    let file = PathBuf::from(&context.filename);
-    Output::new(None).text(&placed_message(&context, &file, &request.name))?;
-    write_context(&context, file)?;
+    place_context(
+        &context,
+        PathBuf::from(&context.filename),
+        &request.name,
+        &Output::new(None),
+    )?;
     Ok(ExitCode::Success)
 }
 
-/// Writes the content of the context to `file`, replacing the file if it exists.
-fn write_context(context: &HoneytokenWithContext, file: PathBuf) -> Result<(), Error> {
+/// Writes the context file and prints where it is, or the whole context if that fails.
+fn place_context(
+    context: &HoneytokenWithContext,
+    file: PathBuf,
+    name: &str,
+    stdout: &Output,
+) -> Result<(), Error> {
+    let shown = absolute(&file);
     let message = format!(
         "Could not write the context of the honeytoken to {}.",
         file.display()
     );
-    Output::new(Some(file))
-        .text(&context.content)
-        .map_err(|error| error.context(message))
+    if let Err(error) = Output::new(Some(file)).text(&context.content) {
+        stdout.text(&unplaced_message(context, &shown, name))?;
+        return Err(error.context(message));
+    }
+    stdout.text(&placed_message(context, &shown, name))
 }
 
 /// Returns the message of where the honeytoken was placed and where to find it.
@@ -120,9 +131,37 @@ fn placed_message(context: &HoneytokenWithContext, file: &Path, name: &str) -> S
          - file: {}\n\
          - language: {}\n\
          \n\
-         Your honeytoken \"{name}\" is accessible in your workspace: {}",
-        absolute(file).display(),
+         {}",
+        file.display(),
         context.language,
+        workspace_line(context, name)
+    )
+}
+
+/// Returns the context of a honeytoken whose file could not be written, with its content.
+fn unplaced_message(context: &HoneytokenWithContext, file: &Path, name: &str) -> String {
+    let content = context
+        .content
+        .strip_suffix('\n')
+        .unwrap_or(&context.content);
+    format!(
+        "Honeytoken created in the following context:\n\
+         - file: {}\n\
+         - language: {}\n\
+         -------------------------------\n\
+         {content}\n\
+         -------------------------------\n\
+         {}",
+        file.display(),
+        context.language,
+        workspace_line(context, name)
+    )
+}
+
+/// Returns the line that tells where to find the honeytoken.
+fn workspace_line(context: &HoneytokenWithContext, name: &str) -> String {
+    format!(
+        "Your honeytoken \"{name}\" is accessible in your workspace: {}",
         context.gitguardian_url
     )
 }
@@ -195,12 +234,55 @@ fn extension(path: &Path) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use std::fs::{create_dir_all, write};
+    use std::fs::{create_dir_all, read_to_string, write};
 
+    use serde_json::from_str;
     use tempfile::tempdir;
 
     use super::*;
     use crate::utils::test_utils::exclusive;
+
+    const CONTEXT: &str = r#"{
+        "content": "AWS_SECRET_ACCESS_KEY = \"test-secret-key\"\n",
+        "filename": "aws_config.py",
+        "language": "python",
+        "suggested_commit_message": "Add AWS configuration",
+        "honeytoken_id": "d45a123f-b15d-4fea-abf6-ff2a8479de5b",
+        "gitguardian_url": "https://dashboard.example.com/honeytokens/1"
+    }"#;
+
+    /// GIVEN a context file that cannot be written after the honeytoken is created
+    /// WHEN the context is placed
+    /// THEN the context is printed before the error, so that it is not lost, and
+    /// the success message is not.
+    #[test]
+    fn a_failed_write_prints_the_context() {
+        let folder = tempdir().expect("tempdir");
+        let printed = folder.path().join("stdout.txt");
+        let context: HoneytokenWithContext = from_str(CONTEXT).expect("context");
+
+        let result = place_context(
+            &context,
+            folder.path().join("missing").join("aws_config.py"),
+            "test-honeytoken",
+            &Output::new(Some(printed.clone())),
+        );
+
+        assert!(result.is_err(), "{result:?}");
+        let printed = read_to_string(printed).expect("printed text");
+        assert!(
+            printed.contains("AWS_SECRET_ACCESS_KEY = \"test-secret-key\""),
+            "{printed}"
+        );
+        assert!(
+            printed.contains("https://dashboard.example.com/honeytokens/1"),
+            "{printed}"
+        );
+        assert!(
+            !printed.contains("placed in the following context"),
+            "{printed}"
+        );
+    }
 
     /// GIVEN extensions where two are as common as each other
     /// WHEN the most common are taken
