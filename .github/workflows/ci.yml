@@ -815,24 +815,26 @@ jobs:
           username: ${{ github.repository_owner }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # Runs finish out of commit order: skip the push when this commit is
-      # behind the one the published image was built from.
-      - name: Check that the published image is not newer
+      # Runs finish out of commit order: skip the push when either registry
+      # holds an image from a newer commit. Both count, since a push can land
+      # on Docker Hub and then fail on GHCR.
+      - name: Check that the published images are not newer
         id: newer
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          published=$(docker buildx imagetools inspect ghcr.io/gitguardian/ggshield/ggshield:unstable \
-            --format '{{ index (index .Image "linux/amd64").Config.Labels "org.opencontainers.image.revision" }}')
-          status=identical
-          if [ -n "$published" ]; then
+          push=true
+          for image in gitguardian/ggshield:unstable ghcr.io/gitguardian/ggshield/ggshield:unstable; do
+            published=$(docker buildx imagetools inspect "$image" \
+              --format '{{ index (index .Image "linux/amd64").Config.Labels "org.opencontainers.image.revision" }}')
+            [ -n "$published" ] || continue
             status=$(gh api "repos/$GITHUB_REPOSITORY/compare/$published...$GITHUB_SHA" --jq .status)
-          fi
-          if [ "$status" = behind ]; then
-            echo "::notice::Skipping the push: the published image comes from $published, which is newer"
-          else
-            echo "push=true" >> "$GITHUB_OUTPUT"
-          fi
+            if [ "$status" = behind ]; then
+              echo "::notice::Skipping the push: $image comes from $published, which is newer"
+              push=false
+            fi
+          done
+          echo "push=$push" >> "$GITHUB_OUTPUT"
 
       - name: Set up QEMU
         uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
