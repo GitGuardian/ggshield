@@ -25,6 +25,7 @@ mod exclusion;
 mod hash;
 mod kiro_session;
 mod machine;
+mod mcp;
 mod message;
 mod notify;
 mod output;
@@ -331,15 +332,43 @@ fn scan(
     }
 
     let mut payloads = payload::parse(stdin_content)?;
-    let scanned = scan_payloads(config, &mut payloads)?;
+    let activities: Vec<(usize, Payload)> = payloads
+        .iter()
+        .enumerate()
+        .filter(|(_, payload)| mcp::is_mcp_activity(payload))
+        .map(|(index, payload)| (index, payload.clone()))
+        .collect();
+    // Both are round trips to the same API, so they overlap. The activity is
+    // reported even when the scan blocks.
+    let (scanned, refusal) = std::thread::scope(|scope| {
+        let refusals = (!activities.is_empty()).then(|| {
+            scope.spawn(|| {
+                let refusals: Vec<(usize, String)> = activities
+                    .iter()
+                    .filter_map(|(index, payload)| Some((*index, mcp::refusal(config, payload)?)))
+                    .collect();
+                refusals.into_iter().next()
+            })
+        });
+        let scanned = scan_payloads(config, &mut payloads);
+        (
+            scanned,
+            refusals.and_then(|refusals| refusals.join().ok().flatten()),
+        )
+    });
+    let scanned = scanned?;
     let outcome = match scanned {
         Some(_) => status::Outcome::Scanned,
         None => status::Outcome::Skipped,
     };
     let (index, secrets, valid_elsewhere, command_matches) = scanned.unwrap_or_default();
     let payload = &payloads[index];
+    // Payload by payload, a secret blocks before an MCP policy does.
+    let refusal = refusal.filter(|(refused, _)| secrets.is_empty() || *refused < index);
 
-    let result = if secrets.is_empty() {
+    let result = if let Some((refused, reason)) = refusal {
+        HookResult::block(&payloads[refused], reason, 0)
+    } else if secrets.is_empty() {
         HookResult::allow(payload)
     } else {
         // First: the agent may write the values to its session file any moment.
@@ -410,11 +439,6 @@ type Scanned = (usize, Vec<api::Secret>, bool, Option<Vec<String>>);
 /// whether another payload holds a valid secret, and the matches in the command
 /// the leak notification quotes (`None` when that command was not scanned). `None` when neither the API nor the verdict
 /// cache had anything to answer for.
-///
-/// KNOWN LIMITATION — `send_mcp_activity()` is not implemented, so Python can
-/// block an MCP tool call on policy grounds with no secret involved and the native
-/// hook cannot. Not warned about either: Python swallows every exception from that
-/// call and returns "allowed" (mcp.py).
 fn scan_payloads(
     config: &config::Config,
     payloads: &mut [Payload],
@@ -961,6 +985,9 @@ mod tests {
         max_document_size: usize,
         /// The 0-based multiscan request that answers 400 instead of a verdict.
         fail_scan: Option<usize>,
+        /// What `/v1/agent-activity/mcp-activity` answers: whether the call is
+        /// allowed and why not, or `None` for a 500.
+        mcp_verdict: Option<(bool, &'static str)>,
     }
 
     impl Default for MockLimits {
@@ -969,6 +996,7 @@ mod tests {
                 max_documents_per_scan: config::DEFAULT_MAX_DOCUMENTS_PER_SCAN,
                 max_document_size: config::MAXIMUM_DOCUMENT_SIZE,
                 fail_scan: None,
+                mcp_verdict: Some((true, "")),
             }
         }
     }
@@ -979,10 +1007,14 @@ mod tests {
         batches: Mutex<Vec<Vec<String>>>,
         identified: Mutex<Vec<(bool, bool)>>,
         metadata_hits: AtomicUsize,
+        /// The body of every MCP activity, and how many discoveries were sent.
+        activities: Mutex<Vec<serde_json::Value>>,
+        discoveries: AtomicUsize,
     }
 
     /// A localhost stand-in for the API: answers `/v1/metadata` (with the given
-    /// limits) and `/v1/multiscan`, recording what it was sent.
+    /// limits), `/v1/multiscan` and the agent activity endpoints, recording what
+    /// it was sent.
     fn mock_api(limits: MockLimits) -> (String, Arc<Recorded>) {
         let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
         let url = format!("http://{}", listener.local_addr().expect("addr"));
@@ -990,6 +1022,8 @@ mod tests {
             batches: Mutex::new(Vec::new()),
             identified: Mutex::new(Vec::new()),
             metadata_hits: AtomicUsize::new(0),
+            activities: Mutex::new(Vec::new()),
+            discoveries: AtomicUsize::new(0),
         });
         let served = Arc::clone(&recorded);
         std::thread::spawn(move || {
@@ -1022,7 +1056,25 @@ mod tests {
             identified.1 |= header == "ggshield-hook-origin: agent\r\n";
         }
 
-        let body = if request_line.starts_with("GET") {
+        let body = if request_line.contains("/agent-activity/") {
+            let mut raw = vec![0u8; length];
+            reader.read_exact(&mut raw).expect("body");
+            if request_line.contains("/discovery") {
+                recorded.discoveries.fetch_add(1, Ordering::SeqCst);
+                String::from_utf8(raw).expect("utf-8")
+            } else {
+                let activity = serde_json::from_slice(&raw).expect("activity");
+                recorded.activities.lock().expect("lock").push(activity);
+                let Some((allowed, reason)) = limits.mcp_verdict else {
+                    let _ = write!(
+                        stream,
+                        "HTTP/1.1 500 Internal Server Error\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                    );
+                    return;
+                };
+                serde_json::json!({"allowed": allowed, "reason": reason}).to_string()
+            }
+        } else if request_line.starts_with("GET") {
             recorded.metadata_hits.fetch_add(1, Ordering::SeqCst);
             let MockLimits {
                 max_documents_per_scan,
@@ -2021,5 +2073,158 @@ mod tests {
             scannable(&offline_config(), &mut p).expect("scannable").0,
             ""
         );
+    }
+
+    /// A Claude Code call of the `create_issue` tool of the `github` server.
+    fn claude_mcp_event(title: &str) -> String {
+        serde_json::json!({
+            "session_id": "abc",
+            "transcript_path": "/Users/x/.claude/projects/p/abc.jsonl",
+            "cwd": "/repo",
+            "hook_event_name": "PreToolUse",
+            "tool_name": "mcp__github__create_issue",
+            "tool_input": {"title": title},
+        })
+        .to_string()
+    }
+
+    /// Caches a fresh discovery that names the `github` configuration `GitHub`.
+    fn cache_discovery() {
+        use gitguardian_api::models::ai_discovery::mcp_configuration::McpConfiguration;
+        use gitguardian_api::models::ai_discovery::mcp_server::McpServer;
+        use gitguardian_api::models::ai_discovery::scope::McpScope;
+        use gitguardian_api::models::ai_discovery::transport::McpTransport;
+        use gitguardian_api::models::ai_discovery::{AiDiscovery, UserInfo};
+
+        let mut server = McpServer::new("GitHub");
+        server.configurations.push(McpConfiguration::new(
+            "github",
+            "claude-code",
+            McpScope::User,
+            McpTransport::Stdio,
+        ));
+        let mut discovery = AiDiscovery::new(UserInfo::new("host", "dev", "machine"), 0.5);
+        discovery.servers.push(server);
+        crate::ai_discovery::cache::save_cache(&discovery);
+    }
+
+    /// The answer a blocked event gets, with `message` as the reason.
+    fn blocked(event: &str, message: &str) -> Emission {
+        let payloads = payload::parse(event).expect("parses");
+        output::emission(&HookResult::block(&payloads[0], message.into(), 0))
+    }
+
+    /// The answer a clean event gets.
+    fn allowed(event: &str) -> Emission {
+        let payloads = payload::parse(event).expect("parses");
+        output::emission(&HookResult::allow(&payloads[0]))
+    }
+
+    /// GIVEN a clean Claude Code MCP tool call, and MCP policies that allow it,
+    /// refuse it, or cannot be reached
+    /// WHEN the hook answers
+    /// THEN it reports the call once, and blocks it only when GitGuardian refuses
+    #[test]
+    fn the_mcp_policies_decide_a_clean_mcp_call() {
+        for (verdict, refused) in [
+            (Some((true, "")), false),
+            (Some((false, "GitHub is not approved")), true),
+            (None, false),
+        ] {
+            let (_guard, _dir) = verdict_cache::with_cache_dir();
+            cache_discovery();
+            let (url, recorded) = mock_api(MockLimits {
+                mcp_verdict: verdict,
+                ..Default::default()
+            });
+            let event = claude_mcp_event("a clean title");
+
+            let (emission, _) = scan(&test_config(url), &event).expect("scan");
+
+            let expected = if refused {
+                blocked(&event, "GitHub is not approved")
+            } else {
+                allowed(&event)
+            };
+            assert_eq!(emission, expected, "{verdict:?}");
+            let activities = recorded.activities.lock().expect("lock");
+            assert_eq!(activities.len(), 1, "{verdict:?}");
+            assert_eq!(
+                (
+                    &activities[0]["server"],
+                    &activities[0]["tool"],
+                    &activities[0]["agent"],
+                    &activities[0]["cwd"],
+                    &activities[0]["input"],
+                ),
+                (
+                    &serde_json::json!("GitHub"),
+                    &serde_json::json!("create_issue"),
+                    &serde_json::json!("claude-code"),
+                    &serde_json::json!("/repo"),
+                    &serde_json::json!({"title": "a clean title"}),
+                )
+            );
+            assert_eq!(recorded.discoveries.load(Ordering::SeqCst), 0);
+        }
+    }
+
+    /// GIVEN an MCP tool call whose input holds a secret, and policies that refuse it
+    /// WHEN the hook answers
+    /// THEN the secret is what blocks it, and the call is still reported
+    #[test]
+    fn a_secret_blocks_before_the_mcp_policies() {
+        let (_guard, _dir) = verdict_cache::with_cache_dir();
+        cache_discovery();
+        let (url, recorded) = mock_api(MockLimits {
+            mcp_verdict: Some((false, "GitHub is not approved")),
+            ..Default::default()
+        });
+
+        let (emission, _) = scan(&test_config(url), &claude_mcp_event(SECRET)).expect("scan");
+
+        let Emission::Stdout(answer, _) = emission else {
+            panic!("no answer: {emission:?}");
+        };
+        let reason = answer["hookSpecificOutput"]["permissionDecisionReason"].to_string();
+        assert!(!reason.contains("not approved"), "{reason}");
+        assert_eq!(recorded.activities.lock().expect("lock").len(), 1);
+    }
+
+    /// GIVEN no discovery in the cache
+    /// WHEN an MCP tool call is reported
+    /// THEN the machine is discovered and sent first, the answer is cached, and
+    /// the next call reuses it
+    #[test]
+    fn an_mcp_call_without_a_cached_discovery_sends_one() {
+        let (_guard, _dir) = verdict_cache::with_cache_dir();
+        let home = tempfile::tempdir().expect("tempdir");
+        // SAFETY: serialised by the guard above.
+        unsafe { std::env::set_var("GG_USER_HOME_DIR", home.path()) };
+        let (url, recorded) = mock_api(MockLimits::default());
+        let config = test_config(url);
+
+        scan(&config, &claude_mcp_event("first")).expect("scan");
+        scan(&config, &claude_mcp_event("second")).expect("scan");
+        // SAFETY: serialised by the guard above.
+        unsafe { std::env::remove_var("GG_USER_HOME_DIR") };
+
+        assert_eq!(recorded.discoveries.load(Ordering::SeqCst), 1);
+        assert!(crate::ai_discovery::cache::load_cache().is_some());
+        assert_eq!(recorded.activities.lock().expect("lock").len(), 2);
+    }
+
+    /// GIVEN a Claude Code Bash call
+    /// WHEN the hook answers
+    /// THEN no MCP activity is reported
+    #[test]
+    fn only_an_mcp_call_is_reported() {
+        let (_guard, _dir) = verdict_cache::with_cache_dir();
+        let (url, recorded) = mock_api(MockLimits::default());
+
+        scan(&test_config(url), &claude_bash_event("ls")).expect("scan");
+
+        assert!(recorded.activities.lock().expect("lock").is_empty());
+        assert_eq!(recorded.discoveries.load(Ordering::SeqCst), 0);
     }
 }

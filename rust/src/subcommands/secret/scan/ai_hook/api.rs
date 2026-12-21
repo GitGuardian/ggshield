@@ -1,11 +1,14 @@
-//! `POST /v1/multiscan`, and the instance limits that decide how a scan is split.
+//! `POST /v1/multiscan`, the instance limits that decide how a scan is split, and
+//! the other requests of the hook.
 //!
 //! Detection is entirely server-side: this module ships bytes and interprets a
 //! verdict. There is no detector, no regex and no rule here.
 
+use gg_url::ApiUrl;
+use gitguardian_api::{ApiCall, ApiConfig};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use ureq::RequestBuilder;
+use ureq::{RequestBuilder, RequestExt};
 
 use crate::error::{Cause, ENROLL_AGAIN, Error};
 use crate::services::MACHINE_MISMATCH_DETAIL;
@@ -432,16 +435,76 @@ fn send_with_retries(
     extra_headers: &[Header],
     body: &str,
 ) -> Result<(u16, String), Error> {
-    let mut answer = send_once(config, agent, extra_headers, body);
+    with_retries(|| send_once(config, agent, extra_headers, body))
+}
+
+/// Sends a request until it gets a status ggshield does not retry, or the
+/// retries are spent. Returns the final status and body.
+fn with_retries(
+    mut send: impl FnMut() -> Result<(u16, String), Error>,
+) -> Result<(u16, String), Error> {
+    let mut answer = send();
     for backoff in RETRY_BACKOFF_SECS {
         match &answer {
             Ok((status, _)) if RETRY_STATUSES.contains(status) => {}
             _ => break,
         }
         std::thread::sleep(std::time::Duration::from_secs(backoff));
-        answer = send_once(config, agent, extra_headers, body);
+        answer = send();
     }
     answer
+}
+
+/// Sends `call` with the retries of every request, and returns its answer, or
+/// `None` when the request fails or the answer is not one `call` expects.
+///
+/// Python sends these requests with the headers of its API client only, so the
+/// scan's telemetry headers are left out.
+pub fn send_call<C: ApiCall>(config: &Config, call: &C) -> Option<C::Output> {
+    let api_url: ApiUrl = config.api_url.parse().ok()?;
+    let api_config = ApiConfig::with_api_url(config.token().ok()?, &api_url).ok()?;
+    let (status, text) = with_retries(|| send_call_once(config, &api_config, call)).ok()?;
+    let response = ureq::http::Response::builder()
+        .status(status)
+        .body(text.into_bytes().into())
+        .ok()?;
+    call.parse(response).ok()
+}
+
+fn send_call_once<C: ApiCall>(
+    config: &Config,
+    api_config: &ApiConfig,
+    call: &C,
+) -> Result<(u16, String), Error> {
+    let mut request = call
+        .build(api_config)
+        .map_err(|_| Cause::Internal)?
+        .map(|body| body.to_vec());
+    let headers = request.headers_mut();
+    headers.insert(
+        ureq::http::header::USER_AGENT,
+        ureq::http::HeaderValue::from_static(concat!("ggshield-hook/", env!("GGSHIELD_VERSION"))),
+    );
+    if let Some(machine_id) = config
+        .bound_machine_id()
+        .and_then(|machine_id| ureq::http::HeaderValue::from_str(machine_id).ok())
+    {
+        headers.insert(MACHINE_ID_HEADER, machine_id);
+    }
+    let agent = config.agent()?;
+    let mut response = request
+        .with_agent(&agent)
+        .configure()
+        .timeout_global(Some(std::time::Duration::from_secs(timeout_secs(config))))
+        .http_status_as_error(false)
+        .run()
+        .map_err(ApiError::Transport)?;
+    let status = response.status().as_u16();
+    let text = response
+        .body_mut()
+        .read_to_string()
+        .map_err(ApiError::Transport)?;
+    Ok((status, text))
 }
 
 fn send_once(
