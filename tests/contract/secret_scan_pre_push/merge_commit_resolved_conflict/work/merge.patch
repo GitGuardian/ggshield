@@ -1,0 +1,8 @@
+diff --git a/settings.env b/settings.env
+index f3c8a7e..6b81e58 100644
+--- a/settings.env
++++ b/settings.env
+@@ -1 +1,2 @@
+-APP=main
++APP=merged
++GITHUB_CLIENT_SECRET=7dfc7a8b97409e216c35b21e4008938d599def9a

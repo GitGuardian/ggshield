@@ -1,0 +1,14 @@
+# GG_MAX_DOCS_PER_COMMIT=1 with a commit of two files: git show reads one file at
+# a time, and both files are scanned.
+setup:
+- [git, init, -q]
+- [git, add, notes.txt]
+- [git, commit, -q, -m, base]
+- [git, update-ref, refs/remotes/origin/main, HEAD]
+- [git, add, config.env, CHANGELOG.md]
+- [git, commit, -q, -m, add files]
+env: {GG_MAX_DOCS_PER_COMMIT: '1'}
+command: [secret, scan, pre-push, origin, 'https://example.com/repo.git']
+stdin: 'refs/heads/main 65b39e8511ed55f3e4a71e63c1a6b3b51dc84efa refs/heads/main 6eaad3d9b1268c8baa4ae402594ddd467d48f700
+
+  '

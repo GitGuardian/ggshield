@@ -1,0 +1,14 @@
+# No API key, neither in the environment nor stored: the command fails before it
+# reads the refs, and tells how to get a key.
+setup:
+- [git, init, -q]
+- [git, add, notes.txt]
+- [git, commit, -q, -m, base]
+- [git, update-ref, refs/remotes/origin/main, HEAD]
+- [git, add, config.env]
+- [git, commit, -q, -m, add config]
+env: {GITGUARDIAN_API_KEY: null}
+command: [secret, scan, pre-push, origin, 'https://example.com/repo.git']
+stdin: 'refs/heads/main 059f25fbc8057f313711cf6cdd42666ffcab77a9 refs/heads/main 6eaad3d9b1268c8baa4ae402594ddd467d48f700
+
+  '
