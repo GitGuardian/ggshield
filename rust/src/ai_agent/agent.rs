@@ -210,7 +210,8 @@ impl Agent {
             ),
             Agent::Kiro => Some(
                 "Kiro loads hooks when a session starts: restart Kiro, or open a new chat, for \
-                 these to take effect.",
+                 these to take effect. The Kiro IDE runs no hooks in an untrusted workspace: \
+                 trust the workspace, then open a new chat.",
             ),
             _ => None,
         }
