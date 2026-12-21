@@ -745,9 +745,11 @@ mod tests {
         .expect("the file is written");
 
         let before = Agent::Junie.read_hook_file_status(home.path(), None, &command);
-        Agent::Junie
-            .install_global_hooks(home.path(), &command)
-            .expect("the install succeeds");
+        // `install_global_hooks` without `mark_configured`, which writes to the
+        // process's own ggshield cache.
+        let mut settings = HookSettings::read(Agent::Junie, &path).expect("the file is read");
+        settings.install(&command).expect("the install succeeds");
+        settings.write().expect("the file is written");
         let after = Agent::Junie.read_hook_file_status(home.path(), None, &command);
 
         assert_eq!(before.state, HookState::Partial);

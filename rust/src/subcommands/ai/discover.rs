@@ -283,10 +283,20 @@ impl Summary {
                 agent.hook_status
             ));
         }
+        // `machine doctor` checks two Junie events only, so it calls a partial
+        // Junie install configured.
+        let partial_junie = |agent: &AgentSummary| {
+            agent.name == Agent::Junie.display_name() && agent.hook_status == "partial"
+        };
+        if self.agents.iter().any(partial_junie) {
+            lines.push(
+                "  Run `ggshield machine setup` to add the hooks Junie is missing.".to_owned(),
+            );
+        }
         if self
             .agents
             .iter()
-            .any(|agent| agent.hook_status != "configured")
+            .any(|agent| agent.hook_status != "configured" && !partial_junie(agent))
         {
             lines.push("  Run `ggshield machine doctor` for details.".to_owned());
         }
@@ -418,6 +428,43 @@ mod tests {
     use yare::parameterized;
 
     use super::*;
+
+    /// GIVEN discovered agents with hooks in several states
+    /// WHEN the summary is written as text
+    /// THEN a partial Junie install points to `machine setup`, and any other
+    /// hook that is not configured points to `machine doctor`.
+    #[parameterized(
+        partial_junie = { &[(Agent::Junie, "partial")], true, false },
+        junie_not_configured = { &[(Agent::Junie, "not configured")], false, true },
+        partial_other = { &[(Agent::Codex, "partial")], false, true },
+        both = { &[(Agent::Junie, "partial"), (Agent::Codex, "partial")], true, true },
+        all_configured = { &[(Agent::Junie, "configured")], false, false },
+    )]
+    fn a_partial_junie_install_points_to_machine_setup(
+        agents: &[(Agent, &str)],
+        setup: bool,
+        doctor: bool,
+    ) {
+        let summary = Summary {
+            agents: agents
+                .iter()
+                .map(|(agent, status)| AgentSummary {
+                    name: agent.display_name(),
+                    hooks_installed: true,
+                    hook_status: (*status).to_owned(),
+                })
+                .collect(),
+            servers: Vec::new(),
+            history: BackfillReport::default(),
+            activity: None,
+            upload: String::new(),
+        };
+
+        let text = summary.text();
+
+        assert_eq!(text.contains("`ggshield machine setup`"), setup, "{text}");
+        assert_eq!(text.contains("`ggshield machine doctor`"), doctor, "{text}");
+    }
 
     /// GIVEN counts of several sizes
     /// WHEN they are written with thousands separators
