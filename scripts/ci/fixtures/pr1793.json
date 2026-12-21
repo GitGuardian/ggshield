@@ -1,0 +1,20 @@
+{
+  "_source": "gh pr view 1793 --json (GraphQL) and git diff --name-status -z -M base head, recorded 2026-12-17",
+  "pull_request": {
+    "additions": 4,
+    "baseRefName": "main",
+    "baseRefOid": "f13c47abd5589eaa920bf21508eabedd46118f25",
+    "changedFiles": 1,
+    "deletions": 2,
+    "headRefName": "achillemascia/fix-equivalence-plain-text-session-cleanup",
+    "headRefOid": "61a12a6c739e9ed28ab0f28dc083c740763f3539",
+    "isCrossRepository": false,
+    "isDraft": false,
+    "labels": [],
+    "mergeCommit": null,
+    "number": 1793,
+    "state": "OPEN",
+    "title": "test(ai-hook): match the session cleanup sentence in plain text"
+  },
+  "name_status_z": "M\u0000rust/tests/equivalence.py\u0000"
+}

@@ -1,0 +1,7 @@
+exit_code: 0
+stdout: full
+stderr: full
+files:
+  home/grok-home/hooks/ggshield.json: data
+file_modes:
+  home/grok-home/hooks/ggshield.json: '0644'

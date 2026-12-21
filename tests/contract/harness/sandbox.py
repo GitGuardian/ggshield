@@ -26,9 +26,10 @@ import shutil
 import stat
 import subprocess
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, Dict, List, Tuple
+from typing import Callable, Dict, Iterator, List, Tuple
 
 from . import machine_identity
 from .files import decode_text, write_utf8
@@ -74,11 +75,13 @@ class Sandbox:
         return {name: self.root / name for name in TRACKED_FOLDERS}
 
     @classmethod
-    def create(cls, root: Path) -> Sandbox:
+    def create(cls, root: Path, inherits_access: bool = False) -> Sandbox:
+        """`inherits_access`: `root` was made in a folder that restrict_to_user()
+        already restricted, and has the same access through inheritance."""
         sandbox = cls(root)
-        if os.name == "nt":
+        if os.name == "nt" and not inherits_access:
             root.mkdir(parents=True, exist_ok=True)
-            _restrict_to_user(root)
+            restrict_to_user(root)
         for path in [*sandbox.tracked().values(), sandbox.cache]:
             path.mkdir(parents=True)
         # ggshield checks GitHub for a newer version after most commands, unless it
@@ -125,17 +128,53 @@ class Sandbox:
 
     def snapshot(self) -> Dict[str, FileState]:
         """Every file in the tracked folders, keyed `<folder>/<posix path>`.
-        In a .git folder, only what ggshield writes is kept (see _is_tracked)."""
+        In a .git folder, only what ggshield writes is kept (see _is_tracked).
+        Symbolic links are left out: a file written through one is reported at
+        its target. Folders that can't be read (set up with chmod) are skipped;
+        a file that can't be read raises PermissionError."""
         files: Dict[str, FileState] = {}
         for name, root in self.tracked().items():
             for path in root.rglob("*"):
                 relative = path.relative_to(root).as_posix()
+                if path.is_symlink():
+                    continue
                 if path.is_file() and _is_tracked(relative):
                     files[f"{name}/{relative}"] = (
                         path.read_bytes(),
                         stat.S_IMODE(path.stat().st_mode),
                     )
         return files
+
+    @contextmanager
+    def permissions_restored(self) -> Iterator[None]:
+        """Run the block, then give back the permissions setup steps took
+        away, whatever happens in it."""
+        try:
+            yield
+        finally:
+            self.restore_permissions()
+
+    def restore_permissions(self) -> None:
+        """Give back the permissions setup steps took away (chmod), so the
+        sandbox can be inspected and removed: folders get the owner's read,
+        write and search bits back, other bits are kept. Not on Windows, where
+        setup steps can't change permissions."""
+        if not CHECKS_PERMISSIONS:
+            return
+        for folder, subfolders, _ in os.walk(self.root):
+            for name in subfolders:
+                path = Path(folder) / name
+                if not path.is_symlink():
+                    path.chmod(stat.S_IMODE(path.stat().st_mode) | 0o700)
+
+
+def make_root(parent: Path, name: str) -> Path:
+    """A new, empty `parent/name` with the access of `parent`. Not made with
+    mode 0o700 on Windows, where Python 3.13 gives such a folder its own access
+    list instead of inheriting one."""
+    root = parent / name
+    root.mkdir(mode=0o777 if os.name == "nt" else 0o700)
+    return root
 
 
 # Well-known SIDs of SYSTEM and of the Administrators group
@@ -151,7 +190,7 @@ def is_git_config(name: str) -> bool:
     return name.endswith("gitconfig")
 
 
-def _restrict_to_user(root: Path) -> None:
+def restrict_to_user(root: Path) -> None:
     """Let only the current user, SYSTEM and the Administrators write in `root`
     and in what is created in it later. A temporary folder can inherit write
     access for other users, such as on CI runners, or have its own (Python 3.13

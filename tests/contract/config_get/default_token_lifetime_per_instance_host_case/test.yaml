@@ -1,3 +1,3 @@
-# --instance names an instance with its host in other letter case: hosts are compared with their case, and the instance is unknown.
+# --instance names an instance with its host in other letter case: it is compared as a dashboard URL and finds the instance.
 command:
   [config, get, default_token_lifetime, --instance, 'https://OTHER.example.com']

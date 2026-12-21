@@ -2,4 +2,4 @@ exit_code: 2
 stdout: full
 stderr:
   contains:
-  - http://dashboard.example.com
+  - GITGUARDIAN_INSTANCE

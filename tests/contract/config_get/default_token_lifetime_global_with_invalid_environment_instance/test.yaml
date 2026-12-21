@@ -1,0 +1,4 @@
+# GITGUARDIAN_INSTANCE is checked even with a global lifetime: a URL that is not HTTPS is a usage error.
+command: [config, get, default_token_lifetime]
+env:
+  GITGUARDIAN_INSTANCE: 'http://dashboard.example.com'

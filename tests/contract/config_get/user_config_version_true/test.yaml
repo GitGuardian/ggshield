@@ -1,2 +1,2 @@
-# Records current behavior that is not intended: `version: true` in the local config is read as the legacy format (version 1), and a warning names the legacy format.
+# `version: true` in the local config is not a version number: the command fails with an error that names the file.
 command: [config, get, instance]

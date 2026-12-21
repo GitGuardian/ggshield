@@ -1,0 +1,14 @@
+# A pushed commit adds a file in Latin-1 with a secret.
+# GITGUARDIAN_TIMEOUT=0: the scan must not depend on the speed of the machine.
+setup:
+  - [git, init, -q]
+  - [git, add, notes.txt]
+  - [git, commit, -q, -m, base]
+  - [git, checkout, -q, --detach]
+  - [git, add, legacy.env]
+  - [git, commit, -q, -m, add legacy]
+env:
+  GITGUARDIAN_TIMEOUT: '0'
+command: [secret, scan, pre-receive]
+stdin: |
+  6eaad3d9b1268c8baa4ae402594ddd467d48f700 e1769f74aaba08a552d210a8194eb27f0790902c refs/heads/main

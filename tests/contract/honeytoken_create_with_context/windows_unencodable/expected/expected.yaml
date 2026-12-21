@@ -1,0 +1,11 @@
+exit_code:
+- 1
+- 128
+stdout:
+  contains:
+  - Honeytoken created and placed
+stderr:
+  matches:
+  - ''
+files:
+  work/settings.ini: full

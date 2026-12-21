@@ -1,6 +1,6 @@
-exit_code: [1, 128]
-stdout:
-  matches: ['']
+exit_code: 2
+stdout: full
 stderr:
   contains:
   - honeytoken.env
+  - folder that does not exist

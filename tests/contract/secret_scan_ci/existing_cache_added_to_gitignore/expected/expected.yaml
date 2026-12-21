@@ -1,0 +1,7 @@
+exit_code: 1
+stdout: full
+stderr: full
+files:
+  work/.gitignore: full
+file_modes:
+  work/.gitignore: '0644'

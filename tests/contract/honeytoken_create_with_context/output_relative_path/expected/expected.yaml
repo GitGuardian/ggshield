@@ -1,0 +1,7 @@
+exit_code: 0
+stdout: full
+stderr: full
+files:
+  work/out.py: full
+file_modes:
+  work/out.py: '0644'

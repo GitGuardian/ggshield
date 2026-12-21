@@ -1,0 +1,20 @@
+# The server repository has no remote: GITGUARDIAN_GIT_REMOTE_FALLBACK_URL is
+# sent in the GGShield-Repository-URL header, without the scheme and the .git
+# suffix.
+# GITGUARDIAN_TIMEOUT=0: the scan must not depend on the speed of the machine.
+setup:
+  - [git, init, -q]
+  - [git, add, notes.txt]
+  - [git, commit, -q, -m, base]
+  - [git, checkout, -q, --detach]
+  - [git, add, config.env]
+  - [git, commit, -q, -m, add config]
+env:
+  GITGUARDIAN_GIT_REMOTE_FALLBACK_URL: https://gitlab.example.com/group/repo.git
+  GITGUARDIAN_TIMEOUT: '0'
+command: [secret, scan, pre-receive]
+stdin: |
+  6eaad3d9b1268c8baa4ae402594ddd467d48f700 059f25fbc8057f313711cf6cdd42666ffcab77a9 refs/heads/main
+# api_calls.yaml is hand-written: the GGShield-Repository-URL header is
+# compared exactly, not only for presence.
+record_api: false

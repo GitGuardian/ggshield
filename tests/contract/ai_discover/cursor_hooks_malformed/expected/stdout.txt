@@ -1,7 +1,7 @@
 
 Agents discovered: 2 agents
   ✗ Claude Code  hook not configured
-  ✗ Cursor  hook unreadable
+  ✗ Grok Build  hook unreadable
   Run `ggshield machine doctor` for details.
 No MCP servers discovered
 Upload to GitGuardian: sent

@@ -1,0 +1,14 @@
+# -o adds the token lines right after the last character of a file that has
+# no final line break: the first line is joined to the last line of the file.
+command:
+  [
+    honeytoken,
+    create,
+    --type,
+    AWS,
+    --name,
+    contract-honeytoken,
+    -o,
+    '{{work}}/honeytoken.env',
+  ]
+record_api: false

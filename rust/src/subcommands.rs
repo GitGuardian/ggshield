@@ -1,3 +1,4 @@
+pub mod ai;
 pub mod api_status;
 pub mod auth;
 pub mod config;

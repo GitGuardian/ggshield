@@ -1,0 +1,4 @@
+# GITGUARDIAN_API_TIMEOUT is checked for every key: a value that is not a number is a usage error.
+command: [config, get, instance]
+env:
+  GITGUARDIAN_API_TIMEOUT: abc

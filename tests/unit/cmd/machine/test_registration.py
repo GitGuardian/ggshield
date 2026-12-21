@@ -227,6 +227,17 @@ def test_one_total_deadline_covers_all_batches(registration_client):
     assert [call.kwargs["timeout"] for call in post.call_args_list] == [5, 2]
 
 
+def test_timeout_stays_within_budget_when_the_clock_does_not_move(
+    registration_client,
+):
+    _client, _factory, post, _targets = registration_client
+    # A coarse clock (Windows) can return the same value twice: (t + 5) - t > 5 here.
+    assert (123.456 + 5) - 123.456 > 5
+    with patch(f"{BASE}.time.monotonic", return_value=123.456):
+        assert registration.register_endpoint(Config()) == "registered 1 user(s)"
+    assert post.call_args.kwargs["timeout"] == registration._REGISTRATION_BUDGET
+
+
 @pytest.mark.parametrize(
     "blocked_step", ["_get_machine_id", "resolve_targets", "create_client_from_config"]
 )

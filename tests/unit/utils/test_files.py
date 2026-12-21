@@ -1,5 +1,10 @@
+import os
 import re
+import shutil
+import socket
+import sys
 import tarfile
+import tempfile
 from io import BytesIO
 from pathlib import Path, PurePath, PurePosixPath, PureWindowsPath
 from typing import Set, Union
@@ -207,3 +212,52 @@ def test_list_files_tests_patterns_relative_to_root(tmp_path: Path) -> None:
         list_files_mode=ListFilesMode.ALL,
         root=project,
     ) == {src_file}
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Unix sockets and FIFOs")
+@pytest.mark.enable_socket
+def test_list_files_skips_non_regular_files() -> None:
+    """
+    GIVEN a directory holding a regular file, a Unix socket and a FIFO
+    WHEN listing its files
+    THEN only the regular file is returned
+    """
+    # tmp_path can exceed the ~107-byte limit of a Unix socket path
+    directory = Path(tempfile.mkdtemp(dir="/tmp"))
+    sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        regular_file = directory / "a.txt"
+        regular_file.write_text("")
+        sock.bind(str(directory / "s.ipc"))
+        os.mkfifo(directory / "fifo")
+
+        assert list_files(
+            paths=[directory],
+            exclusion_regexes=set(),
+            list_files_mode=ListFilesMode.ALL,
+        ) == {regular_file}
+    finally:
+        sock.close()
+        shutil.rmtree(directory)
+
+
+def test_list_files_skips_tracked_files_deleted_from_working_tree(tmp_path: Path):
+    """
+    GIVEN a git repo with a committed file deleted from the working tree, unstaged
+    WHEN listing its files in ALL_BUT_GITIGNORED mode
+    THEN the deleted file is not returned
+    """
+    repo = Repository.create(tmp_path)
+    kept_file = repo.path / "kept"
+    kept_file.write_text("kept")
+    deleted_file = repo.path / "deleted"
+    deleted_file.write_text("deleted")
+    repo.add(kept_file, deleted_file)
+    repo.create_commit()
+    deleted_file.unlink()
+
+    assert list_files(
+        paths=[repo.path],
+        exclusion_regexes=set(),
+        list_files_mode=ListFilesMode.ALL_BUT_GITIGNORED,
+    ) == {kept_file}

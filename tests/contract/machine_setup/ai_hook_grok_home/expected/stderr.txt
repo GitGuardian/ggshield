@@ -1,0 +1,1 @@
+Warning: Grok runs your own hooks only in folders you trust, so trust each project when Grok asks, or run /hooks-trust in it. Headless runs (grok -p) trust the folder for these hooks.

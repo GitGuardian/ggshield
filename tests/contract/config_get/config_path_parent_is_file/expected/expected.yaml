@@ -1,0 +1,7 @@
+exit_code: 2
+stdout: full
+stderr:
+  contains:
+  - --config-path
+  - regular/config.yaml
+  - does not exist

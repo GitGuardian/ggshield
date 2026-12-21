@@ -8,11 +8,12 @@ use uuid::Uuid;
 
 use crate::error::Error;
 use crate::exit_code::{ExitCode, Failure};
+use crate::subcommands::ai::{AiCommand, AiSubcommand, discover};
 use crate::subcommands::api_status::{self, ApiStatusArgs};
 use crate::subcommands::auth::{AuthCommand, AuthSubcommand};
 use crate::subcommands::auth::{login, logout};
 use crate::subcommands::config::{self, ConfigCommand};
-use crate::subcommands::honeytoken::{HoneytokenCommand, HoneytokenSubcommand, plant};
+use crate::subcommands::honeytoken::{HoneytokenCommand, HoneytokenSubcommand, create, plant};
 use crate::subcommands::install::{self, InstallArgs};
 use crate::subcommands::machine::{self, MachineCommand};
 use crate::subcommands::quota::{self, QuotaArgs};
@@ -72,6 +73,8 @@ impl CommandInfo {
 /// fail the parse and go to Python.
 #[derive(Debug, clap::Subcommand)]
 pub enum Subcommand {
+    /// Commands to work with AI agents.
+    Ai(AiCommand),
     /// Show API status and version, along with API key and instance sources.
     ApiStatus(ApiStatusArgs),
     Machine(MachineCommand),
@@ -94,6 +97,9 @@ impl Subcommand {
     pub fn run(self, matches: ArgMatches) -> Result<ExitCode, Failure> {
         let command_info = CommandInfo::new(&matches);
         match self {
+            Subcommand::Ai(AiCommand {
+                command: AiSubcommand::Discover(args),
+            }) => discover::run(args, matches, command_info),
             Self::ApiStatus(args) => api_status::run(args, matches, command_info),
             Subcommand::Machine(command) => machine::run(command, matches, command_info),
             Subcommand::Secret(SecretCommand {
@@ -106,6 +112,9 @@ impl Subcommand {
                 command: AuthSubcommand::Logout(args),
             }) => logout::run(args, matches, command_info),
             Subcommand::Config(command) => config::run(command, matches),
+            Subcommand::Honeytoken(HoneytokenCommand {
+                command: HoneytokenSubcommand::Create(args),
+            }) => create::run(args, matches, command_info),
             Subcommand::Honeytoken(HoneytokenCommand {
                 command: HoneytokenSubcommand::Plant(args),
             }) => plant::run(args, matches, command_info),

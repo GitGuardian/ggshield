@@ -11,6 +11,7 @@
 #![cfg_attr(not(test), expect(dead_code))]
 
 use std::error::Error as StdError;
+use std::io::ErrorKind;
 use std::path::PathBuf;
 use std::str::FromStr;
 
@@ -18,6 +19,7 @@ use clap::ArgMatches;
 use clap::parser::ValueSource;
 use serde::de::DeserializeOwned;
 
+use crate::cli::usage_error;
 use crate::config::config_parameter::ConfigParameterValue::{
     CommandArg, DotEnv, GlobalConfig, LocalConfig, ProcessEnv,
 };
@@ -110,7 +112,7 @@ impl Sources {
         let mut warnings = Vec::new();
         let dot_env = Env::dot_env(&process, &mut warnings)?;
         let (local, global) = match argument(&args, "config_path") {
-            Some(path) => (None, Some(ConfigFile::read(PathBuf::from(path))?)),
+            Some(path) => (None, Some(read_config_path(PathBuf::from(path))?)),
             None => (ConfigFile::local()?, ConfigFile::global()?),
         };
         Ok(Self {
@@ -257,6 +259,27 @@ impl Sources {
         }
         parameter
     }
+}
+
+/// Reads the `--config-path` file, with a usage error for a missing or unreadable file or a folder.
+fn read_config_path(path: PathBuf) -> Result<ConfigFile, Error> {
+    ConfigFile::read(path.clone()).map_err(|error| {
+        let problem = match error.cause() {
+            _ if path.is_dir() => "is a directory",
+            Cause::FileSystem(fs)
+                if matches!(fs.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) =>
+            {
+                "does not exist"
+            }
+            Cause::FileSystem(fs) if fs.kind() == ErrorKind::PermissionDenied => "is not readable",
+            _ => return error,
+        };
+        let path = path.display();
+        usage_error(
+            &[],
+            format!("Invalid value for '-c' / '--config-path': File '{path}' {problem}."),
+        )
+    })
 }
 
 fn argument(args: &ArgMatches, name: &str) -> Option<String> {

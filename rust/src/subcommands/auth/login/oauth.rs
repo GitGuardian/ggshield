@@ -25,7 +25,7 @@ use crate::subcommands::auth::login::{
 };
 use crate::subcommands::auth::{connection_error, user_tokens};
 use crate::telemetry::Telemetry;
-use crate::utils::browser;
+use crate::utils::{browser, random_string};
 
 /// The OAuth client of ggshield.
 const CLIENT_ID: &str = "ggshield_oauth";
@@ -52,18 +52,7 @@ pub(super) struct Pkce {
 impl Pkce {
     /// Returns a random verifier of 128 characters, and its challenge.
     fn generate() -> Result<Self, Error> {
-        let mut verifier = String::with_capacity(VERIFIER_LENGTH);
-        let mut bytes = [0u8; 64];
-        while verifier.len() < VERIFIER_LENGTH {
-            getrandom::getrandom(&mut bytes).map_err(|_| Error::from(Cause::Internal))?;
-            // 198 is a multiple of 66: the bytes kept give each character the same
-            // chance.
-            for byte in bytes.iter().filter(|byte| **byte < 198) {
-                if verifier.len() < VERIFIER_LENGTH {
-                    verifier.push(char::from(VERIFIER_CHARACTERS[usize::from(byte % 66)]));
-                }
-            }
-        }
+        let verifier = random_string(VERIFIER_CHARACTERS, VERIFIER_LENGTH)?;
         Ok(Self {
             challenge: challenge_of(&verifier),
             verifier,

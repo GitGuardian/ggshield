@@ -1,0 +1,21 @@
+# A new branch (old commit 000...0) with two commits that no branch of the
+# server holds: both are scanned, and not the base commit of main. --verbose
+# shows the number of commits to scan.
+# GITGUARDIAN_TIMEOUT=0: the scan must not depend on the speed of the machine.
+# The scan runs in a child process, started with fork on Linux and spawn on
+# macOS and Windows. Only with fork, the child prints "Scanned <commit>", so
+# stderr is checked with contains.
+setup:
+  - [git, init, -q]
+  - [git, add, notes.txt]
+  - [git, commit, -q, -m, base]
+  - [git, checkout, -q, --detach]
+  - [git, add, config.env]
+  - [git, commit, -q, -m, add config]
+  - [git, add, CHANGELOG.md]
+  - [git, commit, -q, -m, add changelog]
+env:
+  GITGUARDIAN_TIMEOUT: '0'
+command: [--verbose, secret, scan, pre-receive]
+stdin: |
+  0000000000000000000000000000000000000000 e9e465739f892f3fc071b9754335c4ebe1ccf6a0 refs/heads/feature

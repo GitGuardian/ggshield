@@ -15,7 +15,11 @@ from pygitguardian.models import Detail, TokenScope
 
 from ggshield.core import auth_check_cache
 from ggshield.core.text_utils import pluralize
-from ggshield.utils.git_shell import GitExecutableNotFound, InvalidGitRefError
+from ggshield.utils.git_shell import (
+    GitExecutableNotFound,
+    GitTooOldError,
+    InvalidGitRefError,
+)
 
 
 logger = logging.getLogger(__name__)
@@ -205,6 +209,8 @@ def handle_exception(exc: Exception) -> int:
         return ExitCode.SUCCESS
     if isinstance(exc, GitExecutableNotFound):
         exc = GitUnavailableError(str(exc))
+    elif isinstance(exc, GitTooOldError):
+        exc = UnexpectedError(str(exc))
 
     # Get exit code
     if isinstance(exc, _ExitError):

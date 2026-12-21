@@ -158,7 +158,7 @@ def list_files(
                 _targets = path.rglob(r"*")
 
             for file_path in _targets:
-                if not file_path.is_dir() and not is_path_excluded(
+                if file_path.is_file() and not is_path_excluded(
                     file_path, exclusion_regexes, root=root
                 ):
                     targets.add(file_path)

@@ -1,0 +1,5 @@
+# Without --name, a name ggshield-<8 alphanumerics> is generated, and the
+# extensions of the current folder are sent, most common first. The name
+# is printed: stdout is matched by a pattern.
+command: [honeytoken, create-with-context, --type, AWS]
+record_api: false

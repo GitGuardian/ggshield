@@ -1,7 +1,8 @@
 """Embed the Rust ``ggshield`` dispatcher into a platform-specific wheel.
 
 ``GGSHIELD_BUILD_RUST=1`` (set by the wheel CI matrix) selects the release
-build. Otherwise a build from the source distribution compiles the dispatcher
+build; ``GGSHIELD_PREBUILT_DISPATCHER`` then lets CI reuse a verified release
+binary instead of compiling it again. Otherwise a build from the source distribution compiles the dispatcher
 for the host, and a build from a git checkout downloads the released one and
 compiles it when the download is not possible. Only an editable install has no
 dispatcher. The wheel installs both ``ggshield`` (the dispatcher) and
@@ -9,6 +10,7 @@ dispatcher. The wheel installs both ``ggshield`` (the dispatcher) and
 exec its sibling from.
 """
 
+import importlib.util
 import os
 import shutil
 import subprocess
@@ -78,7 +80,11 @@ class RustDispatcherBuildHook(BuildHookInterface):
             # target/release/ggshield from another arch -- or another OS -- is
             # indistinguishable from a fresh one by existence alone, and cargo is
             # nearly free when the artifact is already current.
-            self._build(crate, binary)
+            prebuilt = self._prebuilt()
+            if prebuilt is None:
+                self._build(crate, binary)
+            else:
+                binary = prebuilt
             platform_tag = self._platform_tag(binary)
         elif version == "editable":
             return
@@ -109,6 +115,31 @@ class RustDispatcherBuildHook(BuildHookInterface):
         build_data["pure_python"] = False
         build_data["tag"] = f"py3-none-{platform_tag}"
         build_data["shared_scripts"][str(binary)] = name
+
+    def _prebuilt(self):
+        """The dispatcher CI compiled for this build, verified, or None to compile.
+
+        ``GGSHIELD_PREBUILT_DISPATCHER`` names an unpacked artifact of
+        scripts/ci/dispatcher_artifact.py. A damaged or foreign artifact fails
+        the build; one built for another tuple falls back to compiling.
+        """
+        directory = os.environ.get("GGSHIELD_PREBUILT_DISPATCHER")
+        if not directory:
+            return None
+        path = Path(self.root) / "scripts" / "ci" / "dispatcher_artifact.py"
+        spec = importlib.util.spec_from_file_location("dispatcher_artifact", path)
+        artifact = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(artifact)
+        try:
+            binary = artifact.verify(Path(directory), Path(self.root))
+        except artifact.Incompatible as error:
+            self.app.display_warning(
+                f"The prebuilt dispatcher does not match this build, so the build "
+                f"compiles it. Cause: {error}"
+            )
+            return None
+        self.app.display_info(f"Using the verified prebuilt dispatcher {binary}")
+        return binary
 
     def _platform_tag(self, binary: Path) -> str:
         """The wheel's platform tag, checked against what ``binary`` really is.

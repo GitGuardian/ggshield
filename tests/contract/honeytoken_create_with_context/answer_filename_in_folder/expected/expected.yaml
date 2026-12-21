@@ -1,0 +1,7 @@
+exit_code: 0
+stdout: full
+stderr: full
+files:
+  work/config/aws.py: full
+file_modes:
+  work/config/aws.py: '0644'

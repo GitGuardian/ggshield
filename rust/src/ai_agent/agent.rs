@@ -1,11 +1,13 @@
 //! The AI coding assistants and what ggshield knows of each.
 
 use std::env::var_os;
+use std::fmt::{self, Display, Formatter};
+use std::fs::read_to_string;
 use std::path::{Path, PathBuf};
 
 use clap::ValueEnum;
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Value, from_str, json};
 
 use crate::ai_agent::managed::{codex_managed_hooks_warning, codex_requirements_path};
 use crate::ai_agent::{HookCommand, HookSettings, InstallationStats, mark_configured};
@@ -32,6 +34,7 @@ pub enum Agent {
     /// Grok Build, formerly Cursor, and the legacy Cursor CLI.
     #[value(alias = "grok-build")]
     Cursor,
+    Grok,
     Junie,
     Kiro,
     Vibe,
@@ -54,6 +57,48 @@ pub struct InstalledHook {
     pub hooks_command: Option<String>,
 }
 
+impl From<HookFileStatus> for InstalledHook {
+    fn from(status: HookFileStatus) -> Self {
+        Self {
+            hooks_installed: status.state == HookState::Configured,
+            hooks_command: status.command,
+        }
+    }
+}
+
+/// How much of the ggshield hook a settings file holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HookState {
+    /// Every event the agent needs runs a ggshield command that exists.
+    Configured,
+    /// Some events run ggshield, others run nothing or another command.
+    Partial,
+    /// No event runs ggshield.
+    NotConfigured,
+    /// The file cannot be read, parsed or updated.
+    Unreadable,
+}
+
+impl Display for HookState {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            HookState::Configured => "configured",
+            HookState::Partial => "partial",
+            HookState::NotConfigured => "not configured",
+            HookState::Unreadable => "unreadable",
+        })
+    }
+}
+
+/// The ggshield hook found in a settings file of an agent.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HookFileStatus {
+    /// How much of the ggshield hook the file holds.
+    pub state: HookState,
+    /// The ggshield command found in the file, if any.
+    pub command: Option<String>,
+}
+
 /// What a global install did to the settings file of an agent.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InstallOutcome {
@@ -65,9 +110,10 @@ pub struct InstallOutcome {
 
 impl Agent {
     /// Every agent, in the order in which they are detected.
-    pub const ALL: [Agent; 8] = [
+    pub const ALL: [Agent; 9] = [
         Agent::Vibe,
         Agent::Cursor,
+        Agent::Grok,
         Agent::Codex,
         Agent::Vscode,
         Agent::Junie,
@@ -83,6 +129,7 @@ impl Agent {
             Agent::Codex => "codex",
             Agent::Copilot => "copilot",
             Agent::Cursor => "cursor",
+            Agent::Grok => "grok",
             Agent::Junie => "junie",
             Agent::Kiro => "kiro",
             Agent::Vibe => "vibe",
@@ -97,6 +144,7 @@ impl Agent {
             Agent::Codex => "Codex",
             Agent::Copilot => "Copilot CLI",
             Agent::Cursor => "Grok Build",
+            Agent::Grok => "Grok Build CLI",
             Agent::Junie => "Junie CLI",
             Agent::Kiro => "Kiro",
             Agent::Vibe => "Mistral Vibe",
@@ -125,6 +173,7 @@ impl Agent {
                 home.join(".copilot").join("hooks").join("hooks.json")
             }
             Agent::Cursor => home.join(".cursor").join("hooks.json"),
+            Agent::Grok => self.config_folder(home).join("hooks").join("ggshield.json"),
             Agent::Junie => home.join(".junie").join("config.json"),
             Agent::Kiro => home.join(".kiro").join("hooks").join("ggshield.json"),
             Agent::Vibe => self.config_folder(home).join("hooks.toml"),
@@ -153,6 +202,11 @@ impl Agent {
                  build may ignore this file entirely, and the prompt event fires in the \
                  interactive TUI only, so prompts submitted in batch (-p) or ACP mode are not \
                  scanned. Tool calls are scanned in both TUI and batch.",
+            ),
+            Agent::Grok => Some(
+                "Grok runs your own hooks only in folders you trust, so trust each project \
+                 when Grok asks, or run /hooks-trust in it. Headless runs (grok -p) trust the \
+                 folder for these hooks.",
             ),
             Agent::Kiro => Some(
                 "Kiro loads hooks when a session starts: restart Kiro, or open a new chat, for \
@@ -194,12 +248,53 @@ impl Agent {
         managed: Option<&Path>,
         command: &HookCommand,
     ) -> InstalledHook {
+        self.read_hook_file_status(home, managed, command).into()
+    }
+
+    /// Reads back the ggshield hook that the agent runs for the user of `home`:
+    /// the one of its managed settings file when that file holds a working hook,
+    /// otherwise the one of the global settings file of the user. A file that
+    /// cannot be read, parsed or updated, or a missing `command`, gives
+    /// `HookState::Unreadable`.
+    pub fn hook_file_status(self, home: &Path, command: Option<&HookCommand>) -> HookFileStatus {
+        let Some(command) = command else {
+            return HookFileStatus {
+                state: HookState::Unreadable,
+                command: None,
+            };
+        };
+        self.read_hook_file_status(home, self.managed_settings_path().as_deref(), command)
+    }
+
+    /// The ggshield hook of the managed settings file `managed` when it holds a
+    /// working hook, otherwise the one of the global settings file of the user.
+    fn read_hook_file_status(
+        self,
+        home: &Path,
+        managed: Option<&Path>,
+        command: &HookCommand,
+    ) -> HookFileStatus {
         match managed.filter(|path| self.has_managed_hook(path, command)) {
             Some(path) => read_back_hook(HookSettings::read_managed(self, path), command),
             None => read_back_hook(
                 HookSettings::read(self, &self.global_settings_path(home)),
                 command,
             ),
+        }
+    }
+
+    /// Which setting of the user of `home` turns every hook of the agent off, if
+    /// one does. Only Claude Code has one: `disableAllHooks` in
+    /// `~/.claude/settings.json`.
+    pub fn hooks_disabled_reason(self, home: &Path) -> Option<String> {
+        if self != Agent::ClaudeCode {
+            return None;
+        }
+        let path = self.global_settings_path(home);
+        let settings: Value = from_str(&read_to_string(&path).ok()?).ok()?;
+        match settings.get("disableAllHooks") {
+            Some(Value::Bool(true)) => Some(format!("{} sets disableAllHooks", path.display())),
+            _ => None,
         }
     }
 
@@ -225,7 +320,8 @@ impl Agent {
     /// Whether the managed settings file at `path` holds a working ggshield
     /// hook.
     pub fn has_managed_hook(self, path: &Path, command: &HookCommand) -> bool {
-        read_back_hook(HookSettings::read_managed(self, path), command).hooks_installed
+        read_back_hook(HookSettings::read_managed(self, path), command).state
+            == HookState::Configured
     }
 
     /// Adds the ggshield hook that runs `command` to the managed settings file
@@ -254,13 +350,18 @@ impl Agent {
         Ok(true)
     }
 
-    /// The folder whose presence shows that the agent is installed.
-    fn config_folder(self, home: &Path) -> PathBuf {
+    /// The folder of the agent in the home of its user, whose presence shows
+    /// that the agent is installed.
+    pub fn config_folder(self, home: &Path) -> PathBuf {
         match self {
             Agent::ClaudeCode => home.join(".claude"),
             Agent::Codex => home.join(".codex"),
             Agent::Copilot => home.join(".copilot"),
             Agent::Cursor => home.join(".cursor"),
+            Agent::Grok => match var_os("GROK_HOME").filter(|value| !value.is_empty()) {
+                Some(grok_home) => expand_tilde(Path::new(&grok_home), home),
+                None => home.join(".grok"),
+            },
             Agent::Junie => home.join(".junie"),
             Agent::Kiro => home.join(".kiro"),
             Agent::Vibe => match var_os("VIBE_HOME").filter(|value| !value.is_empty()) {
@@ -333,7 +434,7 @@ impl Agent {
                     },
                 ],
             }),
-            Agent::ClaudeCode | Agent::Codex | Agent::Copilot | Agent::Vscode => {
+            Agent::ClaudeCode | Agent::Codex | Agent::Copilot | Agent::Grok | Agent::Vscode => {
                 let entry = json!([{
                     "matcher": ".*",
                     "hooks": [{"type": "command", "command": COMMAND_SLOT}],
@@ -356,27 +457,34 @@ impl Agent {
     }
 }
 
-/// Returns the ggshield hook of `settings` that runs `command`. Settings that
-/// cannot be read, parsed or updated hold no hook.
-fn read_back_hook(settings: Result<HookSettings, Error>, command: &HookCommand) -> InstalledHook {
-    let not_installed = InstalledHook {
-        hooks_installed: false,
-        hooks_command: None,
+/// The ggshield hook that `settings` holds for `command`, or `Unreadable` when
+/// the settings cannot be read, parsed or updated.
+fn read_back_hook(settings: Result<HookSettings, Error>, command: &HookCommand) -> HookFileStatus {
+    let unreadable = HookFileStatus {
+        state: HookState::Unreadable,
+        command: None,
     };
     let Ok(mut settings) = settings else {
-        return not_installed;
+        return unreadable;
     };
     let Ok(stats) = settings.install(command) else {
-        return not_installed;
+        return unreadable;
     };
-    InstalledHook {
-        hooks_installed: stats.missing.is_empty() && stats.foreign.is_empty(),
-        hooks_command: stats.command,
+    let state = if stats.missing.is_empty() && stats.foreign.is_empty() {
+        HookState::Configured
+    } else if stats.configured.is_empty() {
+        HookState::NotConfigured
+    } else {
+        HookState::Partial
+    };
+    HookFileStatus {
+        state,
+        command: stats.command,
     }
 }
 
 /// The `User` data directory of a VSCode-family editor named `app_name`.
-fn editor_user_data_dir(home: &Path, app_name: &str) -> PathBuf {
+pub fn editor_user_data_dir(home: &Path, app_name: &str) -> PathBuf {
     let base = if cfg!(target_os = "macos") {
         home.join("Library").join("Application Support")
     } else if cfg!(windows) {
@@ -389,12 +497,12 @@ fn editor_user_data_dir(home: &Path, app_name: &str) -> PathBuf {
 
 #[cfg(test)]
 mod tests {
-    use std::fs::{read_to_string, write};
+    use std::fs::{create_dir_all, write};
 
-    use serde_json::from_str;
     use tempfile::{TempDir, tempdir};
 
     use super::*;
+    use crate::utils::test_utils::exclusive;
 
     /// GIVEN `grok-build`, the current name of Cursor's desktop app
     /// WHEN it is given as an assistant on the command line
@@ -578,9 +686,9 @@ mod tests {
 
     /// GIVEN managed settings whose ggshield no longer exists
     /// WHEN their hook is read back
-    /// THEN it is not installed.
+    /// THEN it is not configured.
     #[test]
-    fn a_dead_managed_hook_is_not_installed() {
+    fn a_dead_managed_hook_is_not_configured() {
         let (folder, command) = ggshield();
         let path = folder.path().join("requirements.toml");
         write(
@@ -595,7 +703,26 @@ mod tests {
 
         let hook = read_back_hook(HookSettings::read_managed(Agent::Codex, &path), &command);
 
-        assert!(!hook.hooks_installed);
+        assert_eq!(hook.state, HookState::NotConfigured);
+    }
+
+    /// GIVEN a user hooks.json whose ggshield hook runs for one event of three
+    /// WHEN its hook is read back
+    /// THEN it is partial and names the command.
+    #[test]
+    fn a_hook_for_some_events_is_partial() {
+        let (home, command) = ggshield();
+        let path = Agent::Codex.global_settings_path(home.path());
+        create_dir_all(path.parent().expect("a folder")).expect("the folder is created");
+        let entry =
+            json!([{"matcher": ".*", "hooks": [{"type": "command", "command": command.as_str()}]}]);
+        write(&path, json!({"hooks": {"PreToolUse": entry}}).to_string())
+            .expect("the file is written");
+
+        let status = Agent::Codex.read_hook_file_status(home.path(), None, &command);
+
+        assert_eq!(status.state, HookState::Partial);
+        assert_eq!(status.command.as_deref(), Some(command.as_str()));
     }
 
     /// GIVEN a user hooks.json with the ggshield hook, next to another hook in
@@ -639,5 +766,45 @@ mod tests {
                 .remove_global_hooks(home.path())
                 .expect("nothing to remove")
         );
+    }
+
+    /// GIVEN a home without Grok settings, first with no `GROK_HOME` and then
+    /// with one
+    /// WHEN the Grok hook is installed
+    /// THEN it is a file of its own under `hooks` in Grok's folder, with one
+    /// Claude-style matcher group per event.
+    #[test]
+    fn grok_hooks_go_in_a_file_of_their_own_in_the_grok_folder() {
+        let _guard = exclusive();
+        let (home, command) = ggshield();
+        let previous = std::env::var_os("GROK_HOME");
+        let custom = home.path().join("custom-grok");
+        for (grok_home, folder) in [
+            (None, home.path().join(".grok")),
+            (Some(&custom), custom.clone()),
+        ] {
+            unsafe {
+                match grok_home {
+                    Some(value) => std::env::set_var("GROK_HOME", value),
+                    None => std::env::remove_var("GROK_HOME"),
+                }
+            }
+            let path = Agent::Grok.global_settings_path(home.path());
+            let installed = Agent::Grok.install_global_hooks(home.path(), &command);
+            unsafe { std::env::remove_var("GROK_HOME") };
+
+            installed.expect("the install succeeds");
+            assert_eq!(path, folder.join("hooks").join("ggshield.json"));
+            let config: Value =
+                from_str(&read_to_string(&path).expect("the file is read")).expect("JSON");
+            let group = json!([{"matcher": ".*",
+                                "hooks": [{"type": "command", "command": command.as_str()}]}]);
+            for event in ["PreToolUse", "PostToolUse", "UserPromptSubmit"] {
+                assert_eq!(config["hooks"][event], group, "{event}");
+            }
+        }
+        if let Some(value) = previous {
+            unsafe { std::env::set_var("GROK_HOME", value) };
+        }
     }
 }

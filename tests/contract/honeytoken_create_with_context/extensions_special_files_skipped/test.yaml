@@ -1,0 +1,10 @@
+# Dangling links and FIFOs are not counted, and the FIFOs are not opened.
+command:
+  [honeytoken, create-with-context, --type, AWS, --name, contract-honeytoken]
+setup:
+  - [ln, -s, nowhere.go, d1.go]
+  - [ln, -s, nowhere.go, d2.go]
+  - [mkfifo, p1.sql]
+  - [mkfifo, p2.sql]
+skip_on_windows: symbolic links and FIFOs are POSIX only
+record_api: false

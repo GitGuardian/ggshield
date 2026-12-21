@@ -1,0 +1,4 @@
+# Files in hidden folders are counted like the others.
+command:
+  [honeytoken, create-with-context, --type, AWS, --name, contract-honeytoken]
+record_api: false

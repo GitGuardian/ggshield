@@ -1,0 +1,2 @@
+# A top-level --instance without a scheme reads as an HTTPS host, so it is accepted, and the instance key does not use it.
+command: [--instance, not-a-url, config, get, instance]

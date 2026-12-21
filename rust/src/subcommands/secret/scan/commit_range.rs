@@ -124,6 +124,9 @@ pub struct RepositoryMetadata {
     repository_url: Option<String>,
     #[serde(rename = "GGShield-Machine-Hostname")]
     machine_hostname: Option<String>,
+    /// The CI that runs the scan, such as `GITLAB`.
+    #[serde(rename = "GGShield-Ci-Mode")]
+    ci_mode: Option<&'static str>,
 }
 
 impl RepositoryMetadata {
@@ -139,6 +142,7 @@ impl RepositoryMetadata {
             mode,
             repository_url: repository_url(repository, sources)?,
             machine_hostname,
+            ci_mode: None,
         })
     }
 }
@@ -187,6 +191,13 @@ impl<'command> CommitRange<'command> {
             max_docs_per_commit,
             metadata: RepositoryMetadata::new(mode, repository, machine_hostname, sources)?,
         })
+    }
+
+    /// Returns the input with `ci_mode`, the CI that runs the scan, in the scan
+    /// requests.
+    pub fn with_ci_mode(mut self, ci_mode: &'static str) -> Self {
+        self.metadata.ci_mode = Some(ci_mode);
+        self
     }
 
     /// Returns the sub-scan of `commit`, then the items of its files.
