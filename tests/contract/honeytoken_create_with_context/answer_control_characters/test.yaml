@@ -1,0 +1,15 @@
+# Content with an ANSI escape sequence and a BEL character. Python writes
+# them unchanged. Rust leaves them out of the file, as from every file
+# result: an accepted difference, recorded from Rust.
+command:
+  [
+    honeytoken,
+    create-with-context,
+    --type,
+    AWS,
+    --name,
+    contract-honeytoken,
+    --language,
+    python,
+  ]
+record_api: false
