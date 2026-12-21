@@ -1,4 +1,5 @@
 pub mod create;
+pub mod create_with_context;
 pub mod plant;
 
 use std::path::Path;
@@ -13,6 +14,7 @@ use gitguardian_client::Error as ClientError;
 use crate::cli::usage_error;
 use crate::error::{Cause, Error};
 use crate::subcommands::honeytoken::create::CreateArgs;
+use crate::subcommands::honeytoken::create_with_context::CreateWithContextArgs;
 use crate::subcommands::honeytoken::plant::PlantArgs;
 use crate::utils::{FileAccess, has_access, random_string};
 
@@ -55,6 +57,20 @@ pub enum HoneytokenSubcommand {
     /// - the personal access token used by ggshield has the `honeytokens:write` scope.
     #[command(verbatim_doc_comment)]
     Create(CreateArgs),
+    /// Create a honeytoken within a context.
+    ///
+    /// The context is a realistic file in which your honeytoken is inserted.
+    /// Adding your honeytoken within a relevant context makes it look more credible.
+    ///
+    /// The prerequisites to use this command are the following:
+    ///
+    /// - you have the necessary permissions as a user (for now, Honeytoken is
+    ///   restricted to users with a "Manager" access level),
+    ///
+    /// - the personal access token used by ggshield has the `honeytokens:write`
+    ///   scope.
+    #[command(verbatim_doc_comment)]
+    CreateWithContext(CreateWithContextArgs),
     /// Detect endpoint intrusion by planting a honeytoken on this machine.
     ///
     /// Honeytokens deployed are fully synchronized with the GitGuardian platform.

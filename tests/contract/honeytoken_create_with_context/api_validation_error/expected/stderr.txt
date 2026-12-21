@@ -1,1 +1,1 @@
-Error: Language not recognized.
+Error: 400 Bad Request: Language not recognized.
