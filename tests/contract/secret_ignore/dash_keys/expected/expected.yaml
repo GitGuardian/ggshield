@@ -1,0 +1,12 @@
+exit_code: 0
+stdout: full
+stderr:
+  contains:
+  - exit-zero
+  - exit_zero
+  - ignored-matches
+  - ignored_matches
+files:
+  work/.gitguardian.yaml: data
+file_modes:
+  work/.gitguardian.yaml: '0644'

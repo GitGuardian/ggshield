@@ -1,0 +1,2 @@
+# --name without SECRET_SHA: usage error, and no file is created.
+command: [secret, ignore, --name, test key]

@@ -1,0 +1,9 @@
+exit_code: 0
+stdout: full
+stderr: full
+files:
+  work/.gitguardian.yaml: data
+  work/.gitignore: full
+file_modes:
+  work/.gitguardian.yaml: '0644'
+  work/.gitignore: '0644'

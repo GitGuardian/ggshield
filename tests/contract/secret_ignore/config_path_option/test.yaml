@@ -1,0 +1,11 @@
+# --config-path names the config to update: that file is written and named in the message. The local and global configs are left unchanged.
+command:
+  [
+    --config-path,
+    '{{work}}/custom.yaml',
+    secret,
+    ignore,
+    db081e924305a4349f649e6a7451c8aa87d31b2b3871759be4c8d8a5a490ee4d,
+    --name,
+    test key,
+  ]

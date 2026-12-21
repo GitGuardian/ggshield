@@ -1,0 +1,2 @@
+# An empty SECRET_SHA counts as not given: usage error, and no file is created.
+command: [secret, ignore, '', --name, test key]

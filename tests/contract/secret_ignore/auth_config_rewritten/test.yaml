@@ -1,0 +1,9 @@
+# Records current behavior that is not intended: the command saves auth_config.yaml with the user config, though it does not use it. A logged-in instance is written back.
+command:
+  [
+    secret,
+    ignore,
+    db081e924305a4349f649e6a7451c8aa87d31b2b3871759be4c8d8a5a490ee4d,
+    --name,
+    test key,
+  ]

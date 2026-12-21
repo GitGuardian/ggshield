@@ -1,0 +1,2 @@
+# An unknown key in a secret of the cache is named in a warning, and the secret is added.
+command: [secret, ignore, --last-found]

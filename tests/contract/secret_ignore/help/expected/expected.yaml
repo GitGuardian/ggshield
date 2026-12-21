@@ -1,0 +1,7 @@
+exit_code: 0
+stdout:
+  contains:
+  - SECRET_SHA
+  - --name
+  - --last-found
+stderr: full

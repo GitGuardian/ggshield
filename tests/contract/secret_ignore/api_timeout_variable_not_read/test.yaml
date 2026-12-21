@@ -1,0 +1,11 @@
+# GITGUARDIAN_API_TIMEOUT is not checked: the command does not use the API, so an invalid timeout is not reported.
+command:
+  [
+    secret,
+    ignore,
+    db081e924305a4349f649e6a7451c8aa87d31b2b3871759be4c8d8a5a490ee4d,
+    --name,
+    test key,
+  ]
+env:
+  GITGUARDIAN_API_TIMEOUT: abc

@@ -1,0 +1,5 @@
+# Run from a subdirectory of a git repository, --last-found reads the cache of the subdirectory and updates the local config at the root.
+command: [secret, ignore, --last-found]
+setup:
+  - [git, init, --quiet]
+cwd: src

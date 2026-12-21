@@ -1,0 +1,12 @@
+exit_zero: true
+secret:
+  ignored_matches:
+  - match: 53692e877d5100a99d6e12c34af41a614d51b8c82f8a8c664ed71b2f1be21677
+    name: ''
+  - match: 6958c568d14de60403824b90edc48f6788d721862e064ebb2796d3669b936ee1
+    name: old key
+  - match: db081e924305a4349f649e6a7451c8aa87d31b2b3871759be4c8d8a5a490ee4d
+    name: test key
+  ignored_paths:
+  - tests/fixtures/
+version: 2

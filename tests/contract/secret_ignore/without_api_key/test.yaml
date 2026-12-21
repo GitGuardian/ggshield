@@ -1,0 +1,11 @@
+# The command needs no API key and sends no request: it succeeds without an API key and without a logged-in instance.
+command:
+  [
+    secret,
+    ignore,
+    db081e924305a4349f649e6a7451c8aa87d31b2b3871759be4c8d8a5a490ee4d,
+    --name,
+    test key,
+  ]
+env:
+  GITGUARDIAN_API_KEY: null

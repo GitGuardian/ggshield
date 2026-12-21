@@ -1,0 +1,10 @@
+exit_code: 0
+stdout: full
+stderr:
+  contains:
+  - allow_self_signed
+  - 'insecure: true'
+files:
+  work/.gitguardian.yaml: data
+file_modes:
+  work/.gitguardian.yaml: '0644'

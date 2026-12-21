@@ -1,0 +1,2 @@
+# A .cache_ggshield that is a folder is not read: no secret is added, and the command succeeds.
+command: [secret, ignore, --last-found]

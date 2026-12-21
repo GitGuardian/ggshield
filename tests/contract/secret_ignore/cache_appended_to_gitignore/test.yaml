@@ -1,0 +1,12 @@
+# Run from a subdirectory of a git repository, a .cache_ggshield of the subdirectory that .gitignore does not list is appended to the .gitignore at the root, whose other lines are kept.
+command:
+  [
+    secret,
+    ignore,
+    db081e924305a4349f649e6a7451c8aa87d31b2b3871759be4c8d8a5a490ee4d,
+    --name,
+    test key,
+  ]
+setup:
+  - [git, init, --quiet]
+cwd: src

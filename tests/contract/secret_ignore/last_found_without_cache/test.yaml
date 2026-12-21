@@ -1,0 +1,2 @@
+# No .cache_ggshield: no secret is added, the command succeeds, and a local config without ignored matches is created.
+command: [secret, ignore, --last-found]

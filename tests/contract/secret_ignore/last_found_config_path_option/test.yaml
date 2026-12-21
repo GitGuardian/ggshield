@@ -1,0 +1,2 @@
+# --last-found with --config-path: the secrets of the cache are added to the file the option names. The local config is left unchanged.
+command: [--config-path, '{{work}}/custom.yaml', secret, ignore, --last-found]

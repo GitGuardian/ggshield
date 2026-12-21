@@ -1,0 +1,5 @@
+secret:
+  ignored_matches:
+  - match: contract-test-plaintext-value
+    name: plain value
+version: 2

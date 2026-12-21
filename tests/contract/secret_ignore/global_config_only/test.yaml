@@ -1,0 +1,9 @@
+# Records current behavior that is not intended: with a global config and no local config, the merged settings of the global config are written into the new local config. The global config is left unchanged.
+command:
+  [
+    secret,
+    ignore,
+    db081e924305a4349f649e6a7451c8aa87d31b2b3871759be4c8d8a5a490ee4d,
+    --name,
+    test key,
+  ]

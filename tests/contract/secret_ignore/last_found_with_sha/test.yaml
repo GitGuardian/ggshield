@@ -1,0 +1,8 @@
+# --last-found with SECRET_SHA: usage error, and the secrets of the cache are not added.
+command:
+  [
+    secret,
+    ignore,
+    db081e924305a4349f649e6a7451c8aa87d31b2b3871759be4c8d8a5a490ee4d,
+    --last-found,
+  ]
