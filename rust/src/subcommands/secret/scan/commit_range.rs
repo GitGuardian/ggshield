@@ -216,13 +216,33 @@ impl<'command> CommitRange<'command> {
         machine_hostname: Option<String>,
         sources: &Sources,
     ) -> Result<Self, Error> {
-        Ok(Self {
+        let metadata = RepositoryMetadata::new(mode, repository, machine_hostname, sources)?;
+        Ok(Self::from_metadata(
             repository,
             exclusions,
             commits,
             max_docs_per_commit,
-            metadata: RepositoryMetadata::new(mode, repository, machine_hostname, sources)?,
-        })
+            metadata,
+        ))
+    }
+
+    /// Returns the input of `commits` in `repository`, as `new` does, with
+    /// `metadata` in the scan requests. It serves a scan that runs where `Sources`
+    /// are not available.
+    pub fn from_metadata(
+        repository: &'command Repository<'command>,
+        exclusions: &'command Exclusions,
+        commits: Vec<String>,
+        max_docs_per_commit: usize,
+        metadata: RepositoryMetadata,
+    ) -> Self {
+        Self {
+            repository,
+            exclusions,
+            commits,
+            max_docs_per_commit,
+            metadata,
+        }
     }
 
     /// Returns the input with `ci_mode`, the CI that runs the scan, in the scan

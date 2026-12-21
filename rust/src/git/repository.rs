@@ -304,14 +304,26 @@ impl Repository<'_> {
         commit: &str,
         remote: &str,
     ) -> Result<Vec<String>, GitError> {
-        let remotes = format!("--remotes={remote}");
+        self.commits_not_on(commit, &format!("--remotes={remote}"))
+    }
+
+    /// The ancestors of `commit`, `commit` included, that no local branch
+    /// reaches, oldest first in topological order.
+    pub fn commits_not_on_branches(&self, commit: &str) -> Result<Vec<String>, GitError> {
+        self.commits_not_on(commit, "--branches")
+    }
+
+    /// The ancestors of `commit`, `commit` included, that no ref of `refs`
+    /// reaches, oldest first in topological order. `refs` is an option of `git
+    /// rev-list` that selects refs, such as `--branches`.
+    fn commits_not_on(&self, commit: &str, refs: &str) -> Result<Vec<String>, GitError> {
         let output = self.runner.run([
             "rev-list",
             commit,
             "--topo-order",
             "--reverse",
             "--not",
-            &remotes,
+            refs,
         ])?;
         Ok(lines(&output))
     }

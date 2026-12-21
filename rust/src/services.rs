@@ -100,6 +100,7 @@ impl Services {
             token: None,
             required_scopes: &[],
             retry_policy: retry_policy(),
+            check_retry_policy: retry_policy(),
             follow_redirects: true,
         }
     }
@@ -168,6 +169,8 @@ pub struct ApiClientBuilder<'a> {
     token: Option<&'a str>,
     required_scopes: &'a [ApiTokenScope],
     retry_policy: RetryPolicy,
+    /// The retry policy of the requests that check the token.
+    check_retry_policy: RetryPolicy,
     follow_redirects: bool,
 }
 
@@ -197,6 +200,20 @@ impl<'a> ApiClientBuilder<'a> {
     /// twice. The check of the token still retries.
     pub fn without_retries(mut self) -> Self {
         self.retry_policy = RetryPolicy::new(0);
+        self
+    }
+
+    /// Retries a request once and at once after a 502, 503 or 504 status or a
+    /// failed connection, the requests that check the token included, for a command
+    /// that has little time to answer.
+    pub fn single_retry(mut self) -> Self {
+        let policy = RetryPolicy::new(1).with_statuses([
+            StatusCode::BAD_GATEWAY,
+            StatusCode::SERVICE_UNAVAILABLE,
+            StatusCode::GATEWAY_TIMEOUT,
+        ]);
+        self.retry_policy = policy.clone();
+        self.check_retry_policy = policy;
         self
     }
 
@@ -249,7 +266,7 @@ impl<'a> ApiClientBuilder<'a> {
         })
     }
 
-    /// Returns a client with the default retry policy, and the token it sends. The
+    /// Returns a client with the retry policy of the check, and the token it sends. The
     /// headers of a machine token from the credential store carry its machine ID.
     fn client(&self) -> Result<(Client, String), Error> {
         let (token, telemetry) = match self.token {
@@ -282,7 +299,8 @@ impl<'a> ApiClientBuilder<'a> {
                 self.config.api_timeout.value().duration(),
             )?,
         };
-        let client = Client::with_agent(api_config, agent).with_retry_policy(retry_policy());
+        let client = Client::with_agent(api_config, agent)
+            .with_retry_policy(self.check_retry_policy.clone());
         Ok((client, token))
     }
 }
