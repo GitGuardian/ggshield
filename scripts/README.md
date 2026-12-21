@@ -280,7 +280,7 @@ running save never loses the previous generation. It reads one ref only, and nev
 request entries or other families.
 
 ```
-GITHUB_TOKEN=... scripts/ci/cache_prune.py --repo GitGuardian/ggshield --dry-run \
+GITHUB_TOKEN=... python3 scripts/ci/cache_prune.py --repo GitGuardian/ggshield --dry-run \
   --current "cargo-debug|=<hashFiles digest>" --current "grype-db-=$(date -u +%Y-%m-%d)"
 ```
 
