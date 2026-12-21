@@ -26,14 +26,25 @@ pub const EMPTY_SHA: &str = "0000000000000000000000000000000000000000";
 pub const EMPTY_TREE: &str = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 
 /// Returns the fields of the first line of stdin, where git writes the refs of a
-/// push for a hook, split at whitespace, or `None` without input. Fails if the line
-/// has fewer than `count` fields, with `format`, which says what the line must
-/// hold, as the context of the error.
+/// push for a hook, split at whitespace, or `None` without input. Bytes that are
+/// not UTF-8, which git allows in a ref name, are replaced. Fails if the line has
+/// fewer than `count` fields, with `format`, which says what the line must hold, as
+/// the context of the error.
 pub fn hook_input_fields(count: usize, format: &str) -> Result<Option<Vec<String>>, Error> {
-    let mut input = String::new();
+    let mut input = Vec::new();
     stdin()
-        .read_to_string(&mut input)
+        .read_to_end(&mut input)
         .map_err(|error| Error::from(Cause::Input(error)))?;
+    first_line_fields(&input, count, format)
+}
+
+/// Returns the fields of the first line of `input`, as `hook_input_fields` does.
+fn first_line_fields(
+    input: &[u8],
+    count: usize,
+    format: &str,
+) -> Result<Option<Vec<String>>, Error> {
+    let input = String::from_utf8_lossy(input);
     debug!(%input, "hook input");
     let Some(line) = input.trim().lines().next() else {
         return Ok(None);
@@ -326,6 +337,32 @@ impl ScanInput for CommitRange<'_> {
 mod tests {
     use super::*;
     use crate::git::FileMode;
+
+    /// GIVEN the stdin of a hook whose ref name is not UTF-8
+    /// WHEN its fields are read
+    /// THEN the commits are returned.
+    #[test]
+    fn a_ref_name_that_is_not_utf8_is_read() {
+        let input = b"0000000000000000000000000000000000000000 059f25fb refs/heads/caf\xe9\n";
+
+        let fields = first_line_fields(input, 3, "format").expect("fields");
+
+        let fields = fields.expect("a line");
+        assert_eq!(fields[0], "0000000000000000000000000000000000000000");
+        assert_eq!(fields[1], "059f25fb");
+    }
+
+    /// GIVEN an empty stdin
+    /// WHEN its fields are read
+    /// THEN there is no line.
+    #[test]
+    fn an_empty_input_has_no_line() {
+        assert!(
+            first_line_fields(b"  \n", 3, "format")
+                .expect("fields")
+                .is_none()
+        );
+    }
 
     /// GIVEN the files of a commit, one of them renamed, with one path more than
     /// one git command takes
