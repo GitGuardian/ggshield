@@ -167,6 +167,18 @@ on all three.
 
 `--impl=rust` runs `rust/target/release/ggshield` (or `--rust-bin`).
 
+Each test runs one real `ggshield` process in its own sandbox, against its own
+mock server. Each pytest worker makes the sandboxes in one folder (on Windows,
+restricted once with `icacls`, the sandboxes inherit its access). Each mock
+listens on `127.0.0.1` and `::1`, so a client that tries IPv6 first for
+`localhost` does not wait for a refused connection (about 2 s on Windows),
+starts without looking up the host's name (up to 35 s on macOS runners), and
+stops as soon as the command is done. `--per-case-setup` instead restricts every
+sandbox, and runs every mock as the stdlib's server is (IPv4 only, host name
+lookup, 0.5 s shutdown poll): add it to the pytest command to roll back, or to
+compare. `scripts/ci/contract_bench.py`
+measures both (see `scripts/README.md`).
+
 ## Fixtures
 
 Use fabricated secrets only (or GitGuardian's test tokens). `work/`,

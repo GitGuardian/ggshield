@@ -11,6 +11,9 @@ and the Rust implementation the same way.
 from __future__ import annotations
 
 import json
+import socket
+import socketserver
+import sys
 import threading
 import time
 from abc import ABC, abstractmethod
@@ -42,6 +45,46 @@ ON_PREMISE_PREFIX = "/exposed"
 
 COMMAND_ID_HEADER = "GGShield-Command-Id"
 
+# How often serve_forever() checks for shutdown. With the stdlib's 0.5 s, a test
+# waits 0.25 s on average for its mock to stop after the command
+FAST_SHUTDOWN_POLL = 0.01
+STDLIB_SHUTDOWN_POLL = 0.5
+
+
+class _LoopbackServer(ThreadingHTTPServer):
+    # On Windows, SO_REUSEADDR lets a bind share a port another socket listens on;
+    # SO_EXCLUSIVEADDRUSE makes that bind fail, so _loopback_servers() tries another
+    allow_reuse_address = sys.platform != "win32"
+
+    def server_bind(self) -> None:
+        if sys.platform == "win32":
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        # HTTPServer.server_bind() also looks up the host's name (getfqdn), which
+        # sometimes takes 35 s on macOS runners; nothing here reads server_name
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
+
+
+class _IPv6Server(_LoopbackServer):
+    address_family = socket.AF_INET6
+
+
+def _loopback_servers(handler: Any, fast: bool) -> List[ThreadingHTTPServer]:
+    """Servers on one port of 127.0.0.1 and, if the host has IPv6, of ::1.
+    Clients try ::1 first for `localhost`, and on Windows a refused connection
+    takes about 2 s before they fall back to 127.0.0.1."""
+    if not fast:
+        return [ThreadingHTTPServer(("127.0.0.1", 0), handler)]
+    for _ in range(20):
+        ipv4_server = _LoopbackServer(("127.0.0.1", 0), handler)
+        try:
+            port = ipv4_server.server_address[1]
+            return [ipv4_server, _IPv6Server(("::1", port), handler)]
+        except OSError:  # port taken on ::1, or no IPv6
+            ipv4_server.server_close()
+    return [_LoopbackServer(("127.0.0.1", 0), handler)]
+
+
 # Hop-by-hop or recomputed headers never copied to the client.
 _SKIPPED_HEADERS = {
     "content-length",
@@ -55,7 +98,9 @@ class MockServer(ABC):
     """A local HTTP server standing in for the GitGuardian API. Subclasses
     decide how each request is answered."""
 
-    def __init__(self) -> None:
+    def __init__(self, stdlib_defaults: bool = False) -> None:
+        """`stdlib_defaults`: the stdlib's server as is: IPv4 only, a host name
+        lookup on start, and a 0.5 s shutdown poll."""
         self._lock = threading.Lock()
         # Turns real values back into placeholders ({{work}}, ...) before a
         # request is matched or recorded. Set by the test once the sandbox and
@@ -140,24 +185,31 @@ class MockServer(ABC):
             def log_message(self, format, *args):  # noqa: A002 - silence stderr
                 pass
 
-        self._httpd = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        self._thread = threading.Thread(target=self._httpd.serve_forever, daemon=True)
+        self._servers = _loopback_servers(Handler, fast=not stdlib_defaults)
+        poll = STDLIB_SHUTDOWN_POLL if stdlib_defaults else FAST_SHUTDOWN_POLL
+        self._threads = [
+            threading.Thread(target=httpd.serve_forever, args=(poll,), daemon=True)
+            for httpd in self._servers
+        ]
 
     @property
     def url(self) -> str:
         # `localhost`, not 127.0.0.1: ggshield only accepts a plain-HTTP API URL
         # for localhost (ggshield/core/url_utils.py, api_to_dashboard_url).
-        port = self._httpd.server_address[1]
+        port = self._servers[0].server_address[1]
         return f"http://localhost:{port}"
 
     def __enter__(self) -> "MockServer":
-        self._thread.start()
+        for thread in self._threads:
+            thread.start()
         return self
 
     def __exit__(self, *exc) -> None:
-        self._httpd.shutdown()
-        self._httpd.server_close()
-        self._thread.join()
+        # ::1 first: while it listens, its IPv4 port must stay taken
+        for httpd, thread in reversed(list(zip(self._servers, self._threads))):
+            httpd.shutdown()
+            httpd.server_close()
+            thread.join()
 
     @abstractmethod
     def _answer(
@@ -174,8 +226,8 @@ class MockServer(ABC):
 class ReplayMockServer(MockServer):
     """Answers from api_calls.yaml, and checks every request against it."""
 
-    def __init__(self, calls: List[Call]):
-        super().__init__()
+    def __init__(self, calls: List[Call], stdlib_defaults: bool = False):
+        super().__init__(stdlib_defaults)
         # Calls not made yet; a call is removed once a request matches it
         self._remaining = list(calls)
 
@@ -236,8 +288,13 @@ class RecordMockServer(MockServer):
     developer's key, and keeps the exchange, with placeholders in the request
     and in the answer. The caller scrubs it before saving api_calls.yaml."""
 
-    def __init__(self, real_api_url: str, real_api_key: str):
-        super().__init__()
+    def __init__(
+        self,
+        real_api_url: str,
+        real_api_key: str,
+        stdlib_defaults: bool = False,
+    ):
+        super().__init__(stdlib_defaults)
         self._real_api_url = real_api_url.rstrip("/")
         self._real_api_key = real_api_key
         self.recorded: List[Call] = []

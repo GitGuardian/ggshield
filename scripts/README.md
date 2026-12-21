@@ -127,6 +127,18 @@ To run this script you must have Docker installed. The script must be run on the
 
 [ghe]: https://docs.github.com/en/enterprise-server@3.20/admin/policies/enforcing-policy-with-pre-receive-hooks/creating-a-pre-receive-hook-environment
 
+## ci/contract_bench.py
+
+Measures the contract tests with and without `--per-case-setup`, on the same checkout and binary.
+Runs the suite `--repeat` times per mode and worker count (`0` is serial), interleaving the modes,
+and reports per test: the CPU time of pytest and every process it started (with the number of
+processes on Windows), the step wall time, and p50/p90 durations. It fails when the modes do not
+run the same tests with the same outcomes and failures. Raw results go to `--out`.
+
+```
+uv run python scripts/ci/contract_bench.py --rust-bin "$VENV/bin/ggshield" --workers 0 4 --repeat 5
+```
+
 ## ci/plan_checks.py
 
 Plans the checks a pull request needs from its complete git diff, in report-only mode: the
