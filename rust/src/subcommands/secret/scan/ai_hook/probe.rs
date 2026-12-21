@@ -6,8 +6,7 @@
 
 use serde_json::{Map, Value};
 
-const PROBE_ENV_VAR: &str = "GGSHIELD_AI_HOOK_PROBE";
-const REPORT_PREFIX: &str = "ggshield-probe:";
+use crate::ai_agent::{PROBE_ENV_VAR, PROBE_REPORT_PREFIX};
 
 fn id() -> Option<String> {
     std::env::var(PROBE_ENV_VAR)
@@ -30,5 +29,5 @@ pub fn report(step: &str, fields: &[(&str, &str)]) {
     for (name, value) in fields {
         line.insert((*name).into(), (*value).into());
     }
-    eprintln!("{REPORT_PREFIX} {}", Value::Object(line));
+    eprintln!("{PROBE_REPORT_PREFIX} {}", Value::Object(line));
 }
