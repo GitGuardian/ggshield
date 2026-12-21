@@ -127,7 +127,7 @@ struct Entry {
 /// file and the format of the Python ggshield, so that both share their checks.
 ///
 /// Errors are logged only: a failed load is a miss, and a failed store is dropped.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct AuthCheckCache {
     /// The cache file.
     path: PathBuf,
