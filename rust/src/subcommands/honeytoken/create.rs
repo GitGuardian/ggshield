@@ -124,40 +124,51 @@ fn run_command(
     };
     let honeytoken = client.send(&request).map_err(creation_error)?;
 
-    let token = token_entries(&honeytoken, args.honeytoken_type);
-    let stdout = Output::new(None);
-    match args.output {
-        Some(path) => {
-            let message = format!(
-                "Your honeytoken has been created successfully in {}\n{}",
-                path.display(),
-                workspace_line(&honeytoken)
-            );
-            if let Err(error) = Output::from_file_to_append(path).text(&file_lines(&token)) {
-                stdout.text(&token_block(&token, &honeytoken))?;
-                return Err(error);
-            }
-            stdout.text(&message)?;
-        }
-        None => stdout.text(&token_block(&token, &honeytoken))?,
-    }
+    show_token(
+        &honeytoken,
+        args.honeytoken_type,
+        args.output,
+        &Output::new(None),
+    )?;
     Ok(ExitCode::Success)
 }
 
-/// Fails with a usage error if `path` is a directory, or an existing file that the
-/// user may not read or write.
-fn check_output_file(path: &Path) -> Result<(), Error> {
-    let Ok(metadata) = metadata(path) else {
-        return Ok(());
+/// Prints the token, or adds it to `file` and prints where to find it. If the file
+/// cannot be written, the token is printed before the error.
+fn show_token(
+    honeytoken: &Honeytoken,
+    honeytoken_type: TypeArg,
+    file: Option<PathBuf>,
+    stdout: &Output,
+) -> Result<(), Error> {
+    let token = token_entries(honeytoken, honeytoken_type);
+    let Some(file) = file else {
+        return stdout.text(&token_block(&token, honeytoken));
     };
-    let problem = if metadata.is_dir() {
-        "is a directory"
-    } else if !has_access(path, FileAccess::Read) {
-        "is not readable"
-    } else if !has_access(path, FileAccess::Write) {
-        "is not writable"
-    } else {
-        return Ok(());
+    let message = format!(
+        "Your honeytoken has been created successfully in {}\n{}",
+        file.display(),
+        workspace_line(honeytoken)
+    );
+    if let Err(error) = Output::from_file_to_append(file).text(&file_lines(&token)) {
+        stdout.text(&token_block(&token, honeytoken))?;
+        return Err(error);
+    }
+    stdout.text(&message)
+}
+
+/// Fails with a usage error if `path` is a directory, an existing file that the user
+/// may not read or write, or a new file in a folder that is missing or not writable.
+fn check_output_file(path: &Path) -> Result<(), Error> {
+    let problem = match metadata(path) {
+        Ok(metadata) if metadata.is_dir() => "is a directory",
+        Ok(_) if !has_access(path, FileAccess::Read) => "is not readable",
+        Ok(_) if !has_access(path, FileAccess::Write) => "is not writable",
+        Ok(_) => return Ok(()),
+        Err(_) => match folder_problem(path) {
+            Some(problem) => problem,
+            None => return Ok(()),
+        },
     };
     Err(usage_error(
         &["honeytoken", "create"],
@@ -166,6 +177,23 @@ fn check_output_file(path: &Path) -> Result<(), Error> {
             path.display()
         ),
     ))
+}
+
+/// Returns what prevents creating the file `path` in its folder, if anything.
+/// Windows ignores the read-only attribute of a folder, so the folder is not
+/// checked for writing there.
+fn folder_problem(path: &Path) -> Option<&'static str> {
+    let folder = match path.parent() {
+        Some(folder) if !folder.as_os_str().is_empty() => folder,
+        _ => Path::new("."),
+    };
+    if !metadata(folder).is_ok_and(|metadata| metadata.is_dir()) {
+        Some("is in a folder that does not exist")
+    } else if cfg!(unix) && !has_access(folder, FileAccess::Write) {
+        Some("is in a folder that is not writable")
+    } else {
+        None
+    }
 }
 
 /// Returns the error of a failed creation, with the permissions help for a refusal
@@ -238,4 +266,50 @@ fn file_lines(token: &BTreeMap<String, &str>) -> String {
         .iter()
         .map(|(name, value)| format!("{name}={value}{LINE_BREAK}"))
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const HONEYTOKEN: &str = r#"{
+        "id": "d45a123f-b15d-4fea-abf6-ff2a8479de5b",
+        "name": "test-honeytoken",
+        "description": null,
+        "created_at": "2026-12-16T10:00:00Z",
+        "gitguardian_url": "https://dashboard.example.com/honeytokens/1",
+        "status": "active",
+        "triggered_at": null,
+        "revoked_at": null,
+        "open_events_count": 0,
+        "type": "AWS",
+        "creator_id": 1,
+        "revoker_id": null,
+        "creator_api_token_id": null,
+        "revoker_api_token_id": null,
+        "token": {"access_token_id": "test-key-id", "secret_key": "test-secret-key"},
+        "tags": []
+    }"#;
+
+    /// GIVEN an output file that cannot be written after the honeytoken is created
+    /// WHEN the token is shown
+    /// THEN the token is printed before the error, so that it is not lost.
+    #[test]
+    fn a_failed_write_prints_the_token() {
+        let folder = tempfile::tempdir().expect("tempdir");
+        let printed = folder.path().join("stdout.txt");
+        let honeytoken: Honeytoken = serde_json::from_str(HONEYTOKEN).expect("honeytoken");
+
+        let result = show_token(
+            &honeytoken,
+            TypeArg::Aws,
+            Some(folder.path().join("missing").join("honeytoken.env")),
+            &Output::new(Some(printed.clone())),
+        );
+
+        assert!(result.is_err());
+        let printed = std::fs::read_to_string(printed).expect("printed text");
+        assert!(printed.contains("aws_secret_key = test-secret-key"));
+        assert!(!printed.contains("created successfully in"));
+    }
 }
