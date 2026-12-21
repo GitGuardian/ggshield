@@ -1,4 +1,0 @@
-# The instance key does not read GITGUARDIAN_API_URL: a URL that is not HTTPS is not reported.
-command: [config, get, instance]
-env:
-  GITGUARDIAN_API_URL: 'http://api.example.com'

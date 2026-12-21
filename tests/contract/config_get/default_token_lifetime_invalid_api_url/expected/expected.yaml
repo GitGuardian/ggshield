@@ -2,4 +2,4 @@ exit_code: 2
 stdout: full
 stderr:
   contains:
-  - http://api.example.com
+  - GITGUARDIAN_API_URL

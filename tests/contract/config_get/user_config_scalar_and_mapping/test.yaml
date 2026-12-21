@@ -1,2 +1,2 @@
-# Records current behavior that is not intended: a key that is a string in the global config and a mapping in the local config makes the command crash with a traceback (exit code 1).
+# A key that is a string in the global config and a mapping in the local config is not reported when the command does not read it.
 command: [config, get, instance]

@@ -1,2 +1,2 @@
-# Records current behavior that is not intended: an instance with two accounts in auth_config.yaml makes the command crash with a traceback (exit code 1), also for the instance key.
+# An instance with two accounts in auth_config.yaml: the instance key does not read auth_config.yaml and is printed.
 command: [config, get, instance]

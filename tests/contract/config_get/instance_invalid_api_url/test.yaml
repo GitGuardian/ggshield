@@ -1,0 +1,4 @@
+# GITGUARDIAN_API_URL is checked for every key: a URL that is not HTTPS is a usage error.
+command: [config, get, instance]
+env:
+  GITGUARDIAN_API_URL: 'http://api.example.com'

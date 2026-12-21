@@ -1,2 +1,2 @@
-# --instance names the host of an instance without its scheme: it does not match the URL in auth_config.yaml, and the instance is unknown.
+# --instance names the host of an instance without its scheme: it is compared as a dashboard URL and finds the instance at https://.
 command: [config, get, default_token_lifetime, --instance, other.example.com]

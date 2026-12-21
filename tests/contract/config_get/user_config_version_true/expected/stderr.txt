@@ -1,0 +1,2 @@
+Error: ggshield could not load its configuration: {{work}}/.gitguardian.yaml: invalid type: boolean `true`, expected i64
+  version in {{work}}/.gitguardian.yaml
