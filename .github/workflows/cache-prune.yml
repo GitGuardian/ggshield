@@ -1,0 +1,44 @@
+name: Cache prune
+
+# Deletes main's older cache generations once main saved the current key (scripts/ci/cache_prune.py).
+# Runs from the default branch after main push runs only: no pull request code gets actions: write.
+
+on:
+  workflow_run:
+    # The workflows that save the pruned families.
+    workflows: [CI, Rust, Packages]
+    types: [completed]
+    branches: [main]
+
+concurrency:
+  group: cache-prune
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  prune:
+    name: Prune old cache generations
+    if: github.event.workflow_run.event == 'push'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      # The latest main, not the run's commit, which may be older.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Delete older generations
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          RUST_HASH: ${{ hashFiles('rust/Cargo.lock', 'rust/Cargo.toml', 'rust/rust-toolchain.toml', 'rust/.cargo/config.toml') }}
+          PRE_COMMIT_HASH: ${{ hashFiles('.pre-commit-config.yaml') }}
+        run: |
+          python3 scripts/ci/cache_prune.py --repo "$GITHUB_REPOSITORY" \
+            --current "cargo-debug|=$RUST_HASH" \
+            --current "cargo-release|=$RUST_HASH" \
+            --current "pre-commit|=$PRE_COMMIT_HASH" \
+            --current "grype-db-=$(date -u +%Y-%m-%d)"

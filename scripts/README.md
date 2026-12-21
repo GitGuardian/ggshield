@@ -269,3 +269,20 @@ GH_TOKEN=... scripts/ci/replay.py inventory --git-dir . --cache /tmp/ci-logs \
 
 This checks planning and gating on real diffs; it does not run the tests again. Its tests run
 with `uv run pytest scripts/ci -p no:cacheprovider`.
+
+## ci/cache_prune.py
+
+Used by `cache-prune.yml` after each push run of CI, Rust and Packages on main. Deletes the
+Actions cache entries of main that no run restores again: the older generations of the Rust
+(`cargo-debug`, `cargo-release`), `pre-commit` and `grype-db` families, once main has saved the
+current key of the same group. A group without its current key is left alone, so a failed or
+running save never loses the previous generation. It reads one ref only, and never touches pull
+request entries or other families.
+
+```
+GITHUB_TOKEN=... scripts/ci/cache_prune.py --repo GitGuardian/ggshield --dry-run \
+  --current "cargo-debug|=<hashFiles digest>" --current "grype-db-=$(date -u +%Y-%m-%d)"
+```
+
+The digest must be computed from the same files as the keys of `ci.yml` and `rust.yml`, which
+a test checks. `--snapshot` reads a recorded `actions/caches` response instead of the API.

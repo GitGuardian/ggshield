@@ -18,3 +18,10 @@ tests/contract/**/config/** -text
 tests/contract/**/data/** -text
 tests/contract/**/expected/** -text
 tests/contract/**/api_calls.yaml -text
+
+# The Rust cache keys hash these files: with CRLF, a Windows checkout would get a
+# key that Cache prune, which hashes them on Linux, cannot tell current.
+rust/Cargo.lock text eol=lf
+rust/Cargo.toml text eol=lf
+rust/rust-toolchain.toml text eol=lf
+rust/.cargo/config.toml text eol=lf
