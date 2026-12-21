@@ -1,15 +1,15 @@
 
 Agents discovered: 2 agents
   ✗ Claude Code  hook not configured
-  ✗ Cursor  hook not configured
+  ✗ Grok Build  hook not configured
   Run `ggshield machine doctor` for details.
 MCP servers found: 2 servers
 
-> GitHub (Claude Code, Cursor)
+> GitHub (Claude Code, Grok Build)
    Scope: user
    Projects:
    └─ {{work}}
-> docs (Cursor)
+> docs (Grok Build)
    Scope: project
    Projects:
    └─ {{work}}
