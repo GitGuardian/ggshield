@@ -455,20 +455,23 @@ fn with_retries(
     answer
 }
 
-/// Sends `call` with the retries of every request, and returns its answer, or
-/// `None` when the request fails or the answer is not one `call` expects.
+/// Sends `call` with the retries of every request, and returns its answer. The
+/// error is the status of an answer `call` does not expect, or `None` when no
+/// answer came back.
 ///
 /// Python sends these requests with the headers of its API client only, so the
 /// scan's telemetry headers are left out.
-pub fn send_call<C: ApiCall>(config: &Config, call: &C) -> Option<C::Output> {
-    let api_url: ApiUrl = config.api_url.parse().ok()?;
-    let api_config = ApiConfig::with_api_url(config.token().ok()?, &api_url).ok()?;
-    let (status, text) = with_retries(|| send_call_once(config, &api_config, call)).ok()?;
+pub fn send_call<C: ApiCall>(config: &Config, call: &C) -> Result<C::Output, Option<u16>> {
+    let api_url: ApiUrl = config.api_url.parse().map_err(|_| None)?;
+    let token = config.token().map_err(|_| None)?;
+    let api_config = ApiConfig::with_api_url(token, &api_url).map_err(|_| None)?;
+    let (status, text) =
+        with_retries(|| send_call_once(config, &api_config, call)).map_err(|_| None)?;
     let response = ureq::http::Response::builder()
         .status(status)
         .body(text.into_bytes().into())
-        .ok()?;
-    call.parse(response).ok()
+        .map_err(|_| Some(status))?;
+    call.parse(response).map_err(|_| Some(status))
 }
 
 fn send_call_once<C: ApiCall>(

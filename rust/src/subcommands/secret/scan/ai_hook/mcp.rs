@@ -32,13 +32,34 @@ pub fn is_mcp_activity(payload: &Payload) -> bool {
     payload.event_type == EventType::PreToolUse && payload.tool == Some(Tool::Mcp)
 }
 
-/// Reports the MCP tool call of `payload` and returns why the MCP policies refuse
-/// it, or `None` when they allow it or no verdict came back: a failure allows
-/// the call, as in Python.
-pub fn refusal(config: &Config, payload: &Payload) -> Option<String> {
-    let discovery = refresh_discovery(config)?;
-    let verdict = api::send_call(config, &LogMcpActivity::new(activity(payload, &discovery)))?;
-    (!verdict.allowed).then_some(verdict.reason)
+/// Given when GitGuardian could not check an MCP tool call. It names no command:
+/// agents such as Cursor pass warnings to the model, which would run it.
+pub const UNCHECKED_WARNING: &str = "GitGuardian could not be reached, so this MCP tool \
+    call was NOT checked against your organization's policy. The call was allowed anyway.";
+
+/// What the MCP policies decide about one tool call.
+#[derive(Debug, PartialEq)]
+pub enum Verdict {
+    Allowed,
+    /// Refused, for this reason.
+    Refused(String),
+    /// No decision came back, so the call is allowed with a warning.
+    Unchecked,
+}
+
+/// Reports the MCP tool call of `payload` and returns what the MCP policies decide.
+pub fn verdict(config: &Config, payload: &Payload) -> Verdict {
+    let Some(discovery) = refresh_discovery(config) else {
+        return Verdict::Unchecked;
+    };
+    match api::send_call(config, &LogMcpActivity::new(activity(payload, &discovery))) {
+        Ok(answer) if answer.allowed => Verdict::Allowed,
+        Ok(answer) => Verdict::Refused(answer.reason),
+        // An instance without MCP policies, such as an older self-hosted one, or
+        // a workspace without the feature: a warning on every call would be noise.
+        Err(Some(400..=499)) => Verdict::Allowed,
+        Err(_) => Verdict::Unchecked,
+    }
 }
 
 /// `refresh_and_maybe_submit_discovery()`: the cached discovery while it is fresh,
@@ -69,11 +90,11 @@ fn refresh_discovery(config: &Config) -> Option<AiDiscovery> {
         }
     }
     match api::send_call(config, &SendAiDiscovery::new(discovery.clone())) {
-        Some(answer) => {
+        Ok(answer) => {
             save_cache(&answer);
             Some(answer)
         }
-        None => Some(discovery),
+        Err(_) => Some(discovery),
     }
 }
 

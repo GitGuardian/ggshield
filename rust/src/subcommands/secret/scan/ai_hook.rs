@@ -340,21 +340,22 @@ fn scan(
         .collect();
     // Both are round trips to the same API, so they overlap. The activity is
     // reported even when the scan blocks.
-    let (scanned, refusal) = std::thread::scope(|scope| {
-        let refusals = (!activities.is_empty()).then(|| {
+    let (scanned, verdicts) = std::thread::scope(|scope| {
+        let verdicts = (!activities.is_empty()).then(|| {
             scope.spawn(|| {
-                let refusals: Vec<(usize, String)> = activities
+                activities
                     .iter()
-                    .filter_map(|(index, payload)| Some((*index, mcp::refusal(config, payload)?)))
-                    .collect();
-                refusals.into_iter().next()
+                    .map(|(index, payload)| (*index, mcp::verdict(config, payload)))
+                    .collect::<Vec<_>>()
             })
         });
         let scanned = scan_payloads(config, &mut payloads);
-        (
-            scanned,
-            refusals.and_then(|refusals| refusals.join().ok().flatten()),
-        )
+        let verdicts = verdicts.map_or_else(Vec::new, |verdicts| {
+            verdicts
+                .join()
+                .unwrap_or_else(|_| vec![(0, mcp::Verdict::Unchecked)])
+        });
+        (scanned, verdicts)
     });
     let scanned = scanned?;
     let outcome = match scanned {
@@ -364,9 +365,19 @@ fn scan(
     let (index, secrets, valid_elsewhere, command_matches) = scanned.unwrap_or_default();
     let payload = &payloads[index];
     // Payload by payload, a secret blocks before an MCP policy does.
-    let refusal = refusal.filter(|(refused, _)| secrets.is_empty() || *refused < index);
+    let refusal = verdicts
+        .iter()
+        .find_map(|(refused, verdict)| match verdict {
+            mcp::Verdict::Refused(reason) => Some((*refused, reason.clone())),
+            _ => None,
+        })
+        .filter(|(refused, _)| secrets.is_empty() || *refused < index);
+    let unchecked = refusal.is_none()
+        && verdicts
+            .iter()
+            .any(|(_, verdict)| *verdict == mcp::Verdict::Unchecked);
 
-    let result = if let Some((refused, reason)) = refusal {
+    let mut result = if let Some((refused, reason)) = refusal {
         HookResult::block(&payloads[refused], reason, 0)
     } else if secrets.is_empty() {
         HookResult::allow(payload)
@@ -403,6 +414,10 @@ fn scan(
         }
         result
     };
+    // A blocked call did not run, so "allowed anyway" would be false.
+    if unchecked && !result.block {
+        result.warning = mcp::UNCHECKED_WARNING.to_owned();
+    }
 
     let emission = output::emission(&result);
     if let Some(hash) = &debounce_hash {
@@ -986,8 +1001,8 @@ mod tests {
         /// The 0-based multiscan request that answers 400 instead of a verdict.
         fail_scan: Option<usize>,
         /// What `/v1/agent-activity/mcp-activity` answers: whether the call is
-        /// allowed and why not, or `None` for a 500.
-        mcp_verdict: Option<(bool, &'static str)>,
+        /// allowed and why not, or an error status.
+        mcp_verdict: Result<(bool, &'static str), u16>,
     }
 
     impl Default for MockLimits {
@@ -996,7 +1011,7 @@ mod tests {
                 max_documents_per_scan: config::DEFAULT_MAX_DOCUMENTS_PER_SCAN,
                 max_document_size: config::MAXIMUM_DOCUMENT_SIZE,
                 fail_scan: None,
-                mcp_verdict: Some((true, "")),
+                mcp_verdict: Ok((true, "")),
             }
         }
     }
@@ -1065,12 +1080,15 @@ mod tests {
             } else {
                 let activity = serde_json::from_slice(&raw).expect("activity");
                 recorded.activities.lock().expect("lock").push(activity);
-                let Some((allowed, reason)) = limits.mcp_verdict else {
-                    let _ = write!(
-                        stream,
-                        "HTTP/1.1 500 Internal Server Error\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
-                    );
-                    return;
+                let (allowed, reason) = match limits.mcp_verdict {
+                    Ok(verdict) => verdict,
+                    Err(status) => {
+                        let _ = write!(
+                            stream,
+                            "HTTP/1.1 {status} Error\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                        );
+                        return;
+                    }
                 };
                 serde_json::json!({"allowed": allowed, "reason": reason}).to_string()
             }
@@ -2120,16 +2138,27 @@ mod tests {
         output::emission(&HookResult::allow(&payloads[0]))
     }
 
+    /// The answer a clean MCP call gets when its policies could not be checked.
+    fn unchecked(event: &str) -> Emission {
+        let payloads = payload::parse(event).expect("parses");
+        output::emission(&HookResult::allow_with_warning(
+            &payloads[0],
+            mcp::UNCHECKED_WARNING.into(),
+        ))
+    }
+
     /// GIVEN a clean Claude Code MCP tool call, and MCP policies that allow it,
-    /// refuse it, or cannot be reached
+    /// refuse it, cannot answer, or do not exist on the instance
     /// WHEN the hook answers
-    /// THEN it reports the call once, and blocks it only when GitGuardian refuses
+    /// THEN it reports the call once, blocks it only when GitGuardian refuses, and
+    /// warns only when GitGuardian could not answer
     #[test]
     fn the_mcp_policies_decide_a_clean_mcp_call() {
-        for (verdict, refused) in [
-            (Some((true, "")), false),
-            (Some((false, "GitHub is not approved")), true),
-            (None, false),
+        for (verdict, answer) in [
+            (Ok((true, "")), "allowed"),
+            (Ok((false, "GitHub is not approved")), "refused"),
+            (Err(500), "unchecked"),
+            (Err(404), "allowed"),
         ] {
             let (_guard, _dir) = verdict_cache::with_cache_dir();
             cache_discovery();
@@ -2141,10 +2170,10 @@ mod tests {
 
             let (emission, _) = scan(&test_config(url), &event).expect("scan");
 
-            let expected = if refused {
-                blocked(&event, "GitHub is not approved")
-            } else {
-                allowed(&event)
+            let expected = match answer {
+                "refused" => blocked(&event, "GitHub is not approved"),
+                "unchecked" => unchecked(&event),
+                _ => allowed(&event),
             };
             assert_eq!(emission, expected, "{verdict:?}");
             let activities = recorded.activities.lock().expect("lock");
@@ -2177,7 +2206,7 @@ mod tests {
         let (_guard, _dir) = verdict_cache::with_cache_dir();
         cache_discovery();
         let (url, recorded) = mock_api(MockLimits {
-            mcp_verdict: Some((false, "GitHub is not approved")),
+            mcp_verdict: Ok((false, "GitHub is not approved")),
             ..Default::default()
         });
 
@@ -2189,6 +2218,31 @@ mod tests {
         let reason = answer["hookSpecificOutput"]["permissionDecisionReason"].to_string();
         assert!(!reason.contains("not approved"), "{reason}");
         assert_eq!(recorded.activities.lock().expect("lock").len(), 1);
+    }
+
+    /// GIVEN an MCP tool call whose input holds a secret, and policies that
+    /// cannot answer
+    /// WHEN the hook answers
+    /// THEN the secret blocks it, without the warning that the call was allowed
+    #[test]
+    fn a_secret_block_does_not_say_the_call_was_allowed() {
+        let (_guard, _dir) = verdict_cache::with_cache_dir();
+        cache_discovery();
+        let (url, _) = mock_api(MockLimits {
+            mcp_verdict: Err(500),
+            ..Default::default()
+        });
+
+        let (emission, _) = scan(&test_config(url), &claude_mcp_event(SECRET)).expect("scan");
+
+        let Emission::Stdout(answer, _) = emission else {
+            panic!("no answer: {emission:?}");
+        };
+        assert_eq!(
+            answer["hookSpecificOutput"]["permissionDecision"],
+            serde_json::json!("deny")
+        );
+        assert!(!answer.to_string().contains("NOT checked"), "{answer}");
     }
 
     /// GIVEN no discovery in the cache
