@@ -1,0 +1,20 @@
+# The scp-like form of an SSH URL (git@host:path) is cloned and scanned like an https one.
+# See `url` for the setup: insteadOf keeps it offline.
+setup:
+  - [git, init, -q, repo]
+  - [git, -C, repo, add, notes.txt]
+  - [git, -C, repo, commit, -q, -m, base]
+  - [git, -C, repo, checkout, -q, -b, feature]
+  - [git, -C, repo, add, config.env]
+  - [git, -C, repo, commit, -q, -m, add config]
+  - [git, -C, repo, checkout, -q, main]
+  - [git, clone, -q, --mirror, repo, '{{tmp}}/remote.git']
+env:
+  # Index 0 is set by the harness (init.defaultBranch)
+  GIT_CONFIG_COUNT: '2'
+  GIT_CONFIG_KEY_1: 'url.{{tmp}}/remote.git.insteadOf'
+  GIT_CONFIG_VALUE_1: 'git@github.com:example-org/example-repo.git'
+  TMPDIR: '{{work}}'
+  TEMP: '{{work}}'
+  TMP: '{{work}}'
+command: [secret, scan, repo, 'git@github.com:example-org/example-repo.git']

@@ -1,0 +1,3 @@
+# A folder outside any git repository: usage error, without any API call.
+# stdout is blank: Python prints a blank line before the error.
+command: [secret, scan, repo, repo]

@@ -1,0 +1,19 @@
+# Same as absolute_path_with_remote, with a relative path: the scan request does
+# not name the remote. Probably a Python bug: the relative path is read again from
+# inside the repository, where it does not exist.
+setup:
+  - [git, init, -q, repo]
+  - [git, -C, repo, add, notes.txt]
+  - [git, -C, repo, commit, -q, -m, base]
+  - [git, -C, repo, add, config.env]
+  - [git, -C, repo, commit, -q, -m, add config]
+  - [
+      git,
+      -C,
+      repo,
+      remote,
+      add,
+      origin,
+      'https://user:pass@github.com:443/example-org/example-repo.git',
+    ]
+command: [secret, scan, repo, repo]

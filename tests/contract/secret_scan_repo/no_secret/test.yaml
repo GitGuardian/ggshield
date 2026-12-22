@@ -1,0 +1,8 @@
+# No commit holds a secret: exit code 0.
+setup:
+  - [git, init, -q, repo]
+  - [git, -C, repo, add, notes.txt]
+  - [git, -C, repo, commit, -q, -m, base]
+  - [git, -C, repo, add, CHANGELOG.md]
+  - [git, -C, repo, commit, -q, -m, add changelog]
+command: [secret, scan, repo, repo]

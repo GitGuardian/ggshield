@@ -1,0 +1,11 @@
+# The URL can't be cloned (insteadOf points to a missing folder): error naming
+# the URL, without any API call. Python crashes with a stack trace, which does not
+# show git's own message: only the URL is compared. The exit code 1 is part of the
+# bug: it is also the code of a found secret, so a CI job that can't reach the
+# repository looks like a leak.
+env:
+  # Index 0 is set by the harness (init.defaultBranch)
+  GIT_CONFIG_COUNT: '2'
+  GIT_CONFIG_KEY_1: 'url.{{tmp}}/missing.git.insteadOf'
+  GIT_CONFIG_VALUE_1: 'https://github.com/example-org/example-repo.git'
+command: [secret, scan, repo, 'https://github.com/example-org/example-repo.git']

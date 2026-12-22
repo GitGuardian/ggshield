@@ -1,0 +1,8 @@
+# The secret is staged but not committed: only commits are scanned, so nothing is
+# found.
+setup:
+  - [git, init, -q, repo]
+  - [git, -C, repo, add, notes.txt]
+  - [git, -C, repo, commit, -q, -m, base]
+  - [git, -C, repo, add, config.env]
+command: [secret, scan, repo, repo]

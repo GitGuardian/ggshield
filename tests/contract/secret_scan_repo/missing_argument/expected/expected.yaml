@@ -1,0 +1,7 @@
+exit_code: 2
+stdout:
+  matches:
+  - \A\s*\Z
+stderr:
+  contains:
+  - REPOSITORY

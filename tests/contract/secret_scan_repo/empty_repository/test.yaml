@@ -1,0 +1,4 @@
+# A repository without any commit: nothing to scan, exit code 0.
+setup:
+  - [git, init, -q, repo]
+command: [secret, scan, repo, repo]

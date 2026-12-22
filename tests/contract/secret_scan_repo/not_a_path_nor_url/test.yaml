@@ -1,0 +1,2 @@
+# Neither a folder nor a URL: usage error naming the argument.
+command: [secret, scan, repo, missing-folder]

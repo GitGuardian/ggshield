@@ -1,0 +1,10 @@
+# The secret is on a branch that is not checked out: every branch is scanned.
+setup:
+  - [git, init, -q, repo]
+  - [git, -C, repo, add, notes.txt]
+  - [git, -C, repo, commit, -q, -m, base]
+  - [git, -C, repo, checkout, -q, -b, feature]
+  - [git, -C, repo, add, config.env]
+  - [git, -C, repo, commit, -q, -m, add config]
+  - [git, -C, repo, checkout, -q, main]
+command: [secret, scan, repo, repo]

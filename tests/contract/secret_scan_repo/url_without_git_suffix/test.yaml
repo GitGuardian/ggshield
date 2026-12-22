@@ -1,0 +1,2 @@
+# A GitHub URL that does not end with .git: usage error suggesting the right one.
+command: [secret, scan, repo, 'https://github.com/example-org/example-repo']
