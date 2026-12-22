@@ -1,0 +1,10 @@
+#!/bin/sh
+# Stands in for `codex app-server`: answers hooks/list with trusted ggshield
+# handlers only.
+while read -r line; do
+  case "$line" in
+    *'"hooks/list"'*)
+      printf '%s\n' '{"id": 2, "result": {"data": [{"cwd": "/project", "hooks": [{"eventName": "PreToolUse", "command": "/usr/local/bin/ggshield secret scan ai-hook", "trustStatus": "trusted"}, {"eventName": "UserPromptSubmit", "command": "/usr/local/bin/ggshield secret scan ai-hook", "trustStatus": "managed"}], "warnings": [], "errors": []}]}}'
+      ;;
+  esac
+done

@@ -1,0 +1,6 @@
+# The Codex hook is configured and Codex's config.toml records an approval for
+# each handler, keyed by the path of hooks.json: no hint line. Exit code 0.
+command: ['machine', 'doctor']
+env:
+  GG_SYSTEM_DATA_DIR: '{{data}}/system'
+skip_on_windows: the approval keys hold the path of hooks.json, written with / here

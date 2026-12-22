@@ -65,8 +65,14 @@ jobs:
       - name: Lint
         run: cargo clippy --all-targets -- -D warnings
 
+      - name: Lint with all features
+        run: cargo clippy --all-targets --all-features -- -D warnings
+
       - name: Test
         run: cargo test
+
+      - name: Test with all features
+        run: cargo test --all-features
 
       - name: Drop the crate's own debug outputs
         # Every checkout rebuilds them (cargo compares source mtimes); its incremental data stays.

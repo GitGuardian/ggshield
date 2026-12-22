@@ -9,7 +9,9 @@ use clap::ValueEnum;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, from_str, json};
 
-use crate::ai_agent::managed::{codex_managed_hooks_warning, codex_requirements_path};
+use crate::ai_agent::managed::{
+    codex_hooks_disabled_reason, codex_managed_hooks_warning, codex_requirements_path,
+};
 use crate::ai_agent::{HookCommand, HookSettings, InstallationStats, mark_configured};
 use crate::error::Error;
 use crate::utils::expand_tilde;
@@ -17,6 +19,10 @@ use crate::utils::expand_tilde;
 /// The value of a template that stands for the hook command. It is replaced
 /// while the template is merged into a settings file.
 pub(super) const COMMAND_SLOT: &str = "<COMMAND>";
+
+/// The hint of a Codex hook that has no recorded approval.
+const CODEX_APPROVAL_HINT: &str =
+    "Codex may need you to approve the hook: open Codex and type /hooks";
 
 /// The events that Junie runs the hook for.
 const JUNIE_EVENTS: [&str; 3] = ["UserPromptSubmit", "PreToolUse", "PostToolUse"];
@@ -93,10 +99,33 @@ impl Display for HookState {
 /// The ggshield hook found in a settings file of an agent.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HookFileStatus {
+    /// The settings file.
+    pub path: PathBuf,
     /// How much of the ggshield hook the file holds.
     pub state: HookState,
+    /// The events whose slot runs no ggshield, or one that no longer exists.
+    pub missing: Vec<String>,
+    /// The events whose slot another command holds.
+    pub foreign: Vec<String>,
     /// The ggshield command found in the file, if any.
     pub command: Option<String>,
+    /// Why the file cannot be read, parsed or updated, if it cannot.
+    pub error: Option<String>,
+}
+
+impl HookFileStatus {
+    /// The status of the file at `path`, which cannot be read, parsed or
+    /// updated for the reason `error`, if one is known.
+    fn unreadable(path: &Path, error: Option<String>) -> Self {
+        Self {
+            path: path.to_path_buf(),
+            state: HookState::Unreadable,
+            missing: Vec::new(),
+            foreign: Vec::new(),
+            command: None,
+            error,
+        }
+    }
 }
 
 /// What a global install did to the settings file of an agent.
@@ -259,12 +288,31 @@ impl Agent {
     /// `HookState::Unreadable`.
     pub fn hook_file_status(self, home: &Path, command: Option<&HookCommand>) -> HookFileStatus {
         let Some(command) = command else {
-            return HookFileStatus {
-                state: HookState::Unreadable,
-                command: None,
-            };
+            return HookFileStatus::unreadable(&self.global_settings_path(home), None);
         };
         self.read_hook_file_status(home, self.managed_settings_path().as_deref(), command)
+    }
+
+    /// Reads back the ggshield hook of the settings file of the project in
+    /// `project`, at `local_settings_path`. An empty `project` is the current
+    /// directory, and the path of the status is then relative.
+    pub fn project_hook_file_status(self, project: &Path, command: &HookCommand) -> HookFileStatus {
+        let path = project.join(self.local_settings_path());
+        read_back_hook(HookSettings::read(self, &path), command, &path)
+    }
+
+    /// The hook settings file of a project, relative to its directory.
+    pub fn local_settings_path(self) -> PathBuf {
+        match self {
+            Agent::ClaudeCode => Path::new(".claude").join("settings.json"),
+            Agent::Codex => Path::new(".codex").join("hooks.json"),
+            Agent::Copilot | Agent::Vscode => Path::new(".github").join("hooks").join("hooks.json"),
+            Agent::Cursor => Path::new(".cursor").join("hooks.json"),
+            Agent::Grok => Path::new(".grok").join("hooks").join("ggshield.json"),
+            Agent::Junie => Path::new(".junie").join("config.json"),
+            Agent::Kiro => Path::new(".kiro").join("hooks").join("ggshield.json"),
+            Agent::Vibe => Path::new(".vibe").join("hooks.toml"),
+        }
     }
 
     /// The ggshield hook of the managed settings file `managed` when it holds a
@@ -276,26 +324,95 @@ impl Agent {
         command: &HookCommand,
     ) -> HookFileStatus {
         match managed.filter(|path| self.has_managed_hook(path, command)) {
-            Some(path) => read_back_hook(HookSettings::read_managed(self, path), command),
-            None => read_back_hook(
-                HookSettings::read(self, &self.global_settings_path(home)),
-                command,
-            ),
+            Some(path) => read_back_hook(HookSettings::read_managed(self, path), command, path),
+            None => {
+                let path = self.global_settings_path(home);
+                read_back_hook(HookSettings::read(self, &path), command, &path)
+            }
         }
     }
 
-    /// Which setting of the user of `home` turns every hook of the agent off, if
-    /// one does. Only Claude Code has one: `disableAllHooks` in
-    /// `~/.claude/settings.json`.
-    pub fn hooks_disabled_reason(self, home: &Path) -> Option<String> {
+    /// Which setting turns every hook of the agent off, if one does. Only Claude
+    /// Code has one: `disableAllHooks`. The most specific file that sets it to
+    /// true or false wins: `.claude/settings.local.json` then
+    /// `.claude/settings.json` of `project`, the directory that Claude Code
+    /// starts in, then `~/.claude/settings.json` of the user of `home`. An empty
+    /// `project` is the current directory, and its paths are then relative.
+    pub fn hooks_disabled_reason(self, home: &Path, project: Option<&Path>) -> Option<String> {
         if self != Agent::ClaudeCode {
             return None;
         }
-        let path = self.global_settings_path(home);
-        let settings: Value = from_str(&read_to_string(&path).ok()?).ok()?;
-        match settings.get("disableAllHooks") {
-            Some(Value::Bool(true)) => Some(format!("{} sets disableAllHooks", path.display())),
-            _ => None,
+        let mut paths = Vec::new();
+        if let Some(project) = project {
+            paths.push(project.join(".claude").join("settings.local.json"));
+            paths.push(project.join(self.local_settings_path()));
+        }
+        paths.push(self.global_settings_path(home));
+        for path in paths {
+            let Some(settings) = read_to_string(&path)
+                .ok()
+                .and_then(|text| from_str::<Value>(&text).ok())
+            else {
+                continue;
+            };
+            if let Some(Value::Bool(disabled)) = settings.get("disableAllHooks") {
+                if !disabled {
+                    return None;
+                }
+                return Some(format!("{} sets disableAllHooks", path.display()));
+            }
+        }
+        None
+    }
+
+    /// Why Codex may not run the ggshield hook that the settings of the user of
+    /// `home` hold: hooks turned off in `~/.codex/config.toml`, or a ggshield
+    /// handler without an approval. `None` for other agents, or when each handler
+    /// has an approval. An approval does not prove that Codex runs the hook.
+    pub fn hook_approval_hint(self, home: &Path) -> Option<String> {
+        if self != Agent::Codex {
+            return None;
+        }
+        let config_path = self.config_folder(home).join("config.toml");
+        let config: toml::Table = read_to_string(&config_path)
+            .ok()
+            .and_then(|text| toml::from_str(&text).ok())
+            .unwrap_or_default();
+        if let Some(hint) = codex_hooks_disabled_reason(&config, &config_path) {
+            return Some(hint);
+        }
+        let hooks_path = self.global_settings_path(home);
+        let handlers = HookSettings::read(self, &hooks_path)
+            .ok()?
+            .ggshield_handlers();
+        let approvals = config
+            .get("hooks")
+            .and_then(|hooks| hooks.get("state"))
+            .and_then(toml::Value::as_table);
+        let approved = |key: &str| {
+            approvals
+                .and_then(|approvals| approvals.get(key))
+                .and_then(toml::Value::as_table)
+                .is_some_and(|approval| {
+                    approval.get("enabled").and_then(toml::Value::as_bool) != Some(false)
+                })
+        };
+        let unapproved = handlers.iter().any(|handler| {
+            // Codex names an approval after the path of `hooks.json`, the event,
+            // the index of the group and the index of the handler.
+            let key = format!(
+                "{}:{}:{}:{}",
+                hooks_path.display(),
+                snake_case(&handler.event),
+                handler.group,
+                handler.index
+            );
+            !approved(&key)
+        });
+        if unapproved {
+            Some(CODEX_APPROVAL_HINT.to_owned())
+        } else {
+            None
         }
     }
 
@@ -321,7 +438,7 @@ impl Agent {
     /// Whether the managed settings file at `path` holds a working ggshield
     /// hook.
     pub fn has_managed_hook(self, path: &Path, command: &HookCommand) -> bool {
-        read_back_hook(HookSettings::read_managed(self, path), command).state
+        read_back_hook(HookSettings::read_managed(self, path), command, path).state
             == HookState::Configured
     }
 
@@ -458,18 +575,23 @@ impl Agent {
     }
 }
 
-/// The ggshield hook that `settings` holds for `command`, or `Unreadable` when
-/// the settings cannot be read, parsed or updated.
-fn read_back_hook(settings: Result<HookSettings, Error>, command: &HookCommand) -> HookFileStatus {
-    let unreadable = HookFileStatus {
-        state: HookState::Unreadable,
-        command: None,
+/// The ggshield hook that `settings`, read from `path`, holds for `command`, or
+/// `Unreadable` with the reason when the settings cannot be read, parsed or
+/// updated.
+fn read_back_hook(
+    settings: Result<HookSettings, Error>,
+    command: &HookCommand,
+    path: &Path,
+) -> HookFileStatus {
+    let mut settings = match settings {
+        Ok(settings) => settings,
+        Err(error) => return HookFileStatus::unreadable(path, Some(error.to_string())),
     };
-    let Ok(mut settings) = settings else {
-        return unreadable;
-    };
-    let Ok(stats) = settings.install(command) else {
-        return unreadable;
+    let stats = match settings.install(command) {
+        Ok(stats) => stats,
+        Err(error) => {
+            return HookFileStatus::unreadable(path, Some(error.into_error(path).to_string()));
+        }
     };
     let state = if stats.missing.is_empty() && stats.foreign.is_empty() {
         HookState::Configured
@@ -479,9 +601,26 @@ fn read_back_hook(settings: Result<HookSettings, Error>, command: &HookCommand) 
         HookState::Partial
     };
     HookFileStatus {
+        path: path.to_path_buf(),
         state,
+        missing: stats.missing,
+        foreign: stats.foreign,
         command: stats.command,
+        error: None,
     }
+}
+
+/// `event` in snake case, as Codex names it in an approval: `PreToolUse` gives
+/// `pre_tool_use`.
+fn snake_case(event: &str) -> String {
+    let mut name = String::new();
+    for (index, character) in event.chars().enumerate() {
+        if index > 0 && character.is_ascii_uppercase() {
+            name.push('_');
+        }
+        name.push(character.to_ascii_lowercase());
+    }
+    name
 }
 
 /// The `User` data directory of a VSCode-family editor named `app_name`.
@@ -501,6 +640,7 @@ mod tests {
     use std::fs::{create_dir_all, write};
 
     use tempfile::{TempDir, tempdir};
+    use yare::parameterized;
 
     use super::*;
     use crate::utils::test_utils::exclusive;
@@ -702,7 +842,11 @@ mod tests {
         )
         .expect("the file is written");
 
-        let hook = read_back_hook(HookSettings::read_managed(Agent::Codex, &path), &command);
+        let hook = read_back_hook(
+            HookSettings::read_managed(Agent::Codex, &path),
+            &command,
+            &path,
+        );
 
         assert_eq!(hook.state, HookState::NotConfigured);
     }
@@ -849,5 +993,172 @@ mod tests {
         if let Some(value) = previous {
             unsafe { std::env::set_var("GROK_HOME", value) };
         }
+    }
+
+    /// Writes `content` to `path`, creating its folder.
+    fn write_file(path: &Path, content: &str) {
+        create_dir_all(path.parent().expect("a folder")).expect("the folder is created");
+        write(path, content).expect("the file is written");
+    }
+
+    /// GIVEN `disableAllHooks` in the local and the shared settings of a project
+    /// and in the settings of the user
+    /// WHEN Claude Code is asked whether a setting turns its hooks off
+    /// THEN the most specific file that sets it wins, even when it sets false,
+    /// and the settings of the user count alone without a project.
+    #[parameterized(
+        local_false_wins = { Some("false"), Some("true"), "true", true, None },
+        shared_true = { None, Some("true"), "false", true, Some("project/.claude/settings.json") },
+        user_true = { None, None, "true", true, Some("home/.claude/settings.json") },
+        no_project = { Some("false"), None, "true", false, Some("home/.claude/settings.json") },
+    )]
+    fn the_most_specific_setting_turns_hooks_off(
+        local: Option<&str>,
+        shared: Option<&str>,
+        user: &str,
+        with_project: bool,
+        expected: Option<&str>,
+    ) {
+        let root = tempdir().expect("a temporary folder");
+        let home = root.path().join("home");
+        let project = root.path().join("project");
+        let setting = |value: &str| format!("{{\"disableAllHooks\": {value}}}");
+        if let Some(value) = local {
+            write_file(
+                &project.join(".claude/settings.local.json"),
+                &setting(value),
+            );
+        }
+        if let Some(value) = shared {
+            write_file(&project.join(".claude/settings.json"), &setting(value));
+        }
+        write_file(&home.join(".claude/settings.json"), &setting(user));
+
+        let project = if with_project {
+            Some(project.as_path())
+        } else {
+            None
+        };
+        let reason = Agent::ClaudeCode.hooks_disabled_reason(&home, project);
+
+        assert_eq!(
+            reason,
+            expected
+                .map(|path| path.split('/').collect::<PathBuf>())
+                .map(|path| format!("{} sets disableAllHooks", root.path().join(path).display()))
+        );
+    }
+
+    /// GIVEN a project whose Codex settings hold the hook for one event
+    /// WHEN the hook of the project is read back
+    /// THEN the status names the file and the missing events.
+    #[test]
+    fn the_hook_of_a_project_is_read_back() {
+        let (project, command) = ggshield();
+        let ggshield =
+            json!([{"matcher": ".*", "hooks": [{"type": "command", "command": command.as_str()}]}]);
+        let path = project.path().join(".codex").join("hooks.json");
+        write_file(
+            &path,
+            &json!({"hooks": {"PreToolUse": ggshield}}).to_string(),
+        );
+
+        let status = Agent::Codex.project_hook_file_status(project.path(), &command);
+
+        assert_eq!(status.path, path);
+        assert_eq!(status.state, HookState::Partial);
+        assert_eq!(status.missing, ["PostToolUse", "UserPromptSubmit"]);
+        assert_eq!(status.error, None);
+    }
+
+    /// GIVEN a settings file that is not valid JSON
+    /// WHEN its hook is read back
+    /// THEN it is unreadable, and the error names the file.
+    #[test]
+    fn an_invalid_settings_file_is_unreadable_with_the_reason() {
+        let (home, command) = ggshield();
+        let path = Agent::ClaudeCode.global_settings_path(home.path());
+        write_file(&path, "{oops");
+
+        let status = Agent::ClaudeCode.hook_file_status(home.path(), Some(&command));
+
+        assert_eq!(status.state, HookState::Unreadable);
+        let error = status.error.expect("a reason");
+        assert!(
+            error.starts_with(&format!("Failed to parse {}: ", path.display())),
+            "{error}"
+        );
+    }
+
+    /// GIVEN the Codex hook in `hooks.json`, and the approvals that `config.toml`
+    /// records
+    /// WHEN Codex is asked why it may not run the hook
+    /// THEN a hook with an approval of each handler gets no hint, a missing or
+    /// turned off approval asks to approve it, and turned off hooks name the
+    /// setting.
+    #[parameterized(
+        every_handler_approved = { &["pre_tool_use", "post_tool_use", "user_prompt_submit"], false, None },
+        one_approval_missing = { &["pre_tool_use", "post_tool_use"], false, Some(CODEX_APPROVAL_HINT) },
+        one_approval_turned_off = {
+            &["pre_tool_use", "post_tool_use", "user_prompt_submit"],
+            true,
+            Some(CODEX_APPROVAL_HINT)
+        },
+    )]
+    fn the_approval_of_the_codex_hook(
+        events: &[&str],
+        last_turned_off: bool,
+        expected: Option<&str>,
+    ) {
+        let (home, command) = ggshield();
+        Agent::Codex
+            .install_global_hooks(home.path(), &command)
+            .expect("the install succeeds");
+        let hooks = Agent::Codex.global_settings_path(home.path());
+        // toml_edit quotes the keys, whatever the characters of the path.
+        let mut state = toml_edit::Table::new();
+        for (index, event) in events.iter().enumerate() {
+            let mut approval = toml_edit::Table::new();
+            let enabled = !(last_turned_off && index + 1 == events.len());
+            approval.insert("enabled", toml_edit::value(enabled));
+            state.insert(
+                &format!("{}:{event}:0:0", hooks.display()),
+                toml_edit::Item::Table(approval),
+            );
+        }
+        let mut config = toml_edit::DocumentMut::new();
+        config["hooks"] = toml_edit::Item::Table(toml_edit::Table::new());
+        config["hooks"]["state"] = toml_edit::Item::Table(state);
+        write_file(
+            &home.path().join(".codex").join("config.toml"),
+            &config.to_string(),
+        );
+
+        let hint = Agent::Codex.hook_approval_hint(home.path());
+
+        assert_eq!(hint.as_deref(), expected);
+    }
+
+    /// GIVEN the Codex hook, and a `config.toml` that turns hooks off
+    /// WHEN Codex is asked why it may not run the hook
+    /// THEN the hint names the setting, whatever the approvals.
+    #[test]
+    fn hooks_turned_off_come_before_the_approvals() {
+        let (home, command) = ggshield();
+        Agent::Codex
+            .install_global_hooks(home.path(), &command)
+            .expect("the install succeeds");
+        let config = home.path().join(".codex").join("config.toml");
+        write_file(&config, "[features]\nhooks = false\n");
+
+        let hint = Agent::Codex.hook_approval_hint(home.path());
+
+        assert_eq!(
+            hint,
+            Some(format!(
+                "Codex may not run hooks: {} sets [features] hooks = false",
+                config.display()
+            ))
+        );
     }
 }

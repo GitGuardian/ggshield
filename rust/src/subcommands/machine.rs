@@ -1,3 +1,5 @@
+#[cfg(feature = "machine-doctor")]
+pub mod doctor;
 pub mod enroll;
 pub mod renew;
 pub mod setup;
@@ -10,6 +12,8 @@ use crate::config::Sources;
 use crate::error::Error;
 use crate::exit_code::{ExitCode, ExitCodePolicy, Failure};
 use crate::subcommands::build_config_and_services;
+#[cfg(feature = "machine-doctor")]
+use crate::subcommands::machine::doctor::DoctorArgs;
 use crate::subcommands::machine::enroll::EnrollArgs;
 use crate::subcommands::machine::renew::RenewArgs;
 use crate::subcommands::machine::setup::SetupArgs;
@@ -60,6 +64,26 @@ pub enum MachineSubcommand {
     /// the machine and its users on the Endpoints page. The command exits with 1
     /// when a step failed.
     Setup(SetupArgs),
+    /// Check that this machine's ggshield protections are correctly set up.
+    ///
+    /// Verifies the AI hooks are configured for every expected event of each
+    /// detected assistant (in the user's settings and the current project; as
+    /// root, in each user's home), that the git hooks are installed, that no
+    /// higher-precedence `core.hooksPath` override (e.g. Husky or lefthook)
+    /// shadows ggshield's git hook in the current context, and that the
+    /// GitGuardian token is reachable and carries the scopes the configured
+    /// protections need (including `honeytokens:write`, which needs the
+    /// honeytoken product and, on a personal access token, the Manager role, and
+    /// `ai-discover:send`, available on every plan).
+    ///
+    /// The checks are read-only: they never install, scan, or change anything
+    /// (`--probe` sends one test scan). Each failed check prints how to fix it
+    /// (hooks via `ggshield machine setup` — except a shadowing `core.hooksPath`,
+    /// which git precedence means must be integrated into that hook manager or
+    /// unset; scopes via a token that carries them). Exits non-zero if any check
+    /// fails, so it can gate an MDM rollout.
+    #[cfg(feature = "machine-doctor")]
+    Doctor(DoctorArgs),
 }
 
 /// Runs a machine command and applies the default exit code policy to its result.
@@ -88,6 +112,10 @@ fn run_command(
         MachineSubcommand::Renew(_) => renew::run(&services, &config, command_info),
         MachineSubcommand::Setup(args) => {
             setup::run(&args, &services, &sources, &config, command_info)
+        }
+        #[cfg(feature = "machine-doctor")]
+        MachineSubcommand::Doctor(args) => {
+            doctor::run(&args, &services, &sources, &config, command_info)
         }
     }
 }

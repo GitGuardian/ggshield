@@ -25,6 +25,9 @@ pub enum ExitCode {
     GitHookFailure,
     /// A step of `machine setup` failed, or a file it changes cannot be read.
     SetupFailure,
+    /// A check of `machine doctor` failed.
+    #[cfg_attr(not(feature = "machine-doctor"), allow(dead_code))]
+    CheckFailure,
 }
 
 impl From<ExitCode> for i32 {
@@ -35,7 +38,8 @@ impl From<ExitCode> for i32 {
             | ExitCode::HookInputFailure
             | ExitCode::Aborted
             | ExitCode::GitHookFailure
-            | ExitCode::SetupFailure => 1,
+            | ExitCode::SetupFailure
+            | ExitCode::CheckFailure => 1,
             ExitCode::UsageFailure | ExitCode::HookBlock => 2,
             ExitCode::AuthenticationFailure => 3,
             ExitCode::ServerUnavailable => 4,
