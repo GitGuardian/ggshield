@@ -482,10 +482,15 @@ jobs:
 
       - name: Lint
         working-directory: rust
+        env:
+          # Off by default in CI since cargo 1.99; the cache keeps this data.
+          CARGO_INCREMENTAL: 1
         run: cargo clippy --all-targets -- -D warnings
 
       - name: Run unit tests
         working-directory: rust
+        env:
+          CARGO_INCREMENTAL: 1
         run: cargo test
 
       - name: Check the vendored binary extension list is in sync

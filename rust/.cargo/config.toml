@@ -1,3 +1,8 @@
+# Same 3-day cooldown as uv's exclude-newer. Dependabot's own does not cover
+# transitive crates. Needs cargo 1.100.
+[registry]
+global-min-publish-age = "3 days"
+
 # Link the MSVC runtime statically: without it ggshield.exe needs
 # VCRUNTIME140.dll, which a Windows machine without the VC++ Redistributable
 # lacks, and the process then exits before printing anything.
