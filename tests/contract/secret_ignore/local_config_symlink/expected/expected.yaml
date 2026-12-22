@@ -1,0 +1,7 @@
+exit_code: 0
+stdout: full
+stderr: full
+files:
+  work/shared.yaml: data
+file_modes:
+  work/shared.yaml: '0644'

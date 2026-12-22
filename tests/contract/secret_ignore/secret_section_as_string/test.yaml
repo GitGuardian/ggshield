@@ -1,0 +1,9 @@
+# The secret section of the local config is a string. Rust says the config is invalid, and exits with code 128. Python crashes with a traceback (exit code 1). The file is left unchanged.
+command:
+  [
+    secret,
+    ignore,
+    db081e924305a4349f649e6a7451c8aa87d31b2b3871759be4c8d8a5a490ee4d,
+    --name,
+    test key,
+  ]

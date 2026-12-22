@@ -1,0 +1,4 @@
+version: 2
+<<: {exit_zero: true}
+secret:
+  <<: {show_secrets: true}

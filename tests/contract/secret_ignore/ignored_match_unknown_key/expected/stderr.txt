@@ -1,0 +1,1 @@
+Warning: {{work}}/.gitguardian.yaml: Unrecognized key in config: secret.ignored_matches.reason

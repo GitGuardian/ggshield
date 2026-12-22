@@ -1,0 +1,12 @@
+# In a git repository without config at its root, run from a subdirectory that holds a .gitguardian.yaml, which scans do not read. Rust creates a config at the root and leaves the file of the subdirectory alone. Python overwrites it, and its settings are lost.
+command:
+  [
+    secret,
+    ignore,
+    db081e924305a4349f649e6a7451c8aa87d31b2b3871759be4c8d8a5a490ee4d,
+    --name,
+    test key,
+  ]
+setup:
+  - [git, init, --quiet]
+cwd: src

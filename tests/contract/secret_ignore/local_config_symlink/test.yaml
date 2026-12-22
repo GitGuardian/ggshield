@@ -1,0 +1,12 @@
+# The local config is a symbolic link: the secret is written to the file it points to, and the link is kept.
+command:
+  [
+    secret,
+    ignore,
+    db081e924305a4349f649e6a7451c8aa87d31b2b3871759be4c8d8a5a490ee4d,
+    --name,
+    test key,
+  ]
+setup:
+  - [ln, -s, shared.yaml, .gitguardian.yaml]
+skip_on_windows: symbolic links need privileges on Windows
