@@ -22,11 +22,13 @@ mod scanner;
 mod secret;
 
 pub use config::{
-    AiHookFailurePolicy, DEFAULT_IGNORED_PATHS, IgnoredMatch, OutputFormat, SecretScanConfig,
+    AiHookFailurePolicy, DEFAULT_IGNORED_PATHS, IgnoredMatch, IgnoredMatchEntry, OutputFormat,
+    SecretScanConfig,
 };
 pub use exclusions::Exclusions;
 pub use output_handler::{
-    OutputHandler, gitlab_webui_output_handlers, output_handlers, read_only_output_handlers,
+    LastFoundSecrets, OutputHandler, add_earlier_file_to_gitignore, gitlab_webui_output_handlers,
+    output_handlers, read_only_output_handlers,
 };
 pub use pipeline::{Pipeline, Summary};
 pub use scan_cache::ScanCache;

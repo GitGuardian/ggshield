@@ -7,6 +7,7 @@ mod text;
 
 use gitlab_webui::GitLabWebUiOutputHandler;
 use json::JsonOutputHandler;
+pub use last_found_secrets::{LastFoundSecrets, add_earlier_file_to_gitignore};
 use last_found_secrets::{LastFoundSecretsOutputHandler, ReadOnlyLastFoundSecretsOutputHandler};
 use progress::ProgressOutputHandler;
 use sarif::SarifOutputHandler;

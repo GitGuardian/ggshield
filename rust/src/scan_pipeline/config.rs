@@ -6,6 +6,7 @@ use std::str::FromStr;
 use clap::ValueEnum;
 use gitguardian_api::models::api_token::scope::ApiTokenScope;
 use serde::{Deserialize, Serialize};
+use serde_yaml_ng::Mapping;
 use uuid::Uuid;
 
 use crate::config::Config;
@@ -70,6 +71,15 @@ pub struct IgnoredMatch {
     /// The ignore SHA of the secret, or its value.
     #[serde(rename = "match")]
     pub value: String,
+}
+
+/// An entry of a list of secrets to ignore, with the keys that ggshield does not know.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+pub struct IgnoredMatchEntry {
+    #[serde(flatten)]
+    pub ignored_match: IgnoredMatch,
+    #[serde(flatten)]
+    pub unknown_keys: Mapping,
 }
 
 /// The settings of a secret scan.

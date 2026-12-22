@@ -19,8 +19,7 @@ use crate::subcommands::honeytoken::{
 use crate::subcommands::install::{self, InstallArgs};
 use crate::subcommands::machine::{self, MachineCommand};
 use crate::subcommands::quota::{self, QuotaArgs};
-use crate::subcommands::secret::scan;
-use crate::subcommands::secret::{SecretCommand, SecretSubcommand};
+use crate::subcommands::secret::{SecretCommand, SecretSubcommand, ignore, scan};
 
 /// ggshield's command-line interface.
 #[derive(Debug, Parser)]
@@ -104,6 +103,9 @@ impl Subcommand {
             }) => discover::run(args, matches, command_info),
             Self::ApiStatus(args) => api_status::run(args, matches, command_info),
             Subcommand::Machine(command) => machine::run(command, matches, command_info),
+            Subcommand::Secret(SecretCommand {
+                command: SecretSubcommand::Ignore(args),
+            }) => ignore::run(args, matches),
             Subcommand::Secret(SecretCommand {
                 command: SecretSubcommand::Scan(command),
             }) => scan::run(command, matches, command_info),

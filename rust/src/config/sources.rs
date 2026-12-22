@@ -137,6 +137,22 @@ impl Sources {
             .collect()
     }
 
+    /// Returns the config file that a command changes: the file of `--config-path`,
+    /// else the local config file, else a new local one. An existing file is read
+    /// again, so it has the keys that `without_local_keys` and `without_global_keys`
+    /// removed from the sources.
+    pub fn config_file_to_write(&self) -> Result<ConfigFile, Error> {
+        let file = if argument(&self.args, "config_path").is_some() {
+            &self.global
+        } else {
+            &self.local
+        };
+        match file {
+            Some(file) => ConfigFile::read_to_change(file.path().to_owned()),
+            None => Ok(ConfigFile::new_local()),
+        }
+    }
+
     /// Returns the sources without the values of `.env`.
     pub fn without_dot_env(self) -> Self {
         Self {
