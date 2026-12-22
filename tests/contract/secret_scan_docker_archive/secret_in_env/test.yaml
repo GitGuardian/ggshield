@@ -1,0 +1,3 @@
+# A secret in an ENV instruction is in the image config, which is scanned
+# as a whole ("Dockerfile or build-args").
+command: [secret, scan, docker-archive, '{{tmp}}/images/app.tar']

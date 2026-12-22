@@ -1,0 +1,4 @@
+tag: ggshield-contract/archive-skipped-files:v1
+history:
+  - created_by: COPY . / # buildkit
+    layer: root

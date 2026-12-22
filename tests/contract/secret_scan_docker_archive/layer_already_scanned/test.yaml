@@ -1,0 +1,5 @@
+# The first layer is in the cache of clean layers (cache/docker/), shared with
+# `secret scan docker`: it is skipped. The second one is scanned.
+# api_calls.yaml is hand-written, as in secret_scan_docker/layer_already_scanned.
+record_api: false
+command: [secret, scan, docker-archive, '{{tmp}}/images/app.tar']

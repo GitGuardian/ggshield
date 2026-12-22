@@ -9,13 +9,14 @@ rust/src/templates/*.in text eol=lf
 rust/assets/*.png binary
 rust/assets/*.icns binary
 
-# Contract tests compare bytes. Inputs (work/) may hold CRLF line endings or
+# Contract tests compare bytes. Inputs (work/, images/) may hold CRLF line endings or
 # unusual encodings on purpose, and recordings are written with \n by the
 # harness: a Windows checkout (core.autocrlf=true) must not rewrite either.
 tests/contract/**/work/** -text
 tests/contract/**/home/** -text
 tests/contract/**/config/** -text
 tests/contract/**/data/** -text
+tests/contract/**/images/** -text
 tests/contract/**/expected/** -text
 tests/contract/**/api_calls.yaml -text
 

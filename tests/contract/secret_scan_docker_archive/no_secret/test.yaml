@@ -1,0 +1,2 @@
+# Nothing is found: the layer is added to the cache of clean layers.
+command: [secret, scan, docker-archive, '{{tmp}}/images/app.tar']

@@ -1,0 +1,3 @@
+# A gzipped layer is decompressed: the secret is found, under the ID of the
+# layer before compression.
+command: [secret, scan, docker-archive, '{{tmp}}/images/app.tar']

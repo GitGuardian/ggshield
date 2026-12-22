@@ -1,0 +1,3 @@
+# Only layers made by COPY or ADD are scanned: the secret in the RUN layer
+# is not sent, and the ADD layer holds none.
+command: [secret, scan, docker-archive, '{{tmp}}/images/app.tar']

@@ -1,0 +1,4 @@
+# Files of a scanned layer that are not sent: under a banned folder
+# (usr/lib/), with a binary extension (.png), and empty. Only app/config.env
+# is scanned.
+command: [secret, scan, docker-archive, '{{tmp}}/images/app.tar']

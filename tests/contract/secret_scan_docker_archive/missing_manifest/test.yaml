@@ -1,0 +1,4 @@
+# A tar archive with no manifest.json, so not a docker image.
+# Only the name of the missing file is checked: the rest of the message is a
+# Python KeyError.
+command: [secret, scan, docker-archive, '{{tmp}}/images/app.tar']

@@ -136,6 +136,17 @@ the archive and hands everything else to the real docker, `{{docker}}`. Its
 tag holds `{{run_id}}`, unique to the run, so no parallel run has loaded it;
 the harness removes such tags after the run.
 
+`secret scan docker-archive` reads the archive itself, without docker: its tests
+pass it directly, have no `requires_docker`, and run on all three systems.
+
+```yaml
+command: [secret, scan, docker-archive, '{{tmp}}/images/app.tar']
+```
+
+For these tests, `image.yaml` can also describe other archives: `gzip: true` on
+a history step (a gzipped layer) or at the top (the whole archive gzipped), and
+`manifest: false` (no `manifest.json`).
+
 ## Git hooks
 
 A hook command (`secret scan pre-push`) can also be run as git runs it. With

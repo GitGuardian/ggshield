@@ -1,0 +1,11 @@
+# --exclude applies to the paths of the files in the image: the excluded
+# file is not sent.
+command:
+  [
+    secret,
+    scan,
+    docker-archive,
+    --exclude,
+    'app/ignored/*',
+    '{{tmp}}/images/app.tar',
+  ]

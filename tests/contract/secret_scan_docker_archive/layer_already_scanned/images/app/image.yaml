@@ -1,0 +1,6 @@
+tag: ggshield-contract/archive-layer-already-scanned:v1
+history:
+  - created_by: COPY settings.env /app/ # buildkit
+    layer: clean
+  - created_by: COPY config.env /app/ # buildkit
+    layer: secret

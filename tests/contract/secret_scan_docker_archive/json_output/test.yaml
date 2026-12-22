@@ -1,0 +1,2 @@
+# A secret found in a layer, as JSON: the id is the path of the archive.
+command: [secret, scan, docker-archive, --json, '{{tmp}}/images/app.tar']
