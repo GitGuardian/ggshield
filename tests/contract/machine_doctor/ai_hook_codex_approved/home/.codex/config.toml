@@ -2,9 +2,12 @@ model = "gpt-5"
 
 [hooks.state."{{home}}/.codex/hooks.json:pre_tool_use:0:0"]
 enabled = true
+trusted_hash = "sha256:00"
 
 [hooks.state."{{home}}/.codex/hooks.json:post_tool_use:0:0"]
 enabled = true
+trusted_hash = "sha256:00"
 
 [hooks.state."{{home}}/.codex/hooks.json:user_prompt_submit:0:0"]
 enabled = true
+trusted_hash = "sha256:00"

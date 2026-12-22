@@ -9,7 +9,8 @@ mod settings;
 mod status;
 
 pub use crate::ai_agent::agent::{
-    Agent, HookFileStatus, HookState, InstalledHook, SettingsFormat, editor_user_data_dir,
+    Agent, HookDoubt, HookFileStatus, HookState, InstalledHook, SettingsFormat,
+    editor_user_data_dir,
 };
 pub use crate::ai_agent::hook_checks::{
     PENDING_CHECK_FILENAME, PROBE_ENV_VAR, PROBE_REPORT_PREFIX, PendingCheck, RECEIPT_FILENAME,

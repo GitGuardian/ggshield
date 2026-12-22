@@ -10,7 +10,7 @@ use gg_fs::locations::{Dir, Locations};
 use serde::{Deserialize, Serialize};
 
 use crate::ai_agent::{
-    Agent, HookCommand, HookFileStatus, HookState, HookStatus, hook_command, read_status,
+    Agent, HookCommand, HookDoubt, HookFileStatus, HookState, HookStatus, hook_command, read_status,
 };
 use crate::error::Error;
 use crate::machine_users::{Privilege, resolve_targets};
@@ -50,6 +50,8 @@ struct AgentHooks {
     /// Whether the hook is configured and not turned off.
     ok: bool,
     lines: Vec<String>,
+    /// What the summary says of a hook that the agent may not run.
+    notice: Option<String>,
 }
 
 /// What the hook of one agent last did.
@@ -71,30 +73,34 @@ pub fn check() -> Result<AiHookChecks, Error> {
     }
     let home = Locations::current().dir(Dir::Home)?;
     let report = user_report(&home, Some(Path::new("")), command.as_ref(), SETUP_FIX);
-    let hooks = if report.hooks.is_empty() {
-        no_agent("AI hooks")
-    } else {
-        Check::new(
-            "AI hooks",
-            report.hooks.iter().all(|hooks| hooks.ok).into(),
-            &format!("{HOOKS_DETAIL}; {VERIFY_HINT}"),
-        )
-        .with_lines(
-            report
-                .hooks
-                .into_iter()
-                .flat_map(|hooks| hooks.lines)
-                .collect(),
-        )
-    };
     Ok(AiHookChecks {
-        hooks,
+        hooks: user_hooks_check(report.hooks),
         activity: activity_check(report.activity),
     })
 }
 
-/// The checks of the AI hooks of each user of the machine, as root, with the
-/// setup as root as their only fix.
+/// The check of the hooks of the current user, from the hook of each agent.
+fn user_hooks_check(hooks: Vec<AgentHooks>) -> Check {
+    if hooks.is_empty() {
+        return no_agent("AI hooks");
+    }
+    let ok = hooks.iter().all(|hooks| hooks.ok);
+    let mut lines = Vec::new();
+    let mut notices = Vec::new();
+    for hooks in hooks {
+        lines.extend(hooks.lines);
+        notices.extend(hooks.notice);
+    }
+    Check::new(
+        "AI hooks",
+        ok.into(),
+        &format!("{HOOKS_DETAIL}; {VERIFY_HINT}"),
+    )
+    .with_lines(lines)
+    .with_notices(notices)
+}
+
+/// The checks of the AI hooks of each user of the machine, as root.
 fn check_each_user(command: Option<&HookCommand>) -> AiHookChecks {
     let targets = match resolve_targets(None, None) {
         Ok(targets) => targets,
@@ -107,22 +113,33 @@ fn check_each_user(command: Option<&HookCommand>) -> AiHookChecks {
             };
         }
     };
-    let mut hooks_ok = true;
-    let mut hook_lines = Vec::new();
-    let mut activity = Vec::new();
-    for target in targets {
+    each_user_checks(targets.into_iter().map(|target| {
         let read = || Ok(user_report(&target.home, None, command, ""));
         // As the user, so that a symbolic link of the user cannot make root read
         // a file that the user cannot.
-        let report: Result<UserReport, String> = match target.uid {
+        let report = match target.uid {
             #[cfg(unix)]
             Some(uid) => run_as_user(uid, &target.home, read).map_err(|error| error.to_string()),
             _ => read(),
         };
+        (target.username, report)
+    }))
+}
+
+/// The checks of the AI hooks of several users, from the name of each and its
+/// report, or why it could not be read, with the setup as root as their only fix.
+fn each_user_checks(
+    reports: impl IntoIterator<Item = (String, Result<UserReport, String>)>,
+) -> AiHookChecks {
+    let mut hooks_ok = true;
+    let mut hook_lines = Vec::new();
+    let mut notices = Vec::new();
+    let mut activity = Vec::new();
+    for (username, report) in reports {
         let report = match report {
             Ok(report) => report,
             Err(error) => {
-                let line = format!("{}: could not check ({error})", target.username);
+                let line = format!("{username}: could not check ({error})");
                 hooks_ok = false;
                 hook_lines.push(line.clone());
                 activity.push(Activity { scans: false, line });
@@ -130,15 +147,16 @@ fn check_each_user(command: Option<&HookCommand>) -> AiHookChecks {
             }
         };
         if !report.hooks.is_empty() {
-            hook_lines.push(format!("{}:", target.username));
+            hook_lines.push(format!("{username}:"));
         }
         for hooks in report.hooks {
             hooks_ok &= hooks.ok;
             hook_lines.extend(hooks.lines.iter().map(|line| format!("  {line}")));
+            notices.extend(hooks.notice.map(|notice| format!("{username}: {notice}")));
         }
         activity.extend(report.activity.into_iter().map(|agent| Activity {
             scans: agent.scans,
-            line: format!("{}: {}", target.username, agent.line),
+            line: format!("{username}: {}", agent.line),
         }));
     }
     let hooks = if hook_lines.is_empty() {
@@ -151,6 +169,7 @@ fn check_each_user(command: Option<&HookCommand>) -> AiHookChecks {
                 "run `ggshield machine setup` as root"
             })
             .with_lines(hook_lines)
+            .with_notices(notices)
     };
     AiHookChecks {
         hooks,
@@ -206,13 +225,7 @@ fn user_report(
     present.sort_by_key(|agent| agent.display_name());
     let hooks = present
         .into_iter()
-        .map(|agent| {
-            let posture = Posture::read(agent, home, project, command);
-            AgentHooks {
-                ok: posture.ok(),
-                lines: posture.lines(fix),
-            }
-        })
+        .map(|agent| Posture::read(agent, home, project, command).report(fix))
         .collect();
     UserReport { hooks, activity }
 }
@@ -227,9 +240,10 @@ struct Posture {
     project: Option<HookFileStatus>,
     /// The setting that turns every hook off, if one does.
     disabled_reason: Option<String>,
-    /// A doubt that never fails the check, such as a hook that the agent may
-    /// still need the user to approve.
-    hint: Option<String>,
+    /// Why the agent may not run the hook. It never fails the check.
+    doubt: Option<HookDoubt>,
+    /// Why the agent may ignore its managed settings. It never fails the check.
+    managed_warning: Option<String>,
 }
 
 impl Posture {
@@ -242,11 +256,19 @@ impl Posture {
         command: Option<&HookCommand>,
     ) -> Self {
         let user = agent.hook_file_status(home, command);
-        let hint = if is_managed(agent, &user) {
-            // Managed hooks run by policy: there is no approval to wait for.
+        Self::new(agent, home, project, command, user)
+    }
+
+    /// As `read`, for a hook `user` that is already read.
+    fn new(
+        agent: Agent,
+        home: &Path,
+        project: Option<&Path>,
+        command: Option<&HookCommand>,
+        user: HookFileStatus,
+    ) -> Self {
+        let managed_warning = if is_managed(agent, &user) {
             agent.managed_hooks_warning()
-        } else if user.state == HookState::Configured {
-            agent.hook_approval_hint(home)
         } else {
             None
         };
@@ -264,10 +286,41 @@ impl Posture {
         Self {
             agent,
             disabled_reason: agent.hooks_disabled_reason(home, project),
-            hint,
+            doubt: hook_doubt(agent, home, &user),
+            managed_warning,
             project: project_status,
             user,
         }
+    }
+
+    /// What the checks show of the agent. `fix` follows a hook that the settings
+    /// of the user miss.
+    fn report(&self, fix: &str) -> AgentHooks {
+        AgentHooks {
+            ok: self.ok(),
+            lines: self.lines(fix),
+            notice: self.notice(),
+        }
+    }
+
+    /// What the summary says of a hook that the agent may not run, and how to
+    /// settle it.
+    fn notice(&self) -> Option<String> {
+        let problem = match &self.doubt {
+            Some(HookDoubt::HooksOff(reason)) => format!(
+                "{reason}. Turn hooks on, open Codex and type /hooks to review the ggshield hook"
+            ),
+            Some(HookDoubt::HandlerOff) => "Codex skips the ggshield hook: it is turned off. Open \
+                                            Codex and type /hooks to review it"
+                .to_owned(),
+            Some(HookDoubt::NoApproval) => "Codex may be waiting for approval of the ggshield \
+                                            hook. Open Codex and type /hooks to review it"
+                .to_owned(),
+            None => self.managed_warning.clone()?,
+        };
+        Some(format!(
+            "{problem}, then run `ggshield machine doctor --verify codex`."
+        ))
     }
 
     /// Whether the hook is configured and not turned off.
@@ -291,7 +344,8 @@ impl Posture {
         if let Some(reason) = &self.disabled_reason {
             lines.push(format!("{}   hooks do not run: {reason}", warning_mark()));
         }
-        if let Some(hint) = &self.hint {
+        let doubt = self.doubt.as_ref().map(HookDoubt::hint);
+        if let Some(hint) = doubt.or(self.managed_warning.as_deref()) {
             lines.push(format!("{}   hint: {hint}", warning_mark()));
         }
         if let Some(project) = &self.project {
@@ -308,6 +362,15 @@ impl Posture {
         }
         lines
     }
+}
+
+/// Why `agent` may not run its hook `user`, if it is configured. A managed hook
+/// runs by policy: there is no approval to wait for.
+fn hook_doubt(agent: Agent, home: &Path, user: &HookFileStatus) -> Option<HookDoubt> {
+    if is_managed(agent, user) || user.state != HookState::Configured {
+        return None;
+    }
+    agent.hook_doubt(home)
 }
 
 fn warning_mark() -> String {
@@ -434,10 +497,11 @@ mod tests {
     use std::path::PathBuf;
 
     use anstream::adapter::strip_str;
+    use tempfile::tempdir;
     use yare::parameterized;
 
     use super::*;
-    use crate::subcommands::machine::doctor::in_home;
+    use crate::subcommands::machine::doctor::{in_home, render};
 
     /// GIVEN a home where the Grok Build CLI is the only agent
     /// WHEN its hook is read, before and after the setup installs it
@@ -528,6 +592,122 @@ mod tests {
         assert_eq!(
             describe_hook_file(&status(state, missing, foreign), "fix"),
             expected
+        );
+    }
+
+    /// The summary of the checks of the hooks of `posture`, for the current user,
+    /// then for the user `alice` of a machine checked as root.
+    fn summaries(posture: &Posture) -> [String; 2] {
+        let summary = |hooks: Check| {
+            assert_eq!(hooks.outcome, Outcome::Passed);
+            let text = strip_str(&render(&[hooks])).to_string();
+            text.split_once("\n\n").expect("a summary").1.to_owned()
+        };
+        let report = UserReport {
+            hooks: vec![posture.report("")],
+            activity: Vec::new(),
+        };
+        [
+            summary(user_hooks_check(vec![posture.report("")])),
+            summary(each_user_checks([("alice".to_owned(), Ok(report))]).hooks),
+        ]
+    }
+
+    /// The Codex hook in the settings of the user of `home`, with an approval of
+    /// each handler that holds the lines `approval`, if any.
+    fn codex_posture(home: &Path, approval: Option<&str>, managed: bool) -> Posture {
+        let executable = home.join("ggshield");
+        write(&executable, "").expect("the executable is written");
+        Agent::Codex
+            .install_global_hooks(home, &HookCommand::new(&executable))
+            .expect("the install succeeds");
+        let hooks = Agent::Codex.global_settings_path(home);
+        if let Some(approval) = approval {
+            let config: String = ["pre_tool_use", "post_tool_use", "user_prompt_submit"]
+                .iter()
+                .map(|event| {
+                    format!(
+                        "[hooks.state.'{}:{event}:0:0']\n{approval}\n",
+                        hooks.display()
+                    )
+                })
+                .collect();
+            write(hooks.with_file_name("config.toml"), config).expect("the config is written");
+        }
+        let mut user = status(HookState::Configured, &[], &[]);
+        user.path = if managed {
+            Agent::Codex
+                .managed_settings_path()
+                .expect("Codex has managed settings")
+        } else {
+            hooks
+        };
+        Posture::new(Agent::Codex, home, None, None, user)
+    }
+
+    /// GIVEN the configured hook of Codex, in the settings of the user or managed,
+    /// and what `config.toml` records of its handlers
+    /// WHEN the hooks are checked, for the current user and as root
+    /// THEN the check passes, and the summary tells a hook turned off from one
+    /// that may wait for approval, says nothing of an approved or managed one,
+    /// and names the user as root.
+    #[parameterized(
+        turned_off = {
+            Some("trusted_hash = 'sha256:00'\nenabled = false"),
+            false,
+            Some("Codex skips the ggshield hook: it is turned off.")
+        },
+        inconclusive = {
+            None,
+            false,
+            Some("Codex may be waiting for approval of the ggshield hook.")
+        },
+        without_a_trusted_hash = {
+            Some("enabled = true"),
+            false,
+            Some("Codex may be waiting for approval of the ggshield hook.")
+        },
+        trusted = { Some("trusted_hash = 'sha256:00'"), false, None },
+        managed = { None, true, None },
+    )]
+    fn the_summary_of_the_codex_approval(
+        approval: Option<&str>,
+        managed: bool,
+        expected: Option<&str>,
+    ) {
+        let home = tempdir().expect("a temporary folder");
+        let mut posture = codex_posture(home.path(), approval, managed);
+        // It depends on the Codex of the machine that runs the test.
+        posture.managed_warning = None;
+
+        let summaries = summaries(&posture);
+
+        let expected = ["", "alice: "].map(|user| match expected {
+            None => "This machine is correctly set up.".to_owned(),
+            Some(problem) => format!(
+                "This machine is correctly set up, except for the Codex hook.\n{user}{problem} \
+                 Open Codex and type /hooks to review it, then run `ggshield machine doctor \
+                 --verify codex`."
+            ),
+        });
+        assert_eq!(summaries, expected);
+    }
+
+    /// GIVEN a managed hook, and a Codex too old to read it
+    /// WHEN the hooks are checked
+    /// THEN the check passes, and the summary asks to upgrade Codex.
+    #[test]
+    fn the_summary_of_an_ignored_managed_hook() {
+        let home = tempdir().expect("a temporary folder");
+        let mut posture = codex_posture(home.path(), None, true);
+        posture.managed_warning = Some("upgrade Codex".to_owned());
+
+        let [current, _] = summaries(&posture);
+
+        assert_eq!(
+            current,
+            "This machine is correctly set up, except for the Codex hook.\nupgrade Codex, then \
+             run `ggshield machine doctor --verify codex`."
         );
     }
 
