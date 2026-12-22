@@ -1,1 +1,2 @@
-Error: Could not perform the requested action: no more API calls available.
+Error: some content could not be scanned:
+  the GitGuardian quota is used up: no more API calls available

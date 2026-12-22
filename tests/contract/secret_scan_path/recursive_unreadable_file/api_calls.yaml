@@ -58,3 +58,28 @@ calls:
       hook:\n    https://docs.gitguardian.com/ggshield-docs/integrations/git-hooks/pre-commit\n\n> [Apply
       with caution] If you want to bypass ggshield (false positive or other reason), run:\n\n    git push
       -o breakglass"}}'
+- request:
+    method: POST
+    uri: /v1/multiscan?all_secrets=True
+    headers:
+      Authorization: Token {{api_key}}
+      Content-Type: application/json
+      GGShield-Command-Id: '*'
+      GGShield-Command-Path: ggshield secret scan path
+      GGShield-Machine-Hostname: null
+      GGShield-Machine-Id: '*'
+      GGShield-Machine-Username: '*'
+      GGShield-OS-Name: '*'
+      GGShield-OS-Version: '*'
+      GGShield-Repository-URL: null
+      GGShield-Version: '*'
+      User-Agent: '*'
+      mode: path
+    body: '[{"filename": "{{work}}/src/notes.txt", "document": "Release notes\n\nNothing to report.\n", "location": null}]'
+  response:
+    status: 200
+    headers:
+      Content-Type: application/json
+      x-app-version: v0.0.0-test
+      x-secrets-engine-version: 0.0.0-test
+    body: '[{"policy_break_count": 0, "policies": ["Secrets detection"], "policy_breaks": [], "is_diff": false}]'

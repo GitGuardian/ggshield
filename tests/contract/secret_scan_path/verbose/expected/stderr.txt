@@ -1,5 +1,4 @@
 Files to scan
 -------------
 - {{work}}/config.env
-Starting scan
--------------
+Scanned {{work}}/config.env

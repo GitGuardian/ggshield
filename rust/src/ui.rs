@@ -103,6 +103,25 @@ impl Ui {
         }
     }
 
+    /// Asks `question` on stderr and returns whether the answer on stdin is yes. An
+    /// empty answer and the end of the input are a no. Any other answer than yes or
+    /// no is asked again.
+    pub fn confirm(&self, question: &str) -> IoResult<bool> {
+        loop {
+            let line = self.bars.suspend(|| {
+                eprint!("{question} [y/N]: ");
+                stderr().flush()?;
+                prompt::read_line(&mut stdin().lock())
+            })?;
+            let answer = line.unwrap_or_default().trim().to_lowercase();
+            match answer.as_str() {
+                "y" | "yes" => return Ok(true),
+                "" | "n" | "no" => return Ok(false),
+                _ => self.error("invalid input"),
+            }
+        }
+    }
+
     /// Returns a progress bar for `total` steps, or a count of steps when the total
     /// is unknown.
     pub fn progress(&self, total: Option<usize>) -> Progress {

@@ -3,9 +3,12 @@ pub mod ci;
 pub mod commit_range;
 pub mod config;
 pub mod docset;
+pub mod path;
 pub mod pre_commit;
 pub mod pre_push;
 pub mod pre_receive;
+mod repository_metadata;
+mod wildcards;
 
 use clap::{ArgMatches, Args, Subcommand};
 
@@ -17,6 +20,7 @@ use crate::subcommands::build_config_and_services;
 use crate::subcommands::secret::scan::ci::SecretScanCiArgs;
 use crate::subcommands::secret::scan::config::SecretScanArgs;
 use crate::subcommands::secret::scan::docset::SecretScanDocsetArgs;
+use crate::subcommands::secret::scan::path::SecretScanPathArgs;
 use crate::subcommands::secret::scan::pre_commit::SecretScanPreCommitArgs;
 use crate::subcommands::secret::scan::pre_push::SecretScanPrePushArgs;
 use crate::subcommands::secret::scan::pre_receive::SecretScanPreReceiveArgs;
@@ -46,6 +50,7 @@ pub enum SecretScanSubcommand {
     ///
     /// [1]: https://docs.gitguardian.com/ggshield-docs/integrations/other-data-sources/other-data-sources
     Docset(SecretScanDocsetArgs),
+    Path(SecretScanPathArgs),
     PreCommit(SecretScanPreCommitArgs),
     PrePush(SecretScanPrePushArgs),
     PreReceive(SecretScanPreReceiveArgs),
@@ -64,7 +69,9 @@ pub fn run(
     };
     let policy = match &command.command {
         SecretScanSubcommand::Ci(args) => args.fail_on_server_error.exit_code_policy(&sources),
-        SecretScanSubcommand::Docset(_) => ExitCodePolicy::new(&sources),
+        SecretScanSubcommand::Docset(_) | SecretScanSubcommand::Path(_) => {
+            ExitCodePolicy::new(&sources)
+        }
         SecretScanSubcommand::PreCommit(args) => {
             args.fail_on_server_error.exit_code_policy(&sources)
         }
@@ -112,6 +119,9 @@ fn run_command(
         ),
         SecretScanSubcommand::Docset(args) => {
             docset::run(args, scan_args, sources, config, &services, command_info)
+        }
+        SecretScanSubcommand::Path(args) => {
+            path::run(args, scan_args, sources, config, &services, command_info)
         }
         SecretScanSubcommand::PreCommit(args) => pre_commit::run(
             args,

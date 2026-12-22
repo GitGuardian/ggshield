@@ -1,2 +1,2 @@
-Error: [Errno 13] Permission denied: '{{tmp}}/locked.txt'
-Re-run the command with --verbose to get a stack trace.
+Error: ggshield could not read the input: Permission denied (os error 13)
+  {{tmp}}/locked.txt

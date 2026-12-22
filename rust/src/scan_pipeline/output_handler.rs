@@ -83,7 +83,7 @@ pub fn output_handlers<'ui, I: ScanInput>(
         ProgressOutputHandler::new(ui, input.total()),
         (
             LastFoundSecretsOutputHandler::default(),
-            report_output_handler::<I>(secret_config, command_id),
+            report_output_handler(secret_config, command_id, input),
         ),
     )
 }
@@ -106,7 +106,7 @@ pub fn read_only_output_handlers<'ui, I: ScanInput>(
         ProgressOutputHandler::new(ui, input.total()),
         (
             ReadOnlyLastFoundSecretsOutputHandler,
-            report_output_handler::<I>(secret_config, command_id),
+            report_output_handler(secret_config, command_id, input),
         ),
     )
 }
@@ -136,17 +136,18 @@ pub fn gitlab_webui_output_handlers<'ui, I: ScanInput>(
     )
 }
 
-/// Returns the handler that writes the report of a scan of `I` in the output format
-/// of `secret_config`.
+/// Returns the handler that writes the report of a scan of `input` by the command
+/// `command_id` in the output format of `secret_config`.
 fn report_output_handler<I: ScanInput>(
     secret_config: &SecretScanConfig,
     command_id: Uuid,
+    input: &I,
 ) -> ReportOutputHandler {
     match secret_config.output_format {
         OutputFormat::Text => ReportOutputHandler::Text(TextOutputHandler::new(secret_config)),
         OutputFormat::Json => ReportOutputHandler::Json(JsonOutputHandler::new(
             secret_config,
-            command_id,
+            input.report_id().unwrap_or_else(|| command_id.to_string()),
             I::SCAN_TYPE,
         )),
         OutputFormat::Sarif => ReportOutputHandler::Sarif(SarifOutputHandler::new(secret_config)),

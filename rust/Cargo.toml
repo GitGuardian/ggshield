@@ -67,6 +67,9 @@ indicatif = "0.18.6"
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", default-features = false, features = ["fmt", "std", "tracing-log"] }
 indexmap = "2.14.0"
+# The encoding of files that are not UTF-8.
+chardetng = "1.0.0"
+encoding_rs = "0.8.44"
 # Hidden prompts on the terminal (/dev/tty, or CONIN$ and CONOUT$ on Windows),
 # as Python's getpass reads them.
 rpassword = "7.5"

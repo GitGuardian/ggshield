@@ -1,2 +1,1 @@
-Error: [Errno 13] Permission denied: '{{work}}/src/locked.txt'
-Re-run the command with --verbose to get a stack trace.
+Skipped file://{{work}}/src/locked.txt: Permission denied (os error 13)

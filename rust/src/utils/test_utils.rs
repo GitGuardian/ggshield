@@ -76,6 +76,7 @@ pub fn scanned(name: &str, secrets: Vec<Secret>) -> Scanned {
         origin: Origin {
             name: name.to_string(),
             path: None,
+            on_disk: false,
             scan: ReportScan::Command,
             mode: None,
         },
