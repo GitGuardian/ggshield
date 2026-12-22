@@ -10,8 +10,10 @@
 
 work, home, config and data are tracked: a test seeds them from its input
 folders of the same name, and what the command writes there is recorded under
-expected/files/<folder>/<path>. The cache is not: the harness writes there
-itself (update_check.yaml) and ggshield keeps run-specific caches.
+expected/files/<folder>/<path>. The cache is not, but for the folders in
+TRACKED_CACHE_FOLDERS: the harness writes there itself (update_check.yaml) and
+ggshield keeps run-specific caches. A test may seed it from its cache/ folder
+(the layers `secret scan docker` already scanned).
 
 The command runs with umask 022, so file modes are the same on every machine.
 Not checked on Windows (no POSIX modes). On Windows, only the user, SYSTEM and
@@ -36,6 +38,11 @@ from .files import decode_text, write_utf8
 
 
 TRACKED_FOLDERS = ("work", "home", "config", "data")
+
+# Folders of the cache whose files are compared like those of TRACKED_FOLDERS,
+# as cache/<path>: what ggshield keeps between runs, which a port must read and
+# write the same way (docker/: the layers already scanned)
+TRACKED_CACHE_FOLDERS = ("docker",)
 
 # The file of logged-in instances, in the config folder
 AUTH_CONFIG = "auth_config.yaml"
@@ -107,7 +114,7 @@ class Sandbox:
         config/auth_config.yaml is written as ggshield writes it, with mode
         0600 and the line endings of the platform (CRLF on Windows): a command
         that writes it back unchanged does not change it."""
-        for name, destination in self.tracked().items():
+        for name, destination in {**self.tracked(), "cache": self.cache}.items():
             source = test_folder / name
             if not source.is_dir():
                 continue
@@ -152,6 +159,14 @@ class Sandbox:
                     continue
                 if path.is_file() and _is_tracked(relative):
                     files[f"{name}/{relative}"] = (
+                        path.read_bytes(),
+                        stat.S_IMODE(path.stat().st_mode),
+                    )
+        for folder in TRACKED_CACHE_FOLDERS:
+            for path in (self.cache / folder).rglob("*"):
+                if path.is_file() and not path.is_symlink():
+                    relative = path.relative_to(self.cache).as_posix()
+                    files[f"cache/{relative}"] = (
                         path.read_bytes(),
                         stat.S_IMODE(path.stat().st_mode),
                     )

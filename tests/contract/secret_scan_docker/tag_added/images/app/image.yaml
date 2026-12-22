@@ -1,0 +1,4 @@
+tag: ggshield-contract/tag-added:latest
+history:
+  - created_by: COPY app /app # buildkit
+    layer: app

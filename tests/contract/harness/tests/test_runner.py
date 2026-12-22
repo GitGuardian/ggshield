@@ -8,7 +8,7 @@ import pytest
 
 from tests.contract.harness.api_calls import Call, Request, Response
 from tests.contract.harness.mock_server import ReplayMockServer
-from tests.contract.harness.runner import SetupError, run
+from tests.contract.harness.runner import SetupError, collapse_temporary_folders, run
 from tests.contract.harness.sandbox import CHECKS_PERMISSIONS
 from tests.contract.harness.spec import Spec
 
@@ -316,3 +316,20 @@ def test_unreadable_file_is_reported_by_name(tmp_path: Path) -> None:
             ReplayMockServer([]),
             tmp_path / "sandbox",
         )
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["{{tmp}}/tmpzu_pym74ggshield/archive.tar", "{{tmp}}/.tmpAb12Cd/archive.tar"],
+)
+def test_temporary_folder_of_the_command_becomes_a_placeholder(path: str) -> None:
+    assert (
+        collapse_temporary_folders(f'"id": "{path}"')
+        == '"id": "{{tmp}}/{{temporary_folder}}/archive.tar"'
+    )
+
+
+def test_other_folders_of_tmp_are_kept() -> None:
+    assert (
+        collapse_temporary_folders("{{tmp}}/images/app.tar") == "{{tmp}}/images/app.tar"
+    )

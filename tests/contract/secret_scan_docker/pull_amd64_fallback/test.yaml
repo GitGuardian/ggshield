@@ -1,0 +1,9 @@
+# The image is not on the machine and the pull fails: ggshield pulls it
+# again for linux/amd64, which works, then saves it. The pulls are faked
+# (work/bin/docker).
+requires_docker: true
+env:
+  PATH: '{{work}}/bin:{{path}}'
+skip_on_windows: the docker stub in work/bin is a shell script
+command:
+  [secret, scan, docker, 'ggshield-contract/pull-amd64-fallback:{{run_id}}']

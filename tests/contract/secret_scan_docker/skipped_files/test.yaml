@@ -1,0 +1,7 @@
+# Files of a scanned layer that are not sent: under a banned folder
+# (usr/lib/), with a binary extension (.png), and empty. Only app/config.env
+# is scanned.
+requires_docker: true
+setup:
+  - [docker, load, -q, -i, '{{tmp}}/images/app.tar']
+command: [secret, scan, docker, 'ggshield-contract/skipped-files:v1']

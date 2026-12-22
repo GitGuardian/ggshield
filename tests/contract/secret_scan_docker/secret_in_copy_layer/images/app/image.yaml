@@ -1,0 +1,4 @@
+tag: ggshield-contract/secret-in-copy-layer:v1
+history:
+  - created_by: COPY app /app # buildkit
+    layer: app

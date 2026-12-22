@@ -1,0 +1,9 @@
+exit_code: 1
+stdout: full
+stderr: full
+files:
+  work/.cache_ggshield: full
+  work/docker_calls.txt: full
+file_modes:
+  work/.cache_ggshield: '0600'
+  work/docker_calls.txt: '0644'

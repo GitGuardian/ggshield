@@ -1,0 +1,3 @@
+save ggshield-contract/image-not-found:{{run_id}}
+pull ggshield-contract/image-not-found:{{run_id}}
+pull ggshield-contract/image-not-found:{{run_id}} --platform=linux/amd64

@@ -1,0 +1,2 @@
+# No image name: a usage error.
+command: [secret, scan, docker]

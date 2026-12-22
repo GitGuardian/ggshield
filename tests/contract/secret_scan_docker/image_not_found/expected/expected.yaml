@@ -1,0 +1,7 @@
+exit_code: 2
+stdout: full
+stderr: full
+files:
+  work/docker_calls.txt: full
+file_modes:
+  work/docker_calls.txt: '0644'

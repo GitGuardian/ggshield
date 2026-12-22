@@ -1,0 +1,12 @@
+# The first layer was scanned by an earlier run and had no secret: its ID is in
+# the cache of this secrets engine version (cache/docker/0.0.0-test.json), so
+# it is skipped. The second one is scanned; it has a secret, so it is not
+# added to the cache.
+# api_calls.yaml is hand-written: recorded without the cache, then the call of
+# the skipped layer removed. A recording against the real API names the cache
+# after the real engine version, so nothing would be skipped.
+record_api: false
+requires_docker: true
+setup:
+  - [docker, load, -q, -i, '{{tmp}}/images/app.tar']
+command: [secret, scan, docker, 'ggshield-contract/layer-already-scanned:v1']

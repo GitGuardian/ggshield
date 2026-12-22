@@ -1,0 +1,6 @@
+# A secret in an ENV instruction is in the image config, which is scanned
+# as a whole ("Dockerfile or build-args").
+requires_docker: true
+setup:
+  - [docker, load, -q, -i, '{{tmp}}/images/app.tar']
+command: [secret, scan, docker, 'ggshield-contract/secret-in-env:v1']

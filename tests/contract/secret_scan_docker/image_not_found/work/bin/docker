@@ -1,0 +1,13 @@
+#!/bin/sh
+# Stands in for docker on PATH. Fakes `docker pull`, which would need a
+# registry, and hands every other command to the real docker. Each call is
+# logged, without the random archive path of `save -o`.
+case "$1" in
+  save) echo "save $2" >> '{{work}}/docker_calls.txt' ;;
+  pull)
+    echo "$*" >> '{{work}}/docker_calls.txt'
+    echo 'Error response from daemon: pull access denied, repository does not exist' >&2
+    exit 1
+    ;;
+esac
+exec '{{docker}}' "$@"

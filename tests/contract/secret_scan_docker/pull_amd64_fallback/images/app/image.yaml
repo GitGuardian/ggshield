@@ -1,0 +1,4 @@
+tag: ggshield-contract/pull-amd64-fallback:{{run_id}}
+history:
+  - created_by: COPY app /app # buildkit
+    layer: app

@@ -1,0 +1,6 @@
+# Only layers made by COPY or ADD are scanned: the secret in the RUN layer
+# is not sent, and the ADD layer holds none.
+requires_docker: true
+setup:
+  - [docker, load, -q, -i, '{{tmp}}/images/app.tar']
+command: [secret, scan, docker, 'ggshield-contract/run-layer-not-scanned:v1']

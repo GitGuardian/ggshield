@@ -289,3 +289,29 @@ def test_fifo_is_left_out_of_the_snapshot(tmp_path: Path) -> None:
     os.mkfifo(sandbox.work / "pipe")
 
     assert not any(key.startswith("work/") for key in sandbox.snapshot())
+
+
+def test_docker_layer_cache_is_seeded_and_reported(tmp_path: Path) -> None:
+    """
+    GIVEN a test with a cache/ folder holding the docker layer cache
+    WHEN the sandbox is seeded and the command updates that cache
+    THEN the seeded file is in the cache, and its change is reported as
+    cache/<path>, unlike other files of the cache
+    """
+    seeded = tmp_path / "test" / "cache" / "docker"
+    seeded.mkdir(parents=True)
+    (seeded / "0.0.0-test.json").write_text('["sha256:aa"]')
+    sandbox = Sandbox.create(tmp_path / "sandbox")
+    sandbox.seed(tmp_path / "test", Placeholders({}).expand)
+    before = sandbox.snapshot()
+
+    (sandbox.cache / "docker" / "0.0.0-test.json").write_text(
+        '["sha256:aa", "sha256:bb"]'
+    )
+    (sandbox.cache / "other.json").write_text("ignored")
+    written, deleted = changes(before, sandbox.snapshot())
+
+    assert {key: data for key, (data, _) in written.items()} == {
+        "cache/docker/0.0.0-test.json": b'["sha256:aa", "sha256:bb"]'
+    }
+    assert deleted == []

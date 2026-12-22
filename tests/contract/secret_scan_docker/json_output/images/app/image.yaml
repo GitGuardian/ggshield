@@ -1,0 +1,4 @@
+tag: ggshield-contract/json-output:v1
+history:
+  - created_by: COPY app /app # buildkit
+    layer: app

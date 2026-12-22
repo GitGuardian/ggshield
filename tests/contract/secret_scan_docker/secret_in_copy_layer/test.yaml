@@ -1,0 +1,5 @@
+# A secret in a file a COPY layer adds is found, under the layer's ID.
+requires_docker: true
+setup:
+  - [docker, load, -q, -i, '{{tmp}}/images/app.tar']
+command: [secret, scan, docker, 'ggshield-contract/secret-in-copy-layer:v1']

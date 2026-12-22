@@ -1,0 +1,5 @@
+# A secret found in a layer, as JSON.
+requires_docker: true
+setup:
+  - [docker, load, -q, -i, '{{tmp}}/images/app.tar']
+command: [secret, scan, docker, --json, 'ggshield-contract/json-output:v1']
