@@ -1,2 +1,2 @@
-# A cache with an empty list of secrets: no secret is added, and the local config is written back.
+# A cache with an empty list of secrets: no secret is added. Rust writes the local config back with the same bytes, so no written file is recorded. Python sorts the keys.
 command: [secret, ignore, --last-found]

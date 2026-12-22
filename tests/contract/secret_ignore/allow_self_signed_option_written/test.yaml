@@ -1,4 +1,4 @@
-# Records current behavior that is not intended: the deprecated --allow-self-signed prints a warning and is written to the local config as insecure: true.
+# The deprecated --allow-self-signed prints a warning. Rust does not write it to the local config. Python writes insecure: true.
 command:
   [
     secret,

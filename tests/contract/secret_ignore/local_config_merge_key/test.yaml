@@ -1,0 +1,9 @@
+# The local config has YAML merge keys: their settings are kept in the file. Rust prints `Warning: {{work}}/.gitguardian.yaml: Unrecognized key in config: <<`, and Python prints nothing. stderr may hold warnings only.
+command:
+  [
+    secret,
+    ignore,
+    db081e924305a4349f649e6a7451c8aa87d31b2b3871759be4c8d8a5a490ee4d,
+    --name,
+    test key,
+  ]

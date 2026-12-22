@@ -1,4 +1,6 @@
-exit_code: 1
+exit_code:
+- 128
+- 1
 stdout: full
 stderr:
   contains:

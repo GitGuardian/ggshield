@@ -1,17 +1,58 @@
 use std::collections::HashSet;
 use std::io::ErrorKind;
-use std::path::{Path, absolute};
+use std::path::{Path, PathBuf, absolute};
 
 use gg_fs::locations::project_root;
 use gg_fs::{WriteOptions, read_to_string, write_with};
-use serde_json::json;
+use serde::Deserialize;
+use serde_json::{from_str, json};
+use serde_yaml_ng::Mapping;
 use tracing::warn;
 
-use crate::error::Error;
-use crate::scan_pipeline::{IgnoredMatch, OutputHandler, ScanEvent, Summary};
+use crate::error::{Cause, Error};
+use crate::scan_pipeline::{IgnoredMatch, IgnoredMatchEntry, OutputHandler, ScanEvent, Summary};
 
 /// The file in the current directory that lists the secrets found by the last scan.
 const LAST_FOUND_SECRETS_PATH: &str = ".cache_ggshield";
+
+/// The content of `.cache_ggshield`.
+#[derive(Debug, Default, Deserialize)]
+pub struct LastFoundSecrets {
+    /// The secrets found by the last scan.
+    #[serde(default, rename = "last_found_secrets")]
+    pub secrets: Vec<IgnoredMatchEntry>,
+    /// The other keys of the file.
+    #[serde(flatten)]
+    pub unknown_keys: Mapping,
+}
+
+impl LastFoundSecrets {
+    /// Reads `.cache_ggshield` in the current directory. A file that is missing, empty
+    /// or not a regular file, or that the user may not read, holds no secrets.
+    pub fn read() -> Result<Self, Error> {
+        if !Path::new(LAST_FOUND_SECRETS_PATH).is_file() {
+            return Ok(Self::default());
+        }
+        let text = match read_to_string(LAST_FOUND_SECRETS_PATH) {
+            Ok(text) => text,
+            Err(error) if error.kind() == ErrorKind::PermissionDenied => {
+                warn!("the last found secrets could not be read: {error}");
+                return Ok(Self::default());
+            }
+            Err(error) => return Err(error.into()),
+        };
+        if text.is_empty() {
+            return Ok(Self::default());
+        }
+        from_str(&text).map_err(|source| {
+            Cause::InvalidJson {
+                path: PathBuf::from(LAST_FOUND_SECRETS_PATH),
+                source,
+            }
+            .into()
+        })
+    }
+}
 
 /// Lists the secrets found by a scan in `.cache_ggshield`, each hash once. A scan
 /// without secrets leaves the file unchanged, and a failed write is logged only.
@@ -74,7 +115,7 @@ impl OutputHandler for ReadOnlyLastFoundSecretsOutputHandler {
 
 /// Adds `.cache_ggshield` to `.gitignore` if an earlier scan wrote it. A failed
 /// write is logged only.
-fn add_earlier_file_to_gitignore() {
+pub fn add_earlier_file_to_gitignore() {
     if Path::new(LAST_FOUND_SECRETS_PATH).is_file()
         && let Err(error) = add_to_gitignore()
     {

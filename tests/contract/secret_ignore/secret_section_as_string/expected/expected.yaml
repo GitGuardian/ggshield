@@ -1,0 +1,5 @@
+exit_code: 128
+stdout: full
+stderr:
+  contains:
+  - secret in {{work}}/.gitguardian.yaml

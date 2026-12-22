@@ -1,6 +1,7 @@
-exit_code: 1
+exit_code: 0
 stdout: full
-stderr:
-  contains:
-  - auth_config.yaml
-  - not a valid YAML file
+stderr: full
+files:
+  work/.gitguardian.yaml: data
+file_modes:
+  work/.gitguardian.yaml: '0644'

@@ -1,4 +1,4 @@
-# Records current behavior that is not intended: the top-level --insecure is written to the local config as insecure: true.
+# The top-level --insecure is not written to the local config by Rust. Python writes insecure: true.
 command:
   [
     --insecure,

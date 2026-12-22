@@ -290,19 +290,8 @@ impl Config {
 
         let logging = Logging::load(sources)?;
 
-        let mut insecure = sources.flag(
-            Setting::new()
-                .option("insecure")
-                .key("insecure")
-                .default_value(false),
-        );
-        let allow_self_signed = sources.flag(Setting::new().option("allow_self_signed"));
-        if allow_self_signed.value() == Some(&true) {
-            insecure.push(CommandArg(true));
-            warnings.push(
-                "The --allow-self-signed option is deprecated. Use --insecure instead.".to_owned(),
-            );
-        }
+        let ResolvedInsecure { insecure, warning } = resolve_insecure(sources);
+        warnings.extend(warning);
 
         let mut ca_bundle =
             non_empty(sources.setting(Setting::new().variable("REQUESTS_CA_BUNDLE"))?);
@@ -347,6 +336,37 @@ impl Config {
             user_agent,
         };
         Ok((config, warnings))
+    }
+}
+
+/// The `insecure` setting, and what the user should know about how it was given.
+pub struct ResolvedInsecure {
+    /// Whether ggshield skips the verification of TLS certificates.
+    pub insecure: ConfigParameter<bool, HasDefault>,
+    /// A warning if the deprecated `--allow-self-signed` is given.
+    pub warning: Option<String>,
+}
+
+/// Returns the `insecure` setting of `sources`.
+pub fn resolve_insecure(sources: &Sources) -> ResolvedInsecure {
+    let mut insecure = sources.flag(
+        Setting::new()
+            .option("insecure")
+            .key("insecure")
+            .default_value(false),
+    );
+    let allow_self_signed = sources.flag(Setting::new().option("allow_self_signed"));
+    if allow_self_signed.value() != Some(&true) {
+        return ResolvedInsecure {
+            insecure,
+            warning: None,
+        };
+    }
+    insecure.push(CommandArg(true));
+    let warning = "The --allow-self-signed option is deprecated. Use --insecure instead.";
+    ResolvedInsecure {
+        insecure,
+        warning: Some(warning.to_owned()),
     }
 }
 

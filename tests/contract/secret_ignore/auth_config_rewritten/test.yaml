@@ -1,4 +1,4 @@
-# Records current behavior that is not intended: the command saves auth_config.yaml with the user config, though it does not use it. A logged-in instance is written back.
+# auth_config.yaml holds a logged-in instance. Rust leaves the file alone: the command does not use it. Python writes it back.
 command:
   [
     secret,

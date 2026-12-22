@@ -2,19 +2,22 @@
 //! This reads both project as well as user-scoped configuration files.
 use std::collections::BTreeSet;
 use std::env::current_dir;
+use std::io::ErrorKind;
+use std::mem::take;
 use std::path::{Path, PathBuf};
 
 use gg_fs::locations::{Dir, Locations, project_root};
-use gg_fs::{WriteOptions, read_to_string, write_with};
+use gg_fs::{Access, File, OpenOptions, WriteOptions, read_to_string, write_with};
+use serde::Deserialize;
 use serde::de::DeserializeOwned;
-use serde_yaml_ng::{Mapping, Value, from_str, from_value, to_string};
+use serde_yaml_ng::{Error as YamlError, Mapping, Value, from_str, from_value, to_string};
 
 use crate::config::{ConfigError, WrittenApiUrl};
 use crate::error::Error;
 
 const FILE_NAMES: [&str; 3] = [".gitguardian", ".gitguardian.yml", ".gitguardian.yaml"];
 
-/// The name of a new global config file.
+/// The name of a new config file.
 const DEFAULT_FILE_NAME: &str = ".gitguardian.yaml";
 
 /// The keys that a version 2 config file can hold at its root.
@@ -83,16 +86,55 @@ impl ConfigFile {
     /// Reads the config file at `path` as a version 2 config. A version 1 file is
     /// converted, and any other version is refused.
     pub fn read(path: PathBuf) -> Result<Self, Error> {
-        let text = read_to_string(&path)?;
-        match from_str(&text) {
-            Ok(content) => Self {
-                path,
-                content,
-                warnings: Vec::new(),
-            }
-            .check_version(),
-            Err(source) => Err(ConfigError::Parse { path, source }.into()),
+        Self::read_unconverted(path)?.check_version()
+    }
+
+    /// Reads the config file at `path` as `read` does, to change and save it. The
+    /// settings of a YAML merge key (`<<`) replace the key, so that `save` keeps them.
+    /// Fails if the root or `secret` is neither a mapping nor empty, because `set`
+    /// would replace its value.
+    pub fn read_to_change(path: PathBuf) -> Result<Self, Error> {
+        let mut file = Self::read_unconverted(path)?;
+        if let Err(source) = file.content.apply_merge() {
+            return Err(file.parse_error(source));
         }
+        file.check_mapping(&file.content)?;
+        let file = file.check_version()?;
+        if let Some(secret) = file.get("secret") {
+            file.check_mapping(secret)
+                .map_err(|error| error.context(file.location("secret")))?;
+        }
+        Ok(file)
+    }
+
+    /// Reads the config file at `path` in the version it is written in.
+    fn read_unconverted(path: PathBuf) -> Result<Self, Error> {
+        let text = read_to_string(&path)?;
+        let mut file = Self::new(path);
+        match from_str(&text) {
+            Ok(content) => {
+                file.content = content;
+                Ok(file)
+            }
+            Err(source) => Err(file.parse_error(source)),
+        }
+    }
+
+    /// Fails if `value`, a value of the file, is neither a mapping nor empty.
+    fn check_mapping(&self, value: &Value) -> Result<(), Error> {
+        match Option::<Mapping>::deserialize(value) {
+            Ok(_) => Ok(()),
+            Err(source) => Err(self.parse_error(source)),
+        }
+    }
+
+    /// Returns `source` as an error that names the file.
+    fn parse_error(&self, source: YamlError) -> Error {
+        ConfigError::Parse {
+            path: self.path.clone(),
+            source,
+        }
+        .into()
     }
 
     pub fn text(&self, key: &str) -> Option<String> {
@@ -158,30 +200,46 @@ impl ConfigFile {
         let home = Locations::current().dir(Dir::Home)?;
         match find_config_file(&home) {
             Some(path) => Self::read(path),
-            None => Ok(Self {
-                path: home.join(DEFAULT_FILE_NAME),
-                content: Value::Null,
-                warnings: Vec::new(),
-            }),
+            None => Ok(Self::new(home.join(DEFAULT_FILE_NAME))),
         }
     }
 
-    /// Sets the root key `key` to `value`. The key replaces the same key written with
-    /// dashes.
+    /// Returns a file without settings at `path`, which is not written yet.
+    fn new(path: PathBuf) -> Self {
+        Self {
+            path,
+            content: Value::Null,
+            warnings: Vec::new(),
+        }
+    }
+
+    /// Returns an empty `.gitguardian.yaml`, which is not written yet, at the root of
+    /// the repository, or in the current directory outside a repository.
+    pub fn new_local() -> Self {
+        let root = current_dir()
+            .ok()
+            .and_then(|directory| project_root(&directory).filter(|root| *root != directory));
+        Self::new(root.unwrap_or_default().join(DEFAULT_FILE_NAME))
+    }
+
+    /// The path that the file is read from and saved to. It is relative for a file of
+    /// `new_local` in the current directory.
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// Sets `key` to `value`. A key of a mapping is written after the name of the
+    /// mapping and a dot, such as `secret.ignored_matches`. The key replaces the same
+    /// key written with dashes.
     pub fn set(&mut self, key: &str, value: Value) {
-        if !self.content.is_mapping() {
-            self.content = Value::Mapping(Mapping::new());
-        }
-        if let Some(root) = self.content.as_mapping_mut() {
-            remove(root, key);
-            root.insert(key.into(), value);
-        }
+        self.content = with_value(take(&mut self.content), key, value);
     }
 
     /// Writes the file as a version 2 config. Keys that a version 2 file cannot hold
     /// are left out, as is a `secret` mapping left empty, and keys with dashes are
-    /// written with underscores. A symbolic link is followed. A replaced file keeps
-    /// its owner and group where the process may set them.
+    /// written with underscores. A symbolic link is followed. A read-only file is an
+    /// error. An existing file is replaced, so that a save that fails leaves it intact.
+    /// It is overwritten in place only if its directory does not let it be replaced.
     ///
     /// # Panics
     ///
@@ -199,13 +257,32 @@ impl ConfigFile {
         }
         root.insert("version".into(), 2.into());
         let text = to_string(&root).expect("a YAML mapping can be serialised");
-        let options = WriteOptions {
+        self.check_writable()?;
+        let mut options = WriteOptions {
             follow_symlinks: true,
             keep_owner: true,
             ..WriteOptions::default()
         };
-        write_with(&self.path, text, &options)?;
+        match write_with(&self.path, &text, &options) {
+            Err(error) if is_replace_refused(error.kind()) => {
+                options.in_place = true;
+                write_with(&self.path, &text, &options)?;
+            }
+            result => result?,
+        }
         Ok(())
+    }
+
+    /// Fails if the file exists and cannot be opened for writing.
+    fn check_writable(&self) -> Result<(), Error> {
+        let options = OpenOptions {
+            access: Access::ReadWrite,
+            ..OpenOptions::default()
+        };
+        match File::open_with(&self.path, &options) {
+            Err(error) if error.kind() != ErrorKind::NotFound => Err(error.into()),
+            _ => Ok(()),
+        }
     }
 
     /// Returns the file as a version 2 config. In a version 2 file, a root
@@ -287,12 +364,41 @@ impl ConfigFile {
     }
 }
 
+/// Whether `kind` tells that a directory does not let a file be replaced: it is
+/// read-only, or the file is a mount point.
+fn is_replace_refused(kind: ErrorKind) -> bool {
+    matches!(
+        kind,
+        ErrorKind::PermissionDenied | ErrorKind::ReadOnlyFilesystem | ErrorKind::ResourceBusy
+    )
+}
+
 /// Returns the first config file of `dir`, by the order of `FILE_NAMES`.
 fn find_config_file(dir: &Path) -> Option<PathBuf> {
     FILE_NAMES
         .iter()
         .map(|name| dir.join(name))
         .find(|path| path.is_file())
+}
+
+/// Returns `content` as a mapping, with the dotted `key` set to `value`.
+fn with_value(content: Value, key: &str, value: Value) -> Value {
+    let mut mapping = match content {
+        Value::Mapping(mapping) => mapping,
+        _ => Mapping::new(),
+    };
+    let (name, value) = match key.split_once('.') {
+        Some((name, rest)) => {
+            let child = remove(&mut mapping, name).unwrap_or_default();
+            (name, with_value(child, rest, value))
+        }
+        None => {
+            remove(&mut mapping, key);
+            (key, value)
+        }
+    };
+    mapping.insert(name.into(), value);
+    Value::Mapping(mapping)
 }
 
 /// Returns the entries of `mapping` named in `names`, preferring the spelling with
@@ -772,5 +878,24 @@ mod tests {
         let saved: Value = from_str(&read_to_string(&path).expect("read")).expect("YAML");
         let expected: Value = from_str(expected).expect("YAML");
         assert_eq!(saved, expected);
+    }
+
+    /// GIVEN the content of a config file
+    /// WHEN a key of a mapping is set
+    /// THEN the mapping is created if it is missing, and its other keys are kept.
+    #[parameterized(
+        without_the_mapping = { "version: 2\n", "version: 2\nsecret: {ignored_matches: []}\n" },
+        with_the_mapping = {
+            "secret: {show_secrets: true, ignored_matches: [x]}\n",
+            "secret: {show_secrets: true, ignored_matches: []}\n"
+        },
+    )]
+    fn a_dotted_key_is_set_in_its_mapping(content: &str, expected: &str) {
+        let content: Value = from_str(content).expect("YAML");
+
+        let changed = with_value(content, "secret.ignored_matches", Value::Sequence(vec![]));
+
+        let expected: Value = from_str(expected).expect("YAML");
+        assert_eq!(changed, expected);
     }
 }

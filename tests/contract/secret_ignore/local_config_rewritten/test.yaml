@@ -1,4 +1,4 @@
-# Records current behavior that is not intended: the local config is written back from its settings, so comments, blank lines and the key order are lost, and a setting at its default value is removed. The file is compared as text.
+# The local config is written back without its comments and blank lines. Rust keeps a setting at its default value, and Python removes it. The order of the keys differs. The file is compared as text.
 command:
   [
     secret,
