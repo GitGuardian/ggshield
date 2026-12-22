@@ -5,7 +5,7 @@
 use std::ffi::OsString;
 use std::time::Duration;
 
-use chrono::Utc;
+use chrono::{DateTime, FixedOffset, Utc};
 use gitguardian_api::api::v1::agent_activity::{LogMcpActivity, SendAiDiscovery};
 use gitguardian_api::models::ai_discovery::AiDiscovery;
 use gitguardian_api::models::mcp_activity::McpActivity;
@@ -49,12 +49,19 @@ pub enum Verdict {
 
 /// Reports the MCP tool call of `payload` and returns what the MCP policies decide.
 pub fn verdict(config: &Config, payload: &Payload) -> Verdict {
+    // Taken before the discovery refresh, whose round trips could move the call's minute.
+    let at = Utc::now().fixed_offset();
     let Some(discovery) = refresh_discovery(config) else {
         return Verdict::Unchecked;
     };
-    match api::send_call(config, &LogMcpActivity::new(activity(payload, &discovery))) {
+    match api::send_call(
+        config,
+        &LogMcpActivity::new(activity(payload, &discovery, at)),
+    ) {
         Ok(answer) if answer.allowed => Verdict::Allowed,
         Ok(answer) => Verdict::Refused(answer.reason),
+        // Rate limited: the policies gave no decision.
+        Err(Some(429)) => Verdict::Unchecked,
         // An instance without MCP policies, such as an older self-hosted one, or
         // a workspace without the feature: a warning on every call would be noise.
         Err(Some(400..=499)) => Verdict::Allowed,
@@ -99,7 +106,7 @@ fn refresh_discovery(config: &Config) -> Option<AiDiscovery> {
 }
 
 /// Each agent's `parse_mcp_activity()`: the request that reports the call.
-fn activity(payload: &Payload, discovery: &AiDiscovery) -> McpActivity {
+fn activity(payload: &Payload, discovery: &AiDiscovery, at: DateTime<FixedOffset>) -> McpActivity {
     let raw = &payload.raw;
     let tool_name = text(raw, "tool_name");
     let mut cwd = text(raw, "cwd").to_owned();
@@ -141,7 +148,17 @@ fn activity(payload: &Payload, discovery: &AiDiscovery) -> McpActivity {
         // How Junie names an MCP tool is unverified, so the whole name is the tool.
         Agent::Junie => (String::new(), tool_name.to_owned()),
     };
-    let input = match raw.get("tool_input") {
+    let mut input = raw.get("tool_input");
+    // Grok wraps the arguments with the call's name: `{"tool_name", "tool_input"}`.
+    if payload.agent == Agent::Grok
+        && input
+            .and_then(|wrapper| wrapper.get("tool_name"))
+            .and_then(Value::as_str)
+            == Some(tool_name)
+    {
+        input = input.and_then(|wrapper| wrapper.get("tool_input"));
+    }
+    let input = match input {
         Some(Value::Object(input)) => input.clone(),
         _ => Map::new(),
     };
@@ -154,7 +171,7 @@ fn activity(payload: &Payload, discovery: &AiDiscovery) -> McpActivity {
         cwd,
         input,
     );
-    activity.timestamp = Some(Utc::now().fixed_offset());
+    activity.timestamp = Some(at);
     activity
 }
 
@@ -350,7 +367,11 @@ mod tests {
 
     fn split(agent: Agent, tool_name: &str, servers: &[(&str, &str, &str)]) -> (String, String) {
         let raw = json!({"tool_name": tool_name, "cwd": "/tmp"});
-        let activity = activity(&payload(agent, raw), &discovery(servers));
+        let activity = activity(
+            &payload(agent, raw),
+            &discovery(servers),
+            Utc::now().fixed_offset(),
+        );
         (activity.server, activity.tool)
     }
 
@@ -399,6 +420,7 @@ mod tests {
     #[test]
     fn the_activity_carries_the_context_of_the_call() {
         let discovery = discovery(&[]);
+        let at = DateTime::parse_from_rfc3339("2026-12-22T10:59:59+00:00").expect("time");
         let cursor = activity(
             &payload(
                 Agent::Cursor,
@@ -410,6 +432,7 @@ mod tests {
                 }),
             ),
             &discovery,
+            at,
         );
         assert_eq!(
             (
@@ -421,7 +444,7 @@ mod tests {
         );
         assert_eq!(Value::Object(cursor.input), json!({"sql": "SELECT 1"}));
         assert_eq!(cursor.user, discovery.user);
-        assert!(cursor.timestamp.is_some());
+        assert_eq!(cursor.timestamp, Some(at));
 
         let claude = activity(
             &payload(
@@ -429,7 +452,19 @@ mod tests {
                 json!({"tool_name": "mcp__s__t", "model": "opus", "cwd": "/repo"}),
             ),
             &discovery,
+            at,
         );
         assert_eq!((claude.model.as_str(), claude.cwd.as_str()), ("", "/repo"));
+
+        let grok = activity(
+            &payload(
+                Agent::Grok,
+                json!({"tool_name": "echo__lookup",
+                       "tool_input": {"tool_name": "echo__lookup", "tool_input": {"text": "abc"}}}),
+            ),
+            &discovery,
+            at,
+        );
+        assert_eq!(Value::Object(grok.input), json!({"text": "abc"}));
     }
 }

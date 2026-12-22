@@ -2158,6 +2158,7 @@ mod tests {
             (Ok((true, "")), "allowed"),
             (Ok((false, "GitHub is not approved")), "refused"),
             (Err(500), "unchecked"),
+            (Err(429), "unchecked"),
             (Err(404), "allowed"),
         ] {
             let (_guard, _dir) = verdict_cache::with_cache_dir();
