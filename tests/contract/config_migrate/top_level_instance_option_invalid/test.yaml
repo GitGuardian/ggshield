@@ -1,0 +1,2 @@
+# A top-level --instance that is not a URL is a usage error, even though config migrate does not use it. The config is left unchanged.
+command: [--instance, notaurl, config, migrate]

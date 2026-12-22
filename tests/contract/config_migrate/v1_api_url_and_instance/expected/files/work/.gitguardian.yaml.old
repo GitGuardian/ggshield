@@ -1,0 +1,3 @@
+version: 1
+api_url: https://api.gitguardian.com
+instance: https://dashboard.example.com

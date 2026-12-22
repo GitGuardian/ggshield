@@ -1,0 +1,11 @@
+exit_code: 0
+stdout: full
+stderr:
+  contains:
+  - 'version: 2'
+files:
+  work/.gitguardian.yaml: data
+  work/.gitguardian.yaml.old: full
+file_modes:
+  work/.gitguardian.yaml: '0644'
+  work/.gitguardian.yaml.old: '0644'

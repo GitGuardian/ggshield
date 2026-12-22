@@ -1,0 +1,2 @@
+# The local config has a version that does not exist: the command fails, and the file is left unchanged.
+command: [config, migrate]

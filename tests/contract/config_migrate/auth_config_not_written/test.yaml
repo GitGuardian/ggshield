@@ -1,0 +1,2 @@
+# auth_config.yaml is left unchanged: its keys written with dashes, as ggshield wrote them before 1.14.5, are not converted.
+command: [config, migrate]

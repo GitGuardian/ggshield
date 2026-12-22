@@ -1,0 +1,2 @@
+# Records current behavior that is not intended: auth_config.yaml is not valid YAML, and the command, which does not use it, crashes with a traceback (exit code 1). The local config is left unchanged.
+command: [config, migrate]

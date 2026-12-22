@@ -1,0 +1,2 @@
+# debug is written back, and turns on the logs: they go to stderr. Python and Rust format log lines differently: `[D]` and ` DEBUG ThreadId(`.
+command: [config, migrate]

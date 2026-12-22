@@ -1,0 +1,2 @@
+# api_url is not HTTPS: the command fails and the file is left unchanged.
+command: [config, migrate]

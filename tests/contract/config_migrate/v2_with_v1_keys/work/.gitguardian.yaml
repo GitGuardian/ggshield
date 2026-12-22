@@ -1,0 +1,5 @@
+version: 2
+exit_zero: true
+show_secrets: true
+paths_ignore:
+- tests/

@@ -1,0 +1,2 @@
+# No config file: the command fails, names the file it looked for and the --config-path option, and creates no file.
+command: [config, migrate]

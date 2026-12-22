@@ -1,0 +1,2 @@
+# With a global config and no local config, the command fails: it does not migrate the global config.
+command: [config, migrate]

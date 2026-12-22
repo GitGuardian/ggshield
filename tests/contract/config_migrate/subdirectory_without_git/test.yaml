@@ -1,0 +1,3 @@
+# Outside a git repository, the config of the parent folder is not looked up: the command fails and leaves it unchanged.
+command: [config, migrate]
+cwd: src

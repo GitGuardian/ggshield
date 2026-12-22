@@ -1,0 +1,2 @@
+# A boolean and a number written as text are accepted: the new file holds a boolean and a number.
+command: [config, migrate]

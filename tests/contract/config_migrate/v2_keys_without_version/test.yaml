@@ -1,0 +1,2 @@
+# Records current behavior that is not intended: a file in the version 2 format that does not declare its version is read as version 1, and its `secret` settings and api_timeout are lost. Only the backup still has them.
+command: [config, migrate]

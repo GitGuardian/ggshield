@@ -1,0 +1,9 @@
+exit_code: 0
+stdout: full
+stderr: full
+files:
+  work/.gitguardian.yml: data
+  work/.gitguardian.yml.old: full
+file_modes:
+  work/.gitguardian.yml: '0644'
+  work/.gitguardian.yml.old: '0644'

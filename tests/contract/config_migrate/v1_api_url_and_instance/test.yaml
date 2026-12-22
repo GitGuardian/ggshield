@@ -1,0 +1,2 @@
+# A version 1 file with both api_url and instance: instance is kept and api_url is dropped.
+command: [config, migrate]

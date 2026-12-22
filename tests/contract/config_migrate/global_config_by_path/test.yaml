@@ -1,0 +1,2 @@
+# --config-path names the global config: that file is migrated.
+command: [--config-path, '{{home}}/.gitguardian.yaml', config, migrate]

@@ -1,0 +1,4 @@
+# Records current behavior that is not intended: run from the home folder, the same file is read as the global and as the local config: each ignored match is written twice.
+command: [config, migrate]
+env:
+  GG_USER_HOME_DIR: '{{work}}'

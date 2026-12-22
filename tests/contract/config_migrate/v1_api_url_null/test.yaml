@@ -1,0 +1,2 @@
+# Records current behavior that is not intended: api_url without a value makes the command crash with a traceback (exit code 1), while the other keys without a value count as not set. The file is left unchanged.
+command: [config, migrate]

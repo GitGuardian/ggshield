@@ -1,0 +1,2 @@
+# An empty file is migrated: the new file holds only the version, and no warning is printed.
+command: [config, migrate]

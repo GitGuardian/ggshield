@@ -1,0 +1,2 @@
+# The top-level --instance is not written to the new file.
+command: [--instance, 'https://other.example.com', config, migrate]

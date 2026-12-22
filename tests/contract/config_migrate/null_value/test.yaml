@@ -1,0 +1,2 @@
+# A key without a value in the local config counts as not set: it is left out.
+command: [config, migrate]

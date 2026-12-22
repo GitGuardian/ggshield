@@ -1,0 +1,5 @@
+# Records current behavior that is not intended: a config that only its owner can read (0600) is replaced by a file that everyone can read (0644). The backup keeps the mode.
+command: [config, migrate]
+setup:
+  - [chmod, '600', .gitguardian.yaml]
+skip_on_windows: Windows has no POSIX file modes

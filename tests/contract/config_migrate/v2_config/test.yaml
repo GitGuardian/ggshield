@@ -1,0 +1,2 @@
+# A version 2 file is also written back, with the same settings, and kept as a backup. A match named 'yes' stays text.
+command: [config, migrate]

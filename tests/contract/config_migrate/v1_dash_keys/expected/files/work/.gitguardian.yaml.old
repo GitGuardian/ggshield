@@ -1,0 +1,20 @@
+# Each key that ggshield reads in a version 1 file, except api_url.
+version: 1
+instance: https://dashboard.example.com
+exit-zero: true
+verbose: true
+allow-self-signed: true
+max-commits-for-hook: 10
+show-secrets: true
+banlisted-detectors:
+- Generic Password
+paths-ignore:
+- '**/migrations/**/*'
+matches-ignore:
+- name: test key
+  match: db081e924305a4349f649e6a7451c8aa87d31b2b3871759be4c8d8a5a490ee4d
+- name:
+  match: 53692e877d5100a99d6e12c34af41a614d51b8c82f8a8c664ed71b2f1be21677
+- 06978c78bdf2406e952af2fababbd1b8b1798f3b638dcb6a1cadf78349936f05
+all-policies: true
+ignore-default-excludes: true

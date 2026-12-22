@@ -1,0 +1,9 @@
+exit_code: 0
+stdout: full
+stderr: full
+files:
+  work/dotfiles/gitguardian.yaml: data
+  work/dotfiles/gitguardian.yaml.old: full
+file_modes:
+  work/dotfiles/gitguardian.yaml: '0644'
+  work/dotfiles/gitguardian.yaml.old: '0644'

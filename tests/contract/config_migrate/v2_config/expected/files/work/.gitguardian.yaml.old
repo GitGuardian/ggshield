@@ -1,0 +1,27 @@
+version: 2
+instance: https://dashboard.example.com
+exit_zero: true
+verbose: true
+insecure: true
+max_commits_for_hook: 10
+api_timeout: 30
+endpoint_registration: false
+secret:
+  show_secrets: true
+  ignored_detectors:
+  - Generic Password
+  ignored_matches:
+  - name: 'yes'
+    match: db081e924305a4349f649e6a7451c8aa87d31b2b3871759be4c8d8a5a490ee4d
+  - name: ''
+    match: 53692e877d5100a99d6e12c34af41a614d51b8c82f8a8c664ed71b2f1be21677
+  ignored_paths:
+  - tests/fixtures/
+  ignore_known_secrets: true
+  with_incident_details: true
+  all_secrets: true
+  prereceive_remediation_message: Ask the security team.
+  source_uuid: 11111111-2222-3333-4444-555555555555
+  fail_on_server_error: false
+  filename_only: true
+  ai_hook_failure_policy: block

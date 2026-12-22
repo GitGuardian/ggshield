@@ -1,0 +1,4 @@
+secret:
+  ignored_paths:
+  - "donn\xE9es/cl\xE9s/"
+version: 2

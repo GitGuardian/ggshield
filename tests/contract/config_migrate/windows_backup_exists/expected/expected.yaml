@@ -1,0 +1,8 @@
+exit_code: 1
+stdout: full
+stderr:
+  contains:
+  - "FileExistsError"
+  - ".gitguardian.yaml.old"
+files:
+  work/.gitguardian.yaml.new: data

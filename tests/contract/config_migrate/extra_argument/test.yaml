@@ -1,0 +1,2 @@
+# config migrate takes no argument, the file is given with --config-path: usage error. The config is left unchanged.
+command: [config, migrate, .gitguardian.yaml]

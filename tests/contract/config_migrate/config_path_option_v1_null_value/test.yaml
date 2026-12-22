@@ -1,0 +1,2 @@
+# Records current behavior that is not intended: paths_ignore without a value fails the command when --config-path names a version 1 file, though the deprecation warning asks to run this command. The file is left unchanged.
+command: [--config-path, '{{work}}/custom.yaml', config, migrate]

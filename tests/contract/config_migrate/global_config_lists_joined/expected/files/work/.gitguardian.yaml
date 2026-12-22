@@ -1,0 +1,8 @@
+secret:
+  ignored_detectors:
+  - Generic Password
+  - Generic High Entropy Secret
+  ignored_paths:
+  - global/
+  - tests/
+version: 2

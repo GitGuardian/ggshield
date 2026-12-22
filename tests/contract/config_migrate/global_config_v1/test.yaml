@@ -1,0 +1,2 @@
+# A global config in the version 1 format: its settings are written to the local file like those of a version 2 one, the global config itself is not migrated, and no warning about its format is printed.
+command: [config, migrate]

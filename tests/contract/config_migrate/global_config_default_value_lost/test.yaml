@@ -1,0 +1,2 @@
+# Records current behavior that is not intended: a local value equal to the default is left out of the new file, even when the global config has another value: exit_zero was false for this folder before the migration, and is true after it.
+command: [config, migrate]

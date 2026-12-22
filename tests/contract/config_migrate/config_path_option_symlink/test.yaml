@@ -1,0 +1,5 @@
+# --config-path names a symbolic link: its target is migrated, and the backup is created next to the target. The link itself is not compared.
+command: [--config-path, custom.yaml, config, migrate]
+setup:
+  - [ln, -s, dotfiles/gitguardian.yaml, custom.yaml]
+skip_on_windows: symbolic links need privileges on Windows

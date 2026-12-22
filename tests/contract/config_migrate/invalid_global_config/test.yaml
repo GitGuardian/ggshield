@@ -1,0 +1,2 @@
+# The global config is not valid YAML: the command fails, and the local config is left unchanged.
+command: [config, migrate]
