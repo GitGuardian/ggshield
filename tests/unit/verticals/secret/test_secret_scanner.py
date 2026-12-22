@@ -373,7 +373,7 @@ def test_scan_source_uuid_not_found_whatever_the_status():
         handle_scan_chunk_error(detail, Mock())
 
 
-def _multi_scan_result_with_secret() -> MultiScanResult:
+def _multi_scan_result_with_secret(match: str = "leak") -> MultiScanResult:
     policy_break = PolicyBreak(
         break_type="leak",
         policy="Secrets detection",
@@ -384,7 +384,7 @@ def _multi_scan_result_with_secret() -> MultiScanResult:
         known_secret=False,
         matches=[
             Match(
-                match="leak",
+                match=match,
                 match_type="apikey",
                 line_start=0,
                 line_end=0,
@@ -434,6 +434,35 @@ def _scan_one_document_per_chunk(
     ]
     with patch("concurrent.futures.as_completed", side_effect=list):
         return scanner.scan(scannables, scanner_ui=Mock())
+
+
+@patch("pygitguardian.GGClient.multi_content_scan")
+def test_scanners_sharing_a_cache_keep_each_others_secrets(
+    scan_mock: Mock, client: GGClient, cache: Cache
+):
+    """
+    GIVEN two scanners sharing the cache of one command, as the commit batches
+    of a commit range do, each finding a different secret
+    WHEN both scans end
+    THEN the cache file lists both secrets
+    """
+    scan_mock.side_effect = [
+        _multi_scan_result_with_secret("first"),
+        _multi_scan_result_with_secret("second"),
+    ]
+    for url in ("commit://a/file", "commit://b/file"):
+        scanner = SecretScanner(
+            client=client,
+            cache=cache,
+            scan_context=ScanContext(scan_mode=ScanMode.PATH, command_path="ggshield"),
+            check_api_key=False,
+            secret_config=SecretConfig(),
+        )
+        scanner.scan([StringScannable(url=url, content="content")], scanner_ui=Mock())
+
+    saved = json.loads(cache.cache_path.read_text())["last_found_secrets"]
+    names = sorted(secret["name"] for secret in saved)
+    assert names == ["leak - commit://a/file", "leak - commit://b/file"]
 
 
 @pytest.mark.parametrize(
