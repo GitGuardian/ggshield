@@ -1,1 +1,2 @@
-Error: Some files were not scanned: GitGuardian did not scan the content (HTTP 403). If this machine is behind a proxy, a firewall or an IP allowlist, check that it can reach GitGuardian.
+Error: Some files were not scanned: GitGuardian did not scan the content: HTTP 403
+  If this machine is behind a proxy, a firewall or an IP allowlist, check that it can reach GitGuardian.

@@ -76,7 +76,9 @@ calls:
       User-Agent: '*'
       mode: commit_range
     body: '[{"filename": "commit://059f25fbc8057f313711cf6cdd42666ffcab77a9/config.env", "document": "@@
-      -0,0 +1 @@\n+GITHUB_CLIENT_SECRET=7dfc7a8b97409e216c35b21e4008938d599def9a", "location": null}]'
+      -0,0 +1 @@\n+GITHUB_CLIENT_SECRET=7dfc7a8b97409e216c35b21e4008938d599def9a", "location": null},
+      {"filename": "commit://e9e465739f892f3fc071b9754335c4ebe1ccf6a0/CHANGELOG.md", "document": "@@ -0,0
+      +1,5 @@\n+# Changelog\n+\n+## 1.0\n+\n+First release.", "location": null}]'
   response:
     status: 200
     headers:
@@ -89,31 +91,5 @@ calls:
       "policy": "Secrets detection", "matches": [{"type": "apikey", "match": "7dfc7a8b97409e216c35b21e4008938d599def9a",
       "index_start": 36, "index_end": 75, "line_start": 2, "line_end": 2}], "is_excluded": false, "exclude_reason":
       null, "diff_kind": "addition", "is_vaulted": false, "known_secret": false, "incident_url": "", "validity":
-      "no_checker"}], "is_diff": true}]'
-- request:
-    method: POST
-    uri: /v1/multiscan?all_secrets=True
-    headers:
-      Authorization: Token {{api_key}}
-      Content-Type: application/json
-      GGShield-Command-Id: '*'
-      GGShield-Command-Path: ggshield secret scan commit-range
-      GGShield-Machine-Hostname: null
-      GGShield-Machine-Id: '*'
-      GGShield-Machine-Username: '*'
-      GGShield-OS-Name: '*'
-      GGShield-OS-Version: '*'
-      GGShield-Repository-URL: null
-      GGShield-Version: '*'
-      User-Agent: '*'
-      mode: commit_range
-    body: '[{"filename": "commit://e9e465739f892f3fc071b9754335c4ebe1ccf6a0/CHANGELOG.md", "document":
-      "@@ -0,0 +1,5 @@\n+# Changelog\n+\n+## 1.0\n+\n+First release.", "location": null}]'
-  response:
-    status: 200
-    headers:
-      Content-Type: application/json
-      x-app-version: v0.0.0-test
-      x-secrets-engine-version: 0.0.0-test
-    body: '[{"policy_break_count": 0, "policies": ["Secrets detection"], "policy_breaks": [], "is_diff":
-      true}]'
+      "no_checker"}], "is_diff": true}, {"policy_break_count": 0, "policies": ["Secrets detection"], "policy_breaks":
+      [], "is_diff": true}]'
