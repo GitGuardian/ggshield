@@ -259,6 +259,28 @@ def test_revision_splits_queue_dependency_and_execution():
     assert rev["platform_last_job_s"] == {"ubuntu": 130, "macos": 1000}
 
 
+def test_a_required_check_from_a_reporting_workflow_counts_as_reported():
+    """
+    GIVEN a required check that only the Docker unstable workflow reports, skipped
+    WHEN measuring the revision
+    THEN it counts as reported, without adding a workflow, a repeat or time
+    """
+    runs = six_workflows("a") + [
+        run(
+            "Docker unstable", "a", 0, [job("Push Docker image", 0, None, 0, "skipped")]
+        )
+    ]
+    (rev,) = ci_baseline.revisions(
+        snapshot(runs, required=("Lint package", "Push Docker image"))
+    )
+
+    assert rev["workflows"] == sorted(ci_baseline.WORKFLOWS)
+    assert rev["repeats"] == 0
+    assert rev["required_s"] == 100
+    assert rev["legacy_verdict"] == "success"
+    assert ci_baseline.matched_sample([rev]) == [rev]
+
+
 def test_missing_results_are_never_counted_as_faster():
     """
     GIVEN a revision missing a required check and another still running
@@ -659,6 +681,17 @@ def test_ci_table_matches_companions_launched_with_ci():
     assert rows["rerun"]["matched_elapsed_s"] is None
     table = ci_baseline.ci_table(snap, [(at(0), at(86400))])
     assert "7m30s (n=2)" in table[-1] and "15m00s (n=1)" in table[-1]
+
+
+def test_ci_table_never_matches_a_reporting_workflow():
+    docker = run(
+        "Docker unstable", "a", 0, [job("Push Docker image", 0, None, 0, "skipped")]
+    )
+    ci = run("CI", "a", 0, [job("Lint package", 0, 30, 600)])
+
+    (row,) = ci_baseline.ci_workflow_runs(snapshot([ci, docker]))
+
+    assert row["matched_elapsed_s"] is None
 
 
 def test_ci_table_leaves_out_draft_runs():
