@@ -1,4 +1,4 @@
-# Records current behavior that is not intended: the local config is read-only, and the command crashes with a traceback (exit code 1). The file is left unchanged.
+# The local config is read-only. Rust exits with code 128. Python crashes with a traceback (exit code 1). The file is left unchanged.
 command:
   [
     secret,

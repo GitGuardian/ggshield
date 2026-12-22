@@ -1,2 +1,2 @@
-# Records current behavior that is not intended: a secret of the cache given as a plain string makes the command crash with a traceback (exit code 1). No file is written.
+# A secret of the cache given as a plain string: Rust says it cannot read the cache, and exits with code 128. Python crashes with a traceback (exit code 1). No file is written.
 command: [secret, ignore, --last-found]

@@ -1,4 +1,4 @@
-# Records current behavior that is not intended: a global ignored match that an earlier save copied into the local config is read twice and written twice.
+# An ignored match is listed in the global and in the local config. Rust keeps the entry of the local config. Python writes it twice.
 command:
   [
     secret,

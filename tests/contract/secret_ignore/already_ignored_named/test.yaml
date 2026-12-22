@@ -1,4 +1,4 @@
-# The SHA is already ignored under another name: the entry is left as it is, and the message still counts one secret.
+# The SHA is already ignored under another name: the entry is left as it is, and the message still counts one secret. Rust writes the file with the same bytes, so no written file is recorded. Python sorts the keys.
 command:
   [
     secret,

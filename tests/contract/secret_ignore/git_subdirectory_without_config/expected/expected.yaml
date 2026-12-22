@@ -2,6 +2,6 @@ exit_code: 0
 stdout: full
 stderr: full
 files:
-  work/src/.gitguardian.yaml: data
+  work/.gitguardian.yaml: data
 file_modes:
-  work/src/.gitguardian.yaml: '0644'
+  work/.gitguardian.yaml: '0644'

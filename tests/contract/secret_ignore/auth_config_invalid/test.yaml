@@ -1,4 +1,4 @@
-# Records current behavior that is not intended: auth_config.yaml is not valid YAML, and the command crashes with a traceback (exit code 1), though it does not use the file. No file is written.
+# auth_config.yaml is not valid YAML. Rust does not read it, and adds the secret. Python crashes with a traceback (exit code 1).
 command:
   [
     secret,

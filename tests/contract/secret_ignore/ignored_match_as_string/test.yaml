@@ -1,4 +1,4 @@
-# Records current behavior that is not intended: an ignored match written as a plain string, as the version 1 format allowed, in a version 2 local config makes the command crash with a traceback (exit code 1). The file is left unchanged.
+# An ignored match written as a plain string, as the version 1 format allowed, in a version 2 local config: Rust says the config is invalid, and exits with code 128. Python crashes with a traceback (exit code 1). The file is left unchanged.
 command:
   [
     secret,

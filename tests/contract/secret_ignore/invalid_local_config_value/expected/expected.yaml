@@ -1,5 +1,7 @@
-exit_code: 128
+exit_code: 0
 stdout: full
-stderr:
-  contains:
-  - max_commits_for_hook
+stderr: full
+files:
+  work/.gitguardian.yaml: data
+file_modes:
+  work/.gitguardian.yaml: '0644'

@@ -1,4 +1,4 @@
-# Records current behavior that is not intended: no local config, and the current folder is read-only, so the config cannot be created. The command crashes with a traceback (exit code 1).
+# No local config, and the current folder is read-only, so the config cannot be created. Rust exits with code 128. Python crashes with a traceback (exit code 1).
 command:
   [
     secret,

@@ -1,4 +1,4 @@
-# Records current behavior that is not intended: in a git repository without local config, run from a subdirectory, the command creates .gitguardian.yaml in the subdirectory, where scans do not read it.
+# In a git repository without local config, run from a subdirectory. Rust creates .gitguardian.yaml at the root of the repository, where scans read it. Python creates it in the subdirectory.
 command:
   [
     secret,

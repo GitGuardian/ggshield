@@ -1,4 +1,4 @@
-# Records current behavior that is not intended: the merged settings of the global and the local config are written into the local config, global ignored matches included. The global config is left unchanged.
+# With a global and a local config, Rust adds the secret to the local config only. Python also writes the settings and ignored matches of the global config into it. The global config is left unchanged.
 command:
   [
     secret,

@@ -1,4 +1,4 @@
-# Records current behavior that is not intended: --insecure given after the subcommand is written to the local config as insecure: true.
+# --insecure given after the subcommand is not written to the local config by Rust. Python writes insecure: true.
 command:
   [
     secret,

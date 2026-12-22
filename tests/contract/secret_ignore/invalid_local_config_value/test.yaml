@@ -1,4 +1,4 @@
-# A setting of the local config has a value of the wrong type: error, and the file is left unchanged.
+# A setting of the local config that the command does not use has a value of the wrong type. Rust adds the secret and keeps the value. Python fails with exit code 128.
 command:
   [
     secret,

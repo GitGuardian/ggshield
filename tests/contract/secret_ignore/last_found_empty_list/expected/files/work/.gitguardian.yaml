@@ -1,5 +1,0 @@
-secret:
-  ignored_matches:
-  - match: 53692e877d5100a99d6e12c34af41a614d51b8c82f8a8c664ed71b2f1be21677
-    name: existing key
-version: 2
