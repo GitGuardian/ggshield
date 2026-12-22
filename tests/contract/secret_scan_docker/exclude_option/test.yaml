@@ -1,0 +1,14 @@
+# --exclude applies to the paths of the files in the image: the excluded
+# file is not sent.
+requires_docker: true
+setup:
+  - [docker, load, -q, -i, '{{tmp}}/images/app.tar']
+command:
+  [
+    secret,
+    scan,
+    docker,
+    --exclude,
+    'app/ignored/*',
+    'ggshield-contract/exclude-option:v1',
+  ]

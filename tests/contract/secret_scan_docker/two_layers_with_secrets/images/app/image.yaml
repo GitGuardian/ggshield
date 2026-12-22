@@ -1,0 +1,6 @@
+tag: ggshield-contract/two-layers-with-secrets:v1
+history:
+  - created_by: COPY config.env /app/ # buildkit
+    layer: first
+  - created_by: COPY other.env /srv/ # buildkit
+    layer: second

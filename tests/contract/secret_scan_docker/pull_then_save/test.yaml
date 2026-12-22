@@ -1,0 +1,8 @@
+# The image is not on the machine: ggshield pulls it, then saves it again.
+# The pull is faked (work/bin/docker); the tag is unique to the run, so no
+# other run has loaded it.
+requires_docker: true
+env:
+  PATH: '{{work}}/bin:{{path}}'
+skip_on_windows: the docker stub in work/bin is a shell script
+command: [secret, scan, docker, 'ggshield-contract/pull-then-save:{{run_id}}']

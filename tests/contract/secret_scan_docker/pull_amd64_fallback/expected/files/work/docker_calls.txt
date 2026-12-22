@@ -1,0 +1,4 @@
+save ggshield-contract/pull-amd64-fallback:{{run_id}}
+pull ggshield-contract/pull-amd64-fallback:{{run_id}}
+pull ggshield-contract/pull-amd64-fallback:{{run_id}} --platform=linux/amd64
+save ggshield-contract/pull-amd64-fallback:{{run_id}}

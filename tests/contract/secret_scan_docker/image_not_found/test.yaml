@@ -1,0 +1,7 @@
+# The image is not on the machine and both pulls fail: ggshield stops, the
+# image is not found. The pulls are faked (work/bin/docker).
+requires_docker: true
+env:
+  PATH: '{{work}}/bin:{{path}}'
+skip_on_windows: the docker stub in work/bin is a shell script
+command: [secret, scan, docker, 'ggshield-contract/image-not-found:{{run_id}}']

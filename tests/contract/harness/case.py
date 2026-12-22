@@ -10,7 +10,7 @@ from typing import List, Optional, Tuple
 
 import pytest
 
-from . import api_calls, expected, runner, scrub, spec
+from . import api_calls, docker, expected, runner, scrub, spec
 from .environment import check_rust_bin, ggshield_command
 from .expected_files import BinaryFileWritten
 from .mock_server import (
@@ -92,6 +92,10 @@ class ContractCase(pytest.Item):
             pytest.skip(test_spec.skip_on_windows)
         if os.name != "nt" and test_spec.only_on_windows:
             pytest.skip(test_spec.only_on_windows)
+        if test_spec.requires_docker:
+            _, reason = docker.daemon()
+            if reason is not None:
+                pytest.skip(f"needs Docker: {reason}")
         if os.name != "nt" and os.geteuid() == 0 and test_spec.changes_permissions():
             pytest.skip("setup restricts permissions, which root ignores")
         return test_spec, ggshield_command(impl, rust_bin)
@@ -186,7 +190,7 @@ class ContractCase(pytest.Item):
                 self.sandbox_root,
                 inherits_access=not self.per_case_setup,
             )
-        except (runner.SetupError, BinaryFileWritten) as error:
+        except (runner.SetupError, BinaryFileWritten, docker.ImageError) as error:
             raise ContractFailure([str(error)])  # shows the sandbox path
 
     def _make_sandbox_root(self) -> Path:

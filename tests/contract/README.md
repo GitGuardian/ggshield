@@ -14,6 +14,7 @@ tests/contract/api_status/json_output/
   home/              # optional starting state, copied to {{home}} (.gitguardian.yaml...)
   config/            # optional, copied to {{config}} (auth_config.yaml: logged-in instances)
   data/              # optional, copied to {{data}} (installed plugins...)
+  cache/             # optional, copied to {{cache}} (docker/: layers already scanned)
   api_calls.yaml     # API calls replayed by the local mock (absent = none expected)
   expected/
     expected.yaml    # exit code, and how each output is compared
@@ -30,7 +31,8 @@ global options). Like the source tests in `api_status/`, they run `api-status`,
 which shows where the instance and the API key come from.
 
 Files the command writes are found by comparing the sandbox before and after
-the run (the cache folder is left out). In a `.git` folder, only `config` and
+the run (the cache folder is left out, except `cache/docker/`: the layers
+`secret scan docker` already scanned, which a port must keep the same way). In a `.git` folder, only `config` and
 `hooks/` are compared: the index, logs and refs change whenever git runs. A `.git` folder is stored as `_git` under
 `expected/files/`, since git refuses to track a path containing `.git`. Files it deletes are listed in
 `expected.yaml` under `deleted_files`.
@@ -84,7 +86,9 @@ Placeholders, replaced as plain text in the command, env, stdin and text files
 of `work/`, and turned back into placeholders in the outputs: `{{work}}`,
 `{{home}}`, `{{config}}`, `{{cache}}`, `{{data}}` (ggshield's folders),
 `{{tmp}}` (the test's temporary root, also `TMPDIR`), `{{mock_url}}` and
-`{{ggshield_version}}` (`__version__`, which reports such as SARIF name). The
+`{{ggshield_version}}` (`__version__`, which reports such as SARIF name), and,
+in outputs only, `{{temporary_folder}}` for a folder with a random name the
+command made in `{{tmp}}` (`tmpzu_pym74ggshield`, `.tmpAb12Cd`). The
 most specific placeholder wins: a file in the cache shows as `{{cache}}/...`,
 not `{{tmp}}/cache/...`. A value URL-encoded (a URL inside a query) is turned
 back into its own placeholder, `{{mock_url:urlencoded}}` for example, so the
@@ -105,6 +109,32 @@ is the same everywhere: `LOGNAME`, `USER`, `LNAME` and `USERNAME` are set to
 `GGShield-Command-Id` header on every run, and JSON output repeats it. When the
 command sent exactly one id to the mock, that id shows as `{{command_id}}` in
 outputs and written files.
+
+## Docker images
+
+`secret scan docker` runs the real `docker`, so its tests need a daemon that
+runs Linux containers: with `requires_docker: true`, a test is skipped without
+one (the macOS and Windows CI runners). The sandboxed `HOME` hides the docker
+context, so the harness passes the daemon's address in `DOCKER_HOST`. A daemon
+that needs more (TLS certificates) counts as missing.
+
+Images are described as text, in `images/<name>/image.yaml` (see
+`harness/docker.py`), with one folder of files per layer, and packed into
+`{{tmp}}/images/<name>.tar` before setup, with fixed dates and modes: layer IDs
+are the same on every run. Setup loads them:
+
+```yaml
+requires_docker: true
+setup:
+  - [docker, load, -q, -i, '{{tmp}}/images/app.tar']
+command: [secret, scan, docker, 'ggshield-contract/no-secret:v1']
+```
+
+Pulling an image would need a registry: a test of the pull puts a `docker`
+stub first on `PATH` (`'{{work}}/bin:{{path}}'`), which fakes `pull` by loading
+the archive and hands everything else to the real docker, `{{docker}}`. Its
+tag holds `{{run_id}}`, unique to the run, so no parallel run has loaded it;
+the harness removes such tags after the run.
 
 ## Git hooks
 

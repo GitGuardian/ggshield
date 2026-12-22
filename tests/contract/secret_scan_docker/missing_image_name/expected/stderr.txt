@@ -1,0 +1,4 @@
+Usage: ggshield secret scan docker [OPTIONS] NAME
+Try 'ggshield secret scan docker --help' for help.
+
+Error: Missing argument 'NAME'.

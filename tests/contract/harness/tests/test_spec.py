@@ -81,8 +81,16 @@ def test_cwd_naming_work_itself_is_valid(cwd) -> None:
         ({"command": ["quota"], "setup": [[]]}, "setup step 0 must be a non-empty"),
         (
             {"command": ["quota"], "setup": [["sh", "-c", "git init"]]},
-            "setup step 0 must run one of ['chmod', 'git', 'ln', 'mkfifo'],"
+            "setup step 0 must run one of ['chmod', 'docker', 'git', 'ln', 'mkfifo'],"
             " got 'sh'",
+        ),
+        (
+            {"command": ["quota"], "setup": [["docker", "load", "-i", "a.tar"]]},
+            "setup runs docker, which needs a daemon: set `requires_docker: true`",
+        ),
+        (
+            {"command": ["quota"], "requires_docker": "yes"},
+            "`requires_docker` must be true or false, got 'yes'",
         ),
         (
             {"command": ["quota"], "setup": [["ln", "-s", "a", "b"]]},

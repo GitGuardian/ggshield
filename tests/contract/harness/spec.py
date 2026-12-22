@@ -17,6 +17,8 @@
                               # list of such mappings: one call each, in order
     skip_on_windows: '...'    # optional; the reason, shown when skipped
     only_on_windows: '...'    # optional; the reason, shown when skipped elsewhere
+    requires_docker: true     # optional; runs the real docker, see docker.py:
+                              # skipped without a daemon for Linux containers
 
 Command, env and stdin values must be strings: YAML turns `5` into an int and `true` into a bool, and
 converting them back (`True`) is a trap.
@@ -44,14 +46,18 @@ _ALLOWED_KEYS = {
     "only_on_windows",
     "cwd",
     "program",
+    "requires_docker",
 }
 
 # Setup programs that make what input folders can't hold (symbolic links, FIFOs,
 # restricted permissions): POSIX only, so a test using one needs skip_on_windows
 POSIX_SETUP_PROGRAMS = {"ln", "chmod", "mkfifo"}
 
+# Setup programs that need a Docker daemon: a test using one needs requires_docker
+DOCKER_SETUP_PROGRAMS = {"docker"}
+
 # Programs a setup step may run
-_SETUP_PROGRAMS = {"git"} | POSIX_SETUP_PROGRAMS
+_SETUP_PROGRAMS = {"git"} | POSIX_SETUP_PROGRAMS | DOCKER_SETUP_PROGRAMS
 
 # Programs the command may run instead of ggshield
 _COMMAND_PROGRAMS = {"git"}
@@ -85,6 +91,9 @@ class Spec:
     # Program the command runs instead of ggshield (git, for a hook that calls
     # ggshield); None: ggshield
     program: Optional[str] = None
+    # The command runs the real docker (secret scan docker): the test is
+    # skipped when no daemon runs Linux containers, see docker.py
+    requires_docker: bool = False
 
     def changes_permissions(self) -> bool:
         """Whether a setup step restricts permissions, which root ignores."""
@@ -116,6 +125,7 @@ def load(path: Path) -> Spec:
         only_on_windows=data.get("only_on_windows"),
         cwd=data.get("cwd"),
         program=data.get("program"),
+        requires_docker=data.get("requires_docker", False),
     )
 
 
@@ -157,6 +167,16 @@ def validate(spec: Any) -> List[str]:
                     f"setup runs {posix_only}, which exist on POSIX only:"
                     " `skip_on_windows` must give the reason"
                 )
+            if (
+                any(
+                    isinstance(step, list) and step and step[0] in DOCKER_SETUP_PROGRAMS
+                    for step in setup
+                )
+                and spec.get("requires_docker") is not True
+            ):
+                errors.append(
+                    "setup runs docker, which needs a daemon: set `requires_docker: true`"
+                )
 
     env = spec.get("env")
     if env is not None:
@@ -191,6 +211,12 @@ def validate(spec: Any) -> List[str]:
             errors.append(f"`{key}` must be the reason, a non-empty string")
     if spec.get("skip_on_windows") and spec.get("only_on_windows"):
         errors.append("`skip_on_windows` and `only_on_windows` exclude each other")
+
+    requires_docker = spec.get("requires_docker", False)
+    if not isinstance(requires_docker, bool):
+        errors.append(
+            f"`requires_docker` must be true or false, got {requires_docker!r}"
+        )
 
     cwd = spec.get("cwd")
     if cwd is not None:

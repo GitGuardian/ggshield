@@ -1,0 +1,5 @@
+# docker is not on PATH.
+env:
+  PATH: '{{tmp}}/no-docker'
+skip_on_windows: Python names the missing program differently on Windows
+command: [secret, scan, docker, 'ggshield-contract/any:v1']

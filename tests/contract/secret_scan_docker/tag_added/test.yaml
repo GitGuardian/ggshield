@@ -1,0 +1,5 @@
+# A name without a tag: the image tagged latest is scanned.
+requires_docker: true
+setup:
+  - [docker, load, -q, -i, '{{tmp}}/images/app.tar']
+command: [secret, scan, docker, ggshield-contract/tag-added]

@@ -1,0 +1,5 @@
+# An image whose only layer holds no secret: nothing is found.
+requires_docker: true
+setup:
+  - [docker, load, -q, -i, '{{tmp}}/images/app.tar']
+command: [secret, scan, docker, 'ggshield-contract/no-secret:v1']

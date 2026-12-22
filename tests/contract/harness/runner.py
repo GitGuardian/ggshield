@@ -8,15 +8,18 @@ key are turned back into placeholders.
 
 from __future__ import annotations
 
+import os
 import re
 import shlex
 import subprocess
 import threading
 import time
+from contextlib import contextmanager
 from pathlib import Path
-from typing import IO, Dict, List, Optional, Tuple
+from typing import IO, Dict, Iterator, List, Optional, Tuple
+from uuid import uuid4
 
-from . import oauth_state, pkce
+from . import docker, oauth_state, pkce
 from .browser import FakeBrowser, install_recorder
 from .environment import build_env
 from .expected import Outputs
@@ -31,6 +34,12 @@ from .text import unix_newlines
 COMMAND_TIMEOUT = 120  # seconds
 
 _ANSI_ESCAPE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+
+# A temporary folder the command made in TMPDIR, with a random name: Python's
+# tempfile (tmpzu_pym74ggshield) or Rust's tempfile crate (.tmpAb12Cd)
+_TEMPORARY_FOLDER = re.compile(
+    r"\{\{tmp\}\}([/\\]+)\.?tmp[A-Za-z0-9_]{6,}[A-Za-z0-9_.-]*"
+)
 
 
 class SetupError(Exception):
@@ -56,60 +65,76 @@ def run(
         placeholders = placeholders.with_value(
             "ggshield_command", _shell_command(ggshield)
         )
+        if spec.requires_docker:
+            placeholders = _with_docker_values(placeholders)
         # Requests are matched and recorded with placeholders, as
         # api_calls.yaml stores them; replayed answers get the real values
         mock.normalize = placeholders.collapse
         mock.expand = placeholders.expand
         sandbox.seed(test_folder, placeholders.expand)
         recorder = install_recorder(sandbox.root, web_login=spec.browser is not None)
+        # Images first: setup loads them (docker.py)
+        image_tags = docker.pack_images(
+            test_folder, sandbox.root / docker.IMAGES_FOLDER, placeholders.expand
+        )
+        docker_env = _docker_env() if spec.requires_docker else {}
         env = build_env(
-            sandbox, mock.url, placeholders.expand_value(spec.env), browser=recorder
+            sandbox,
+            mock.url,
+            {**docker_env, **placeholders.expand_value(spec.env)},
+            browser=recorder,
         )
         # The test's env is for the command: setup steps run without it
-        setup_env = build_env(sandbox, mock.url)
-        for step in spec.setup:
-            _run_setup_step(placeholders.expand_value(step), sandbox.work, setup_env)
-        cwd = sandbox.work / spec.cwd if spec.cwd else sandbox.work
-        if not cwd.is_dir():
-            raise SetupError(f"`cwd` is not a folder after setup: {spec.cwd}")
-        before = _snapshot(sandbox)
-        browser = (
-            FakeBrowser(
-                placeholders.expand_value(spec.callbacks()), placeholders, sandbox.root
-            )
-            if spec.browser is not None
-            else None
-        )
-        program = [spec.program] if spec.program else ggshield
-        exit_code, stdout, stderr = _run_command(
-            program + placeholders.expand_value(spec.command),
-            cwd,
-            env,
-            placeholders.expand(spec.stdin).encode() if spec.stdin else b"",
-            browser,
-        )
-        written, deleted = changes(before, _snapshot(sandbox))
-        # Reported with the API calls, as a test failure: never recorded
-        if browser is not None:
-            browser_result = browser.finish()
-            mock.errors.extend(browser.errors)
-        else:
-            browser_result = None
-            opened = sandbox.root / "opened_urls.txt"
-            if opened.exists():
-                mock.errors.append(
-                    "the command opened a browser, but the test gives none"
-                    f" (browser: in test.yaml): {opened.read_text().strip()}"
+        setup_env = build_env(sandbox, mock.url, docker_env)
+        run_id = placeholders.expand("{{run_id}}")
+        with _removed_after_run(image_tags, run_id, setup_env):
+            for step in spec.setup:
+                _run_setup_step(
+                    placeholders.expand_value(step), sandbox.work, setup_env
                 )
-        # The token request is where the verifier was sent
-        mock.errors.extend(pkce.check(mock.code_verifiers, clean(stdout + stderr)))
+            cwd = sandbox.work / spec.cwd if spec.cwd else sandbox.work
+            if not cwd.is_dir():
+                raise SetupError(f"`cwd` is not a folder after setup: {spec.cwd}")
+            before = _snapshot(sandbox)
+            browser = (
+                FakeBrowser(
+                    placeholders.expand_value(spec.callbacks()),
+                    placeholders,
+                    sandbox.root,
+                )
+                if spec.browser is not None
+                else None
+            )
+            program = [spec.program] if spec.program else ggshield
+            exit_code, stdout, stderr = _run_command(
+                program + placeholders.expand_value(spec.command),
+                cwd,
+                env,
+                placeholders.expand(spec.stdin).encode() if spec.stdin else b"",
+                browser,
+            )
+            written, deleted = changes(before, _snapshot(sandbox))
+            # Reported with the API calls, as a test failure: never recorded
+            if browser is not None:
+                browser_result = browser.finish()
+                mock.errors.extend(browser.errors)
+            else:
+                browser_result = None
+                opened = sandbox.root / "opened_urls.txt"
+                if opened.exists():
+                    mock.errors.append(
+                        "the command opened a browser, but the test gives none"
+                        f" (browser: in test.yaml): {opened.read_text().strip()}"
+                    )
+            # The token request is where the verifier was sent
+            mock.errors.extend(pkce.check(mock.code_verifiers, clean(stdout + stderr)))
 
     if len(mock.command_ids) == 1:
         placeholders = placeholders.with_value("command_id", *mock.command_ids)
 
     def output(text: str) -> str:
         collapsed = pkce.collapse_challenges(placeholders.collapse(clean(text)))
-        return oauth_state.collapse_states(collapsed)
+        return collapse_temporary_folders(oauth_state.collapse_states(collapsed))
 
     return Outputs(
         exit_code=exit_code,
@@ -123,6 +148,35 @@ def run(
         ),
         browser=browser_result,
     )
+
+
+def _with_docker_values(placeholders: Placeholders) -> Placeholders:
+    """Values for a test that runs the real docker (docker.py): `{{run_id}}`,
+    unique to the run, for an image tag no parallel run has loaded;
+    `{{docker}}`, the real docker, for a stub in work/ to hand commands to;
+    `{{path}}`, the inherited PATH, for a test that puts its stub first."""
+    placeholders = placeholders.with_value("run_id", uuid4().hex[:12])
+    if real := docker.real_docker():
+        placeholders = placeholders.with_value("docker", real)
+    return placeholders.with_value("path", os.environ.get("PATH", ""))
+
+
+def _docker_env() -> Dict[str, str]:
+    """Where the daemon is: the sandboxed HOME hides the docker context."""
+    host, _ = docker.daemon()
+    return {"DOCKER_HOST": host} if host else {}
+
+
+@contextmanager
+def _removed_after_run(
+    tags: List[str], run_id: str, env: Dict[str, str]
+) -> Iterator[None]:
+    """Remove, after the run, the image tags made unique with `{{run_id}}`
+    (`run_id`, still `{{run_id}}` when the test does not use docker)."""
+    try:
+        yield
+    finally:
+        docker.remove_images([tag for tag in tags if run_id in tag], env)
 
 
 def _hook_executable(ggshield: List[str]) -> str:
@@ -253,6 +307,12 @@ def _run_setup_step(step: List[str], cwd: Path, env: Dict[str, str]) -> None:
             f"Setup step failed (exit code {proc.returncode}): {step}\n"
             + clean(_decode(proc.stdout + proc.stderr))
         )
+
+
+def collapse_temporary_folders(text: str) -> str:
+    """`{{tmp}}/{{temporary_folder}}` for a folder with a random name the
+    command made in TMPDIR (secret scan docker saves the image there)."""
+    return _TEMPORARY_FOLDER.sub(r"{{tmp}}\1{{temporary_folder}}", text)
 
 
 def clean(text: str) -> str:

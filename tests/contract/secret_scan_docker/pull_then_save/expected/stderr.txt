@@ -1,0 +1,8 @@
+Saving docker image...
+need to download image first
+Saving docker image...
+OK
+Scanning Docker config
+----------------------
+Scanning layer sha256:340e707f4b11658fea506544ac2ed8769bf9fcf0639b99c6e3541151af5ce7c7
+--------------------------------------------------------------------------------------

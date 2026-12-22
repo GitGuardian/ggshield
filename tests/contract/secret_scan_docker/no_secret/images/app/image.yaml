@@ -1,0 +1,4 @@
+tag: ggshield-contract/no-secret:v1
+history:
+  - created_by: COPY app /app # buildkit
+    layer: app

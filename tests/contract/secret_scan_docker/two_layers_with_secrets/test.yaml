@@ -1,0 +1,5 @@
+# Each COPY layer is scanned on its own, under its own heading.
+requires_docker: true
+setup:
+  - [docker, load, -q, -i, '{{tmp}}/images/app.tar']
+command: [secret, scan, docker, 'ggshield-contract/two-layers-with-secrets:v1']

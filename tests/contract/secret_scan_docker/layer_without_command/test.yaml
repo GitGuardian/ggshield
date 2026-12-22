@@ -1,0 +1,6 @@
+# A layer whose build step has no command is scanned: how it was made is
+# unknown.
+requires_docker: true
+setup:
+  - [docker, load, -q, -i, '{{tmp}}/images/app.tar']
+command: [secret, scan, docker, 'ggshield-contract/layer-without-command:v1']
