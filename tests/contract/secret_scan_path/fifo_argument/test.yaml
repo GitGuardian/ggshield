@@ -1,0 +1,7 @@
+# A FIFO given as an argument is not read: no file is scanned, and the exit
+# code is 0.
+command: [secret, scan, path, pipe]
+setup:
+  - [mkfifo, pipe]
+skip_on_windows: FIFOs are POSIX only
+record_api: false
