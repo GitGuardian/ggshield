@@ -1,0 +1,12 @@
+# The scan request gets a 403 HTML page, with secret.fail_on_server_error set to
+# false in the local config: this command does not read the setting, so it fails
+# as for any unavailable server.
+setup:
+  - [git, init, -q]
+  - [git, add, notes.txt]
+  - [git, commit, -q, -m, base]
+  - [git, add, config.env]
+  - [git, commit, -q, -m, add config]
+# api_calls.yaml is hand-written: the real API never gives this answer to a valid key.
+record_api: false
+command: [secret, scan, commit-range, HEAD~1..HEAD]
