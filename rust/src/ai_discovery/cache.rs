@@ -12,7 +12,7 @@ use gitguardian_api::models::ai_discovery::mcp_server::McpServer;
 use gitguardian_api::models::ai_discovery::scope::McpScope;
 use tracing::warn;
 
-use crate::ai_agent::to_ascii_json;
+use crate::utils::ascii_json::to_ascii_json;
 
 /// The name of the discovery cache file in the cache directory of ggshield.
 const CACHE_FILE_NAME: &str = "ai_discovery.json";

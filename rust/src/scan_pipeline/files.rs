@@ -11,7 +11,7 @@ use tracing::debug;
 use crate::error::{Cause, Error};
 use crate::git::{Git, GitError};
 use crate::scan_pipeline::{Exclusions, Origin, ReportScan, Scannable};
-use crate::ui::Ui;
+use crate::ui::{Ui, underlined};
 
 /// Which files are listed.
 pub enum ListFilesMode<'git> {
@@ -150,7 +150,7 @@ fn unignored_files(git: &Git, directory: &Path) -> Result<Vec<PathBuf>, GitError
 }
 
 /// Whether the extension of `path` is the one of a binary format, in lower case.
-fn is_binary(path: &Path) -> bool {
+pub fn is_binary(path: &Path) -> bool {
     // As in Python, a file such as `IMG.PNG` is scanned.
     has_binary_extension(path)
         && path
@@ -160,7 +160,7 @@ fn is_binary(path: &Path) -> bool {
 
 /// Prints `paths` under `heading`, with `-v`.
 fn print_paths(heading: &str, paths: &[PathBuf], ui: &Ui) {
-    ui.verbose(format_args!("{heading}\n{}", "-".repeat(heading.len())));
+    ui.verbose(underlined(heading));
     for path in paths {
         ui.verbose(format_args!("- {}", path.display()));
     }

@@ -1,5 +1,4 @@
 
-
 > sha256:a344f970b35ffba77b70b1e13f57d41e6e608e4d5444023eb9e9caa2e40a34e5:/app/config.env: 1 secret detected
 
 >> Secret detected: Generic High Entropy Secret
@@ -11,7 +10,9 @@
    Secret found in vault: No
    Detector documentation: https://docs.gitguardian.com/secrets-detection/secrets-detection-engine/detectors/generics/generic_high_entropy_secret
 
+  |
 1 | GITHUB_CLIENT_SECRET=7dfc7a8**************************99def9a
-                         |________________apikey________________|
-2 | 
+  |                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ apikey
+2 |
+  |
 

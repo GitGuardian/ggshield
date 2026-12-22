@@ -10,10 +10,12 @@ use gitguardian_api::http::HeaderValue;
 
 use crate::error::{Cause, Error};
 
+pub mod ascii_json;
 pub mod browser;
 pub mod interrupt;
 #[cfg(unix)]
 pub mod run_as_user;
+pub mod temporary_directory;
 #[cfg(test)]
 pub mod test_utils;
 
@@ -90,6 +92,13 @@ pub fn random_string(characters: &[u8], length: usize) -> Result<String, Error> 
         }
     }
     Ok(text)
+}
+
+/// Returns the parts of `path` between slashes, without the empty and `.` ones.
+pub fn path_segments(path: &str) -> Vec<&str> {
+    path.split('/')
+        .filter(|segment| !segment.is_empty() && *segment != ".")
+        .collect()
 }
 
 /// Returns the current time in seconds since the Unix epoch.

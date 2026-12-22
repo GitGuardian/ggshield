@@ -51,6 +51,12 @@ impl CatchInterrupt {
 
     /// Whether Ctrl-C was pressed since `self` was created.
     pub fn interrupted(&self) -> bool {
+        Self::is_pending()
+    }
+
+    /// Whether Ctrl-C was pressed since the last `CatchInterrupt` was created, for a
+    /// thread that cannot borrow it.
+    pub fn is_pending() -> bool {
         INTERRUPTED.load(Ordering::SeqCst)
     }
 
@@ -108,12 +114,14 @@ unsafe extern "system" fn on_ctrl_event(ctrl_type: u32) -> BOOL {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
+    use crate::utils::test_utils::exclusive;
 
     /// GIVEN a `CatchInterrupt`
     /// WHEN SIGINT is raised
     /// THEN the process goes on, and the catcher reports the interruption.
     #[test]
     fn sigint_is_recorded() {
+        let _guard = exclusive();
         let catcher = CatchInterrupt::new();
         assert!(!catcher.interrupted());
 

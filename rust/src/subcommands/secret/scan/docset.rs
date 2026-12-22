@@ -17,6 +17,7 @@ use crate::scan_pipeline::{
 use crate::services::Services;
 use crate::subcommands::secret::scan::config::SecretScanArgs;
 use crate::telemetry::{ScanOptions, Telemetry};
+use crate::utils::path_segments;
 
 /// The argument that stands for standard input.
 const STDIN_ARGUMENT: &str = "-";
@@ -218,10 +219,7 @@ fn report_path(id: &str) -> String {
         Some(parameters) => &path[..last_segment + parameters],
         None => path,
     };
-    let segments: Vec<&str> = path
-        .split('/')
-        .filter(|segment| !segment.is_empty() && *segment != ".")
-        .collect();
+    let segments = path_segments(path);
     match (path.starts_with('/'), segments.is_empty()) {
         (true, _) => format!("/{}", segments.join("/")),
         (false, true) => ".".to_string(),
@@ -279,7 +277,7 @@ mod tests {
                     let document = scannable.read(usize::MAX).ok().expect("content");
                     Ok((document.origin.name, document.content))
                 }
-                Ok(InputItem::Skipped(_) | InputItem::SubScan(_)) => panic!("a scannable"),
+                Ok(_) => panic!("a scannable"),
                 Err(error) => match error.cause() {
                     Cause::InvalidJson { path: found, .. } if *found == path => Err(()),
                     _ => panic!("invalid JSON in {}, got {error}", path.display()),

@@ -206,9 +206,10 @@ impl ApiScanner {
     /// Turns `items` into events that need no request and batches of documents to
     /// send. An event that comes while documents wait to be sent, such as the
     /// start of a sub-scan or a skipped document, goes with their batch, so that
-    /// it follows their events, in the order of the input. An error of the input
-    /// ends the batching, and the documents not yet sent are dropped. The events
-    /// that came among them are kept.
+    /// it follows their events, in the order of the input. The start of a layer also
+    /// ends the batch, so that no request holds documents of two layers. An error of
+    /// the input ends the batching, and the documents not yet sent are dropped. The
+    /// events that came among them are kept.
     fn batch_scannables<'scan, S: Iterator<Item = Result<InputItem, Error>>>(
         &'scan self,
         items: S,
@@ -241,10 +242,17 @@ impl ApiScanner {
                     Ok(document) => document,
                     Err(event) if batch.is_empty() => break 'batching Some(Batched::Event(*event)),
                     Err(event) => {
+                        let starts_layer = matches!(*event, ScanEvent::Layer(_));
                         pending_events.push(PendingEvent {
                             documents_before: batch.len(),
                             event: *event,
                         });
+                        if starts_layer {
+                            break 'batching Some(Batched::Batch {
+                                documents: take(&mut batch),
+                                pending_events: take(&mut pending_events),
+                            });
+                        }
                         continue;
                     }
                 };
@@ -281,7 +289,12 @@ impl ApiScanner {
         let scannable = match item {
             InputItem::Scannable(scannable) => scannable,
             InputItem::Skipped(skipped) => return Err(Box::new(ScanEvent::Skipped(skipped))),
+            InputItem::Failed { origin, error } => {
+                let files = vec![origin];
+                return Err(Box::new(ScanEvent::Error { files, error }));
+            }
             InputItem::SubScan(sub_scan) => return Err(Box::new(ScanEvent::SubScan(sub_scan))),
+            InputItem::Layer(layer) => return Err(Box::new(ScanEvent::Layer(layer))),
         };
         let Document {
             origin,
@@ -646,8 +659,8 @@ mod tests {
 
     use super::*;
     use crate::exit_code::{ExitCode, ExitCodePolicy};
-    use crate::scan_pipeline::{ReportScan, Scannable, SubScan};
-    use crate::utils::test_utils::{secret, secret_config, status_error};
+    use crate::scan_pipeline::{Layer, ReportScan, Scannable, SubScan};
+    use crate::utils::test_utils::{scanned, secret, secret_config, status_error};
 
     /// GIVEN the events of a batch of three documents, with a sub-scan before the
     /// first and another before the third
@@ -696,29 +709,7 @@ mod tests {
     /// THEN the error ends the batching, and no document is sent.
     #[test]
     fn an_input_error_ends_the_batching() {
-        let scanner = ApiScanner {
-            client: Client::new(ApiConfig::new("token").expect("config")),
-            limits: ScanLimits::default(),
-            workers: NonZeroUsize::MIN,
-            scope: CacheKey::new(&[]),
-            secret_config: secret_config("version: 2\n", &[]),
-            info: ScannerInfo {
-                secrets_engine_version: None,
-            },
-        };
-        let document = |name: &str| {
-            let origin = Origin {
-                name: name.to_string(),
-                path: None,
-                on_disk: false,
-                scan: ReportScan::Command,
-                mode: None,
-            };
-            Ok(InputItem::Scannable(Scannable::text(
-                origin,
-                "content".to_string(),
-            )))
-        };
+        let scanner = scanner();
         let items = vec![
             document("a"),
             document("b"),
@@ -739,6 +730,103 @@ mod tests {
             .collect();
 
         assert_eq!(batches, [Err(())]);
+    }
+
+    /// GIVEN an input that fails to read some content between two documents
+    /// WHEN it is batched
+    /// THEN both documents are sent, and the failure is an error of the content.
+    #[test]
+    fn content_that_cannot_be_read_does_not_end_the_batching() {
+        let scanner = scanner();
+        let failed = InputItem::Failed {
+            origin: scanned("b", Vec::new()).origin,
+            error: Cause::Internal.into(),
+        };
+        let items = vec![document("a"), Ok(failed), document("c")];
+
+        let batches: Vec<Batched> = scanner.batch_scannables(items.into_iter(), None).collect();
+
+        let [
+            Batched::Batch {
+                documents,
+                pending_events,
+            },
+        ] = batches.as_slice()
+        else {
+            panic!("expected one batch");
+        };
+        let names: Vec<&str> = documents
+            .iter()
+            .map(|document| document.origin.name.as_str())
+            .collect();
+        assert_eq!(names, ["a", "c"]);
+        assert!(matches!(
+            pending_events.as_slice(),
+            [PendingEvent {
+                documents_before: 1,
+                event: ScanEvent::Error { files, .. },
+            }] if files[0].name == "b"
+        ));
+    }
+
+    /// GIVEN the documents of an image config and of two layers
+    /// WHEN they are batched
+    /// THEN no batch holds documents of two layers, so that a failed request concerns
+    /// one layer.
+    #[test]
+    fn a_layer_starts_a_batch() {
+        let layer = |id: &str| {
+            Ok(InputItem::Layer(Layer {
+                id: id.to_string(),
+                already_scanned: false,
+            }))
+        };
+        let items = vec![
+            document("config"),
+            layer("1"),
+            document("a"),
+            document("b"),
+            layer("2"),
+            document("c"),
+        ];
+
+        let batches: Vec<Vec<String>> = scanner()
+            .batch_scannables(items.into_iter(), None)
+            .map(|batched| match batched {
+                Batched::Batch { documents, .. } => documents
+                    .into_iter()
+                    .map(|document| document.origin.name)
+                    .collect(),
+                _ => panic!("expected batches only"),
+            })
+            .collect();
+
+        assert_eq!(batches, [vec!["config"], vec!["a", "b"], vec!["c"]]);
+    }
+
+    fn scanner() -> ApiScanner {
+        ApiScanner {
+            client: Client::new(ApiConfig::new("token").expect("config")),
+            limits: ScanLimits::default(),
+            workers: NonZeroUsize::MIN,
+            scope: CacheKey::new(&[]),
+            secret_config: secret_config("version: 2\n", &[]),
+            info: ScannerInfo {
+                secrets_engine_version: None,
+            },
+        }
+    }
+
+    fn document(name: &str) -> Result<InputItem, Error> {
+        let origin = Origin {
+            name: name.to_string(),
+            path: None,
+            on_disk: false,
+            scan: ReportScan::Command,
+            mode: None,
+        };
+        let content = "content".to_string();
+        Ok(InputItem::Scannable(Scannable::text(origin, content)))
     }
 
     /// GIVEN a secret with or without an incident URL

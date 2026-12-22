@@ -1,14 +1,15 @@
 use crate::error::Error;
 use crate::scan_pipeline::{
-    Origin, OutputHandler, ReportScan, ScanEvent, SkipReason, SubScan, Summary,
+    Layer, Origin, OutputHandler, ReportScan, ScanEvent, SkipReason, SubScan, Summary,
 };
 use crate::ui::{Progress, Ui};
 
 /// Shows the progress of a scan on stderr: a message for skipped content, a message
-/// for each sub-scan and for scanned content with `-v`, and a progress bar. The bar
-/// is removed when the scan ends. With `-v`, the scanned content of a sub-scan is
-/// listed under it. A skipped binary file is a warning that names its path. If its
-/// extension is the one of a binary format, it is a message shown only with `-v`.
+/// for each layer, a message for each sub-scan and for scanned content with `-v`, and a
+/// progress bar. The bar is removed when the scan ends. With `-v`, the scanned content
+/// of a sub-scan is listed under it. A skipped binary file is a warning that names its
+/// path. If its extension is the one of a binary format, it is a message shown only with
+/// `-v`.
 /// A document that GitGuardian rejected is an error, with the reason if
 /// GitGuardian gave one.
 ///
@@ -56,6 +57,13 @@ impl OutputHandler for ProgressOutputHandler<'_> {
         match event {
             ScanEvent::Started(_) => {}
             ScanEvent::SubScan(sub_scan) => self.on_sub_scan(sub_scan),
+            ScanEvent::Layer(Layer {
+                id,
+                already_scanned: true,
+            }) => self
+                .ui
+                .heading(&format!("Skipping layer {id}: already scanned")),
+            ScanEvent::Layer(layer) => self.ui.heading(&format!("Scanning layer {}", layer.id)),
             ScanEvent::Scanned(scanned) => {
                 self.on_scannable(&scanned.origin);
                 let name = &scanned.origin.name;
@@ -73,6 +81,7 @@ impl OutputHandler for ProgressOutputHandler<'_> {
                 );
                 match &skipped.reason {
                     SkipReason::Empty => {}
+                    SkipReason::Damaged(_) => self.ui.warning(message),
                     SkipReason::Rejected(reason) => self.ui.error(format_args!(
                         "Scanning failed. Results may be incomplete. {} was not scanned: \
                          {reason}",

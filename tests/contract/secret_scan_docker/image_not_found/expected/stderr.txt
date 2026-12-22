@@ -2,4 +2,6 @@ Saving docker image...
 need to download image first
 Error response from daemon: pull access denied, repository does not exist
 Error response from daemon: pull access denied, repository does not exist
-Error: Image "ggshield-contract/image-not-found:{{run_id}}" not found
+error: Image "ggshield-contract/image-not-found:{{run_id}}" not found
+
+Usage: ggshield secret scan docker [OPTIONS] <NAME>

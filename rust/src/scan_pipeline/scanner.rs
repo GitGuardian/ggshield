@@ -4,7 +4,7 @@ use crate::cache::CacheKey;
 use crate::cache::auth_check::AuthCheck;
 use crate::error::Error;
 pub use crate::scan_pipeline::scanner::api_scanner::ApiScanner;
-use crate::scan_pipeline::{Origin, ScanCache, ScanInput, Secret, Skipped, SubScan};
+use crate::scan_pipeline::{Layer, Origin, ScanCache, ScanInput, Secret, Skipped, SubScan};
 
 mod api_scanner;
 
@@ -95,6 +95,8 @@ pub enum ScanEvent {
     Skipped(Skipped),
     /// A sub-scan starts. The events of its scannables follow it.
     SubScan(SubScan),
+    /// A layer of a Docker image starts. The events of its scannables follow it.
+    Layer(Layer),
     /// A group of scannables could not be scanned.
     Error {
         /// Where the scannables of the group come from.
