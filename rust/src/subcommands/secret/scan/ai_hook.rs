@@ -997,6 +997,9 @@ mod tests {
         max_document_size: usize,
         /// The 0-based multiscan request that answers 400 instead of a verdict.
         fail_scan: Option<usize>,
+        /// How many multiscan requests, from the first, find the detector of
+        /// `SECRET` turned off for AI hooks.
+        detector_off_scans: usize,
         /// What `/v1/agent-activity/mcp-activity` answers: whether the call is
         /// allowed and why not, or an error status.
         mcp_verdict: Result<(bool, &'static str), u16>,
@@ -1008,6 +1011,7 @@ mod tests {
                 max_documents_per_scan: config::DEFAULT_MAX_DOCUMENTS_PER_SCAN,
                 max_document_size: config::MAXIMUM_DOCUMENT_SIZE,
                 fail_scan: None,
+                detector_off_scans: 0,
                 mcp_verdict: Ok((true, "")),
             }
         }
@@ -1131,6 +1135,10 @@ mod tests {
                         r#"{"policy_breaks": [{"policy": "Secrets detection", "type": "AWS Keys",
                             "validity": "valid",
                             "matches": [{"match": "AKIAvalidone", "type": "apikey"}]}]}"#
+                    } else if document.contains(SECRET) && index < limits.detector_off_scans {
+                        r#"{"policy_breaks": [{"policy": "Secrets detection", "type": "AWS Keys",
+                            "is_excluded": true, "exclude_code": "ai_hook_detector_disabled",
+                            "matches": [{"match": "AKIAsomething", "type": "apikey"}]}]}"#
                     } else if document.contains(SECRET) {
                         r#"{"policy_breaks": [{"policy": "Secrets detection", "type": "AWS Keys",
                             "matches": [{"match": "AKIAsomething", "type": "apikey"}]}]}"#
@@ -1797,6 +1805,41 @@ mod tests {
             (status::Outcome::Scanned, status::Outcome::Replayed)
         );
         assert_eq!(recorded.batches.lock().expect("lock").len(), 1);
+    }
+
+    /// GIVEN `all_secrets`, and an event allowed because its detector is turned off
+    /// for AI hooks
+    /// WHEN an admin turns the detector on again and the event comes back
+    /// THEN it is replayed for a minute, then scanned and blocked, as the clean
+    /// cache never holds an excluded result.
+    #[test]
+    fn a_detector_turned_on_again_blocks_after_the_replay_window() {
+        let (_guard, dir) = verdict_cache::with_cache_dir();
+        let (url, recorded) = mock_api(MockLimits {
+            detector_off_scans: 1,
+            ..MockLimits::default()
+        });
+        let mut config = test_config(url);
+        config.user.secret.all_secrets = true;
+        let event = claude_bash_event(&format!("aws configure set key {SECRET}"));
+
+        let off = scan(&config, &event).expect("detector off");
+        assert_eq!(off, (allowed(&event), status::Outcome::Scanned));
+        assert!(!dir.path().join("ai_hook_verdicts.json").exists());
+
+        let replayed = scan(&config, &event).expect("within the window");
+        assert_eq!(replayed, (allowed(&event), status::Outcome::Replayed));
+
+        let path = dir.path().join("ai_hook_debounce.json");
+        let mut entry: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).expect("read")).expect("json");
+        entry["stored_at"] = (entry["stored_at"].as_i64().expect("stored_at") - 60).into();
+        std::fs::write(&path, entry.to_string()).expect("write");
+
+        let (emission, outcome) = scan(&config, &event).expect("after the window");
+        assert_eq!(outcome, status::Outcome::Scanned);
+        assert_ne!(emission, allowed(&event));
+        assert_eq!(recorded.batches.lock().expect("lock").len(), 2);
     }
 
     /// GIVEN a stored verdict that cannot be parsed
