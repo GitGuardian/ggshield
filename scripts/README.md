@@ -242,8 +242,9 @@ Rollout, with the legacy checks kept required until the last step:
 Rollback, at any step: remove `CI passed` from the required checks and restore the legacy
 contexts as they were. To stop the status, disable the `CI gate` workflow in the Actions
 settings. Nothing else depends on it. To have gate runs of one head wait in line again instead
-of replacing each other, set `cancel-in-progress: false` in `ci-gate.yml`; nothing else depends
-on that setting.
+of replacing each other, set `cancel-in-progress: false` in `ci-gate.yml` and update
+`test_newer_gate_evaluation_cancels_an_older_one_of_the_same_head` in `ci/test_ci_gate.py`,
+which checks that setting.
 
 ## ci/replay.py
 
