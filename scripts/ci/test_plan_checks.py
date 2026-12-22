@@ -614,6 +614,7 @@ JOB_ALIASES = {"build_macos": "build", "build_windows": "build"}
 NOT_ON_PULL_REQUESTS = (
     "github.event_name != 'pull_request'",
     "github.ref == 'refs/heads/main'",
+    "github.event_name == 'workflow_run'",
 )
 REPORT_ONLY = {"ci-plan/plan"}
 

@@ -201,7 +201,7 @@ CHECKS = _inventory()
 # Jobs of pull request workflows that a pull request never runs.
 EXCLUDED = {
     "ci-plan/plan": "the report-only planner itself",
-    "ci/push_docker_images-unstable": "main pushes only",
+    "docker-unstable/push_docker_images-unstable": "main pushes only",
     "ci/build_dispatcher_macos": "not on pull requests",
     "ci/build_dispatcher_windows": "not on pull requests",
     "wheels/sdist": "skipped on pull requests",

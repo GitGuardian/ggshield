@@ -1,0 +1,90 @@
+name: Docker unstable
+
+# Pushes the :unstable image once CI passes on main. Its own workflow, so a
+# push replaced while it waits for the docker-unstable group cancels this run,
+# not the CI run of its commit.
+
+on:
+  # Pull requests report the job as skipped: its name is a required check.
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_run:
+    workflows: [CI]
+    branches: [main]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  push_docker_images-unstable:
+    name: Push Docker image to Docker Hub and GitHub Packages
+    if: >-
+      github.event_name == 'workflow_run'
+      && github.event.workflow_run.event == 'push'
+      && github.event.workflow_run.conclusion == 'success'
+      && github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-22.04
+    environment: unstable
+    # Serializes the pushes, so the check below holds until this job pushes.
+    concurrency:
+      group: docker-unstable
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      packages: write
+    env:
+      # github.sha is the latest commit of main, not the commit CI tested.
+      SHA: ${{ github.event.workflow_run.head_sha }}
+    steps:
+      - name: Login to Docker Hub
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          username: ${{ secrets.DOCKER_USERNAME }}
+          password: ${{ secrets.DOCKER_PASSWORD }}
+
+      - name: Login to GitHub Container Registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.repository_owner }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Runs finish out of commit order: skip the push when either registry
+      # holds an image from a newer commit. Both count, since a push can land
+      # on Docker Hub and then fail on GHCR.
+      - name: Check that the published images are not newer
+        id: newer
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          push=true
+          for image in gitguardian/ggshield:unstable ghcr.io/gitguardian/ggshield/ggshield:unstable; do
+            published=$(docker buildx imagetools inspect "$image" \
+              --format '{{ index (index .Image "linux/amd64").Config.Labels "org.opencontainers.image.revision" }}')
+            [ -n "$published" ] || continue
+            status=$(gh api "repos/$GITHUB_REPOSITORY/compare/$published...$SHA" --jq .status)
+            if [ "$status" = behind ]; then
+              echo "::notice::Skipping the push: $image comes from $published, which is newer"
+              push=false
+            fi
+          done
+          echo "push=$push" >> "$GITHUB_OUTPUT"
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build and push
+        if: steps.newer.outputs.push == 'true'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          # The default Git context would build github.sha.
+          context: ${{ github.server_url }}/${{ github.repository }}.git#${{ env.SHA }}
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            gitguardian/ggshield:unstable
+            ghcr.io/gitguardian/ggshield/ggshield:unstable
+          labels: org.opencontainers.image.revision=${{ env.SHA }}
