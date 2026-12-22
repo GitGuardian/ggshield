@@ -1456,8 +1456,14 @@ mod tests {
             Ok("helper") => {
                 let mut job = Vec::new();
                 io::stdin().read_to_end(&mut job).expect("job");
-                fs::write(std::env::var_os(JOB_OUT).expect("job out"), job).expect("write");
-                std::thread::sleep(HELPER_LIFETIME);
+                let job_out = PathBuf::from(std::env::var_os(JOB_OUT).expect("job out"));
+                fs::write(&job_out, job).expect("write");
+                // Leave once the test drops its tempdir: Windows cannot delete
+                // the test binary while this copy of it runs.
+                let deadline = Instant::now() + HELPER_LIFETIME;
+                while job_out.exists() && Instant::now() < deadline {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
                 return;
             }
             _ => {}
