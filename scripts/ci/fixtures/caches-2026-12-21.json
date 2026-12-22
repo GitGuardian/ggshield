@@ -1,0 +1,347 @@
+{
+  "total_count": 38,
+  "actions_caches": [
+    {
+      "id": 12485853740,
+      "ref": "refs/heads/main",
+      "key": "cargo-rustjob|Linux|X64|06863a652bf76728bac17ed38855414ab97197e783289139af89246a2173b621",
+      "version": "f3e05be104441ef3fa90aea18f33e4e6083df70db638c9a23e3564e42873e83f",
+      "last_accessed_at": "2026-12-21T13:55:23.227053Z",
+      "created_at": "2026-12-21T11:00:51.076609Z",
+      "size_in_bytes": 638041249
+    },
+    {
+      "id": 12349661602,
+      "ref": "refs/heads/main",
+      "key": "cargo-rustjob|Linux|X64|382962c81e3f7d3f1850edcb9cd477fffffc707e65e4419e419f7a39f50930a6",
+      "version": "f3e05be104441ef3fa90aea18f33e4e6083df70db638c9a23e3564e42873e83f",
+      "last_accessed_at": "2026-12-21T10:53:41.198396Z",
+      "created_at": "2026-12-18T08:53:13.115330Z",
+      "size_in_bytes": 621279824
+    },
+    {
+      "id": 12349756195,
+      "ref": "refs/heads/main",
+      "key": "cargo-rustjob|Windows|X64|02d49d247d402162018ade6b8f381afcb33e821da774e7fc18f369a521314dcf",
+      "version": "ad63875f5db5449b961aff20c144f2716f8fd0a180a70486628615632ded2803",
+      "last_accessed_at": "2026-12-21T10:21:52.520730Z",
+      "created_at": "2026-12-18T08:55:29.087203Z",
+      "size_in_bytes": 543311695
+    },
+    {
+      "id": 12485225351,
+      "ref": "refs/heads/main",
+      "key": "cargo-rustjob|Windows|X64|9de7f40814a98b4eff65e70f69eb42bbf16c779d68d20f336c3bf7bd692bba2a",
+      "version": "ad63875f5db5449b961aff20c144f2716f8fd0a180a70486628615632ded2803",
+      "last_accessed_at": "2026-12-21T14:28:16.159813Z",
+      "created_at": "2026-12-21T10:48:02.894389Z",
+      "size_in_bytes": 583826205
+    },
+    {
+      "id": 12496416934,
+      "ref": "refs/heads/main",
+      "key": "cargo-rustjob|Windows|X64|bab8bcaf03899b17dbc7d5703bda629e349a115c0a33e351f2b974193438e93b",
+      "version": "ad63875f5db5449b961aff20c144f2716f8fd0a180a70486628615632ded2803",
+      "last_accessed_at": "2026-12-21T14:28:22.725780Z",
+      "created_at": "2026-12-21T14:28:22.725780Z",
+      "size_in_bytes": 587565012
+    },
+    {
+      "id": 12485851569,
+      "ref": "refs/heads/main",
+      "key": "cargo-rustjob|macOS|ARM64|06863a652bf76728bac17ed38855414ab97197e783289139af89246a2173b621",
+      "version": "f3e05be104441ef3fa90aea18f33e4e6083df70db638c9a23e3564e42873e83f",
+      "last_accessed_at": "2026-12-21T14:01:08.135039Z",
+      "created_at": "2026-12-21T11:01:01.100528Z",
+      "size_in_bytes": 506566398
+    },
+    {
+      "id": 12349901973,
+      "ref": "refs/heads/main",
+      "key": "cargo-rustjob|macOS|ARM64|382962c81e3f7d3f1850edcb9cd477fffffc707e65e4419e419f7a39f50930a6",
+      "version": "f3e05be104441ef3fa90aea18f33e4e6083df70db638c9a23e3564e42873e83f",
+      "last_accessed_at": "2026-12-21T10:52:33.714772Z",
+      "created_at": "2026-12-18T08:59:01.424835Z",
+      "size_in_bytes": 490679693
+    },
+    {
+      "id": 12496307336,
+      "ref": "refs/heads/main",
+      "key": "cargo-rustjob|macOS|ARM64|c25e85178ea2d051f49762b05c1667cab5aea23b62bc85b7a8aac1a1ac60041b",
+      "version": "f3e05be104441ef3fa90aea18f33e4e6083df70db638c9a23e3564e42873e83f",
+      "last_accessed_at": "2026-12-21T14:26:26.737824Z",
+      "created_at": "2026-12-21T14:26:26.737824Z",
+      "size_in_bytes": 509916845
+    },
+    {
+      "id": 12489215915,
+      "ref": "refs/heads/main",
+      "key": "cargo-wheel|Linux|06863a652bf76728bac17ed38855414ab97197e783289139af89246a2173b621",
+      "version": "f3e05be104441ef3fa90aea18f33e4e6083df70db638c9a23e3564e42873e83f",
+      "last_accessed_at": "2026-12-21T14:33:56.012070Z",
+      "created_at": "2026-12-21T12:08:25.209371Z",
+      "size_in_bytes": 474784723
+    },
+    {
+      "id": 12307396914,
+      "ref": "refs/heads/main",
+      "key": "cargo-wheel|Linux|382962c81e3f7d3f1850edcb9cd477fffffc707e65e4419e419f7a39f50930a6",
+      "version": "f3e05be104441ef3fa90aea18f33e4e6083df70db638c9a23e3564e42873e83f",
+      "last_accessed_at": "2026-12-21T12:05:40.067407Z",
+      "created_at": "2026-12-17T15:33:48.716899Z",
+      "size_in_bytes": 461373926
+    },
+    {
+      "id": 12303550607,
+      "ref": "refs/heads/main",
+      "key": "cargo-wheel|Windows|02d49d247d402162018ade6b8f381afcb33e821da774e7fc18f369a521314dcf",
+      "version": "ad63875f5db5449b961aff20c144f2716f8fd0a180a70486628615632ded2803",
+      "last_accessed_at": "2026-12-21T12:00:19.819415Z",
+      "created_at": "2026-12-17T14:28:17.403060Z",
+      "size_in_bytes": 327788910
+    },
+    {
+      "id": 12488904210,
+      "ref": "refs/heads/main",
+      "key": "cargo-wheel|Windows|9de7f40814a98b4eff65e70f69eb42bbf16c779d68d20f336c3bf7bd692bba2a",
+      "version": "ad63875f5db5449b961aff20c144f2716f8fd0a180a70486628615632ded2803",
+      "last_accessed_at": "2026-12-21T14:34:03.410255Z",
+      "created_at": "2026-12-21T12:02:01.222291Z",
+      "size_in_bytes": 358017749
+    },
+    {
+      "id": 12489462716,
+      "ref": "refs/heads/main",
+      "key": "cargo-wheel|macOS|06863a652bf76728bac17ed38855414ab97197e783289139af89246a2173b621",
+      "version": "f3e05be104441ef3fa90aea18f33e4e6083df70db638c9a23e3564e42873e83f",
+      "last_accessed_at": "2026-12-21T14:26:11.545672Z",
+      "created_at": "2026-12-21T12:13:28.009068Z",
+      "size_in_bytes": 504406390
+    },
+    {
+      "id": 12320286631,
+      "ref": "refs/heads/main",
+      "key": "cargo-wheel|macOS|382962c81e3f7d3f1850edcb9cd477fffffc707e65e4419e419f7a39f50930a6",
+      "version": "f3e05be104441ef3fa90aea18f33e4e6083df70db638c9a23e3564e42873e83f",
+      "last_accessed_at": "2026-12-21T12:08:53.573306Z",
+      "created_at": "2026-12-17T19:32:24.849798Z",
+      "size_in_bytes": 479302444
+    },
+    {
+      "id": 12491161250,
+      "ref": "refs/heads/main",
+      "key": "cargo|Linux|X64|06863a652bf76728bac17ed38855414ab97197e783289139af89246a2173b621",
+      "version": "f3e05be104441ef3fa90aea18f33e4e6083df70db638c9a23e3564e42873e83f",
+      "last_accessed_at": "2026-12-21T14:26:13.419690Z",
+      "created_at": "2026-12-21T12:47:35.851699Z",
+      "size_in_bytes": 638036966
+    },
+    {
+      "id": 12353771482,
+      "ref": "refs/heads/main",
+      "key": "cargo|Linux|X64|382962c81e3f7d3f1850edcb9cd477fffffc707e65e4419e419f7a39f50930a6",
+      "version": "f3e05be104441ef3fa90aea18f33e4e6083df70db638c9a23e3564e42873e83f",
+      "last_accessed_at": "2026-12-21T12:31:56.352831Z",
+      "created_at": "2026-12-18T10:23:52.413104Z",
+      "size_in_bytes": 621335614
+    },
+    {
+      "id": 12326415161,
+      "ref": "refs/heads/main",
+      "key": "docker.io--tonistiigi--binfmt-latest-linux-x64",
+      "version": "0f256030c2162b26c4af1b51965f055655033ea67381759b247836dd596e3432",
+      "last_accessed_at": "2026-12-21T13:51:58.182531Z",
+      "created_at": "2026-12-17T21:41:46.377302Z",
+      "size_in_bytes": 32265051
+    },
+    {
+      "id": 12478779629,
+      "ref": "refs/heads/main",
+      "key": "grype-db-2026-12-21",
+      "version": "6b1b82f9f7758c8edc3891649e37933bac659501e6285fa582622fb05befc636",
+      "last_accessed_at": "2026-12-21T14:32:46.664585Z",
+      "created_at": "2026-12-21T08:38:57.059254Z",
+      "size_in_bytes": 639853118
+    },
+    {
+      "id": 12477773052,
+      "ref": "refs/pull/1794/merge",
+      "key": "grype-db-2026-12-21",
+      "version": "6b1b82f9f7758c8edc3891649e37933bac659501e6285fa582622fb05befc636",
+      "last_accessed_at": "2026-12-21T10:03:30.839177Z",
+      "created_at": "2026-12-21T08:16:13.586377Z",
+      "size_in_bytes": 639853112
+    },
+    {
+      "id": 12478457040,
+      "ref": "refs/pull/1799/merge",
+      "key": "grype-db-2026-12-21",
+      "version": "6b1b82f9f7758c8edc3891649e37933bac659501e6285fa582622fb05befc636",
+      "last_accessed_at": "2026-12-21T08:31:47.738211Z",
+      "created_at": "2026-12-21T08:31:47.738211Z",
+      "size_in_bytes": 639853097
+    },
+    {
+      "id": 12251954171,
+      "ref": "refs/heads/main",
+      "key": "pre-commit|3.12|f5c4933795a853ba5cf87a0c8033a6c74b29a70f93cef52c6feb52f94b367806",
+      "version": "356db49e6bae2290b5c998bce2b5407d52ba33e30aa3d911773d957b563a16ad",
+      "last_accessed_at": "2026-12-21T14:26:52.853452Z",
+      "created_at": "2026-12-16T18:19:48.418846Z",
+      "size_in_bytes": 87049598
+    },
+    {
+      "id": 12323948000,
+      "ref": "refs/heads/main",
+      "key": "setup-uv-2-aarch64-apple-darwin-macos-16-3.10-dff698f2a7a8563c358e0bf21ae34fe5a953bf66b1152b76aa6c127427a19be2",
+      "version": "918460a9a4ec7d3b4bf031ffef03c97d60b35f7398f06b41409dc7803bc9da7b",
+      "last_accessed_at": "2026-12-21T13:40:14.884062Z",
+      "created_at": "2026-12-17T20:48:49.035715Z",
+      "size_in_bytes": 53421208
+    },
+    {
+      "id": 12323880833,
+      "ref": "refs/heads/main",
+      "key": "setup-uv-2-aarch64-apple-darwin-macos-16-3.11-dff698f2a7a8563c358e0bf21ae34fe5a953bf66b1152b76aa6c127427a19be2",
+      "version": "918460a9a4ec7d3b4bf031ffef03c97d60b35f7398f06b41409dc7803bc9da7b",
+      "last_accessed_at": "2026-12-21T13:40:13.069303Z",
+      "created_at": "2026-12-17T20:47:23.183016Z",
+      "size_in_bytes": 53645053
+    },
+    {
+      "id": 12315391609,
+      "ref": "refs/heads/main",
+      "key": "setup-uv-2-aarch64-apple-darwin-macos-16-3.12-dff698f2a7a8563c358e0bf21ae34fe5a953bf66b1152b76aa6c127427a19be2",
+      "version": "918460a9a4ec7d3b4bf031ffef03c97d60b35f7398f06b41409dc7803bc9da7b",
+      "last_accessed_at": "2026-12-21T14:20:54.704866Z",
+      "created_at": "2026-12-17T17:55:50.433393Z",
+      "size_in_bytes": 53366382
+    },
+    {
+      "id": 12295431009,
+      "ref": "refs/heads/main",
+      "key": "setup-uv-2-aarch64-apple-darwin-macos-16-3.13-dff698f2a7a8563c358e0bf21ae34fe5a953bf66b1152b76aa6c127427a19be2",
+      "version": "918460a9a4ec7d3b4bf031ffef03c97d60b35f7398f06b41409dc7803bc9da7b",
+      "last_accessed_at": "2026-12-21T14:23:50.057138Z",
+      "created_at": "2026-12-17T11:51:38.967261Z",
+      "size_in_bytes": 68031511
+    },
+    {
+      "id": 12296147136,
+      "ref": "refs/heads/main",
+      "key": "setup-uv-2-aarch64-apple-darwin-macos-16-3.9-dff698f2a7a8563c358e0bf21ae34fe5a953bf66b1152b76aa6c127427a19be2",
+      "version": "918460a9a4ec7d3b4bf031ffef03c97d60b35f7398f06b41409dc7803bc9da7b",
+      "last_accessed_at": "2026-12-21T14:14:43.331828Z",
+      "created_at": "2026-12-17T12:06:32.939247Z",
+      "size_in_bytes": 52878650
+    },
+    {
+      "id": 12321287742,
+      "ref": "refs/heads/main",
+      "key": "setup-uv-2-x86_64-pc-windows-msvc-windows-2022-3.10-e8d7dd895b8f8ebf80795e308d0128b59b3a3d10fd56d2d14fbb2ec2d01ae907",
+      "version": "aa3e39b6835cb69af9f77bc24a566f9769f0c9d494315fa4dc7a13222f544ee8",
+      "last_accessed_at": "2026-12-21T14:00:32.218978Z",
+      "created_at": "2026-12-17T19:53:14.906052Z",
+      "size_in_bytes": 52873213
+    },
+    {
+      "id": 12321316755,
+      "ref": "refs/heads/main",
+      "key": "setup-uv-2-x86_64-pc-windows-msvc-windows-2022-3.11-e8d7dd895b8f8ebf80795e308d0128b59b3a3d10fd56d2d14fbb2ec2d01ae907",
+      "version": "aa3e39b6835cb69af9f77bc24a566f9769f0c9d494315fa4dc7a13222f544ee8",
+      "last_accessed_at": "2026-12-21T14:01:03.899472Z",
+      "created_at": "2026-12-17T19:53:51.793200Z",
+      "size_in_bytes": 53215978
+    },
+    {
+      "id": 12321300737,
+      "ref": "refs/heads/main",
+      "key": "setup-uv-2-x86_64-pc-windows-msvc-windows-2022-3.12-e8d7dd895b8f8ebf80795e308d0128b59b3a3d10fd56d2d14fbb2ec2d01ae907",
+      "version": "aa3e39b6835cb69af9f77bc24a566f9769f0c9d494315fa4dc7a13222f544ee8",
+      "last_accessed_at": "2026-12-21T14:00:17.042560Z",
+      "created_at": "2026-12-17T19:53:31.413141Z",
+      "size_in_bytes": 53154680
+    },
+    {
+      "id": 12294911842,
+      "ref": "refs/heads/main",
+      "key": "setup-uv-2-x86_64-pc-windows-msvc-windows-2022-3.13-e8d7dd895b8f8ebf80795e308d0128b59b3a3d10fd56d2d14fbb2ec2d01ae907",
+      "version": "aa3e39b6835cb69af9f77bc24a566f9769f0c9d494315fa4dc7a13222f544ee8",
+      "last_accessed_at": "2026-12-21T14:28:20.652233Z",
+      "created_at": "2026-12-17T11:40:47.821241Z",
+      "size_in_bytes": 61917129
+    },
+    {
+      "id": 12294166166,
+      "ref": "refs/heads/main",
+      "key": "setup-uv-2-x86_64-pc-windows-msvc-windows-2022-3.9-e8d7dd895b8f8ebf80795e308d0128b59b3a3d10fd56d2d14fbb2ec2d01ae907",
+      "version": "aa3e39b6835cb69af9f77bc24a566f9769f0c9d494315fa4dc7a13222f544ee8",
+      "last_accessed_at": "2026-12-21T14:20:11.531928Z",
+      "created_at": "2026-12-17T11:25:19.341161Z",
+      "size_in_bytes": 49506608
+    },
+    {
+      "id": 12293944116,
+      "ref": "refs/heads/main",
+      "key": "setup-uv-2-x86_64-unknown-linux-gnu-ubuntu-22.04-3.10-dff698f2a7a8563c358e0bf21ae34fe5a953bf66b1152b76aa6c127427a19be2",
+      "version": "6db063dfc25f608b072de08a569df17044985f859de13b9c8c29ef77309b9509",
+      "last_accessed_at": "2026-12-21T14:31:31.485840Z",
+      "created_at": "2026-12-17T11:20:43.446690Z",
+      "size_in_bytes": 60455277
+    },
+    {
+      "id": 12293965651,
+      "ref": "refs/heads/main",
+      "key": "setup-uv-2-x86_64-unknown-linux-gnu-ubuntu-22.04-3.11-dff698f2a7a8563c358e0bf21ae34fe5a953bf66b1152b76aa6c127427a19be2",
+      "version": "6db063dfc25f608b072de08a569df17044985f859de13b9c8c29ef77309b9509",
+      "last_accessed_at": "2026-12-21T14:34:18.494022Z",
+      "created_at": "2026-12-17T11:21:09.779634Z",
+      "size_in_bytes": 60814080
+    },
+    {
+      "id": 12293958147,
+      "ref": "refs/heads/main",
+      "key": "setup-uv-2-x86_64-unknown-linux-gnu-ubuntu-22.04-3.12-dff698f2a7a8563c358e0bf21ae34fe5a953bf66b1152b76aa6c127427a19be2",
+      "version": "6db063dfc25f608b072de08a569df17044985f859de13b9c8c29ef77309b9509",
+      "last_accessed_at": "2026-12-21T14:31:04.676110Z",
+      "created_at": "2026-12-17T11:21:01.495086Z",
+      "size_in_bytes": 60845518
+    },
+    {
+      "id": 12294127426,
+      "ref": "refs/heads/main",
+      "key": "setup-uv-2-x86_64-unknown-linux-gnu-ubuntu-22.04-3.13-dff698f2a7a8563c358e0bf21ae34fe5a953bf66b1152b76aa6c127427a19be2",
+      "version": "6db063dfc25f608b072de08a569df17044985f859de13b9c8c29ef77309b9509",
+      "last_accessed_at": "2026-12-21T14:31:15.232520Z",
+      "created_at": "2026-12-17T11:24:32.626808Z",
+      "size_in_bytes": 71461365
+    },
+    {
+      "id": 12290258807,
+      "ref": "refs/heads/main",
+      "key": "setup-uv-2-x86_64-unknown-linux-gnu-ubuntu-22.04-3.14-dff698f2a7a8563c358e0bf21ae34fe5a953bf66b1152b76aa6c127427a19be2",
+      "version": "6db063dfc25f608b072de08a569df17044985f859de13b9c8c29ef77309b9509",
+      "last_accessed_at": "2026-12-21T14:31:29.769453Z",
+      "created_at": "2026-12-17T10:06:55.743442Z",
+      "size_in_bytes": 410435
+    },
+    {
+      "id": 12496415702,
+      "ref": "refs/pull/1682/merge",
+      "key": "setup-uv-2-x86_64-unknown-linux-gnu-ubuntu-22.04-3.9-dec99de47b29a6f7adc637f73ccad286e693d2efd7c49332d0fbce7175708086",
+      "version": "6db063dfc25f608b072de08a569df17044985f859de13b9c8c29ef77309b9509",
+      "last_accessed_at": "2026-12-21T14:33:49.039292Z",
+      "created_at": "2026-12-21T14:28:20.432905Z",
+      "size_in_bytes": 72481490
+    },
+    {
+      "id": 12293780255,
+      "ref": "refs/heads/main",
+      "key": "setup-uv-2-x86_64-unknown-linux-gnu-ubuntu-22.04-3.9-dff698f2a7a8563c358e0bf21ae34fe5a953bf66b1152b76aa6c127427a19be2",
+      "version": "6db063dfc25f608b072de08a569df17044985f859de13b9c8c29ef77309b9509",
+      "last_accessed_at": "2026-12-21T14:30:16.554681Z",
+      "created_at": "2026-12-17T11:17:22.334603Z",
+      "size_in_bytes": 72542139
+    }
+  ]
+}

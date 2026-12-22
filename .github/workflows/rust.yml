@@ -46,17 +46,18 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Cache cargo
-        # Only main saves this cache, so pull requests never evict it with copies of their own.
+        # Shared with AI hook equivalence; build_dispatcher_linux in ci.yml explains the paths.
         id: cargo-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
+          path: &cargo-paths |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
             rust/target
-          key: cargo-rustjob|${{ runner.os }}|${{ runner.arch }}|${{ hashFiles('rust/Cargo.lock', 'rust/rust-toolchain.toml') }}
+          key: cargo-debug|${{ runner.os }}|${{ runner.arch }}|${{ hashFiles('rust/Cargo.lock', 'rust/Cargo.toml', 'rust/rust-toolchain.toml', 'rust/.cargo/config.toml') }}
           # Main saves what it restores, so only pull requests may start from an older key.
-          restore-keys: ${{ github.event_name == 'pull_request' && format('cargo-rustjob|{0}|{1}|', runner.os, runner.arch) || '' }}
+          restore-keys: ${{ github.event_name == 'pull_request' && format('cargo-debug|{0}|{1}|', runner.os, runner.arch) || '' }}
 
       - name: Lint
         run: cargo clippy --all-targets -- -D warnings
@@ -64,12 +65,18 @@ jobs:
       - name: Test
         run: cargo test
 
+      - name: Drop the crate's own debug outputs
+        # Every checkout rebuilds them (cargo compares source mtimes); its incremental data stays.
+        if: github.ref == 'refs/heads/main' && github.event_name == 'push' && steps.cargo-cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          mv target/debug/incremental "$RUNNER_TEMP/incremental"
+          cargo clean --profile dev -p ggshield
+          mv "$RUNNER_TEMP/incremental" target/debug/incremental
+
       - name: Save cargo cache
         if: github.ref == 'refs/heads/main' && github.event_name == 'push' && steps.cargo-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            rust/target
+          path: *cargo-paths
           key: ${{ steps.cargo-cache.outputs.cache-primary-key }}

@@ -49,6 +49,8 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
+          # Restoring the uv cache takes as long as downloading the wheels.
+          enable-cache: false
           version: ${{ env.UV_VERSION }}
           python-version: ${{ env.DEFAULT_PYTHON_VERSION }}
 
@@ -107,21 +109,25 @@ jobs:
       - name: Install uv and set the Python version
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
+          # Restoring the uv cache takes as long as downloading the wheels.
+          enable-cache: false
           version: ${{ env.UV_VERSION }}
           python-version: ${{ env.DEFAULT_PYTHON_VERSION }}
 
       - name: Restore the Rust build cache
-        # Only main saves this cache: the repository's cache storage is full,
-        # and a copy per pull request would push out the other caches.
+        # Only main saves it. Not registry/src or git/checkouts: cargo re-extracts
+        # them from the cached archives in seconds.
+        id: cargo-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
+          path: &cargo-paths |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
             rust/target
-          key: cargo-wheel|${{ runner.os }}|${{ hashFiles('rust/Cargo.lock', 'rust/rust-toolchain.toml') }}
-          restore-keys: |
-            cargo-wheel|${{ runner.os }}|
+          key: cargo-release|${{ runner.os }}|${{ runner.arch }}|${{ hashFiles('rust/Cargo.lock', 'rust/Cargo.toml', 'rust/rust-toolchain.toml', 'rust/.cargo/config.toml') }}
+          # Main saves what it restores: an entry saved from an older key keeps its stale crates.
+          restore-keys: ${{ github.event_name == 'pull_request' && format('cargo-release|{0}|{1}|', runner.os, runner.arch) || '' }}
 
       - name: Build the release dispatcher
         # The same hatch_build.py path as the wheels: locked release build,
@@ -132,14 +138,11 @@ jobs:
         run: uv build --wheel
 
       - name: Save the Rust build cache
-        if: github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main' && github.event_name == 'push' && steps.cargo-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            rust/target
-          key: cargo-wheel|${{ runner.os }}|${{ hashFiles('rust/Cargo.lock', 'rust/rust-toolchain.toml') }}
+          path: *cargo-paths
+          key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
 
       - name: Pack the dispatcher with its manifest
         shell: bash
@@ -213,6 +216,8 @@ jobs:
       - name: Install uv and set the Python version
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
+          # Restoring the uv cache takes as long as downloading the wheels.
+          enable-cache: false
           version: ${{ env.UV_VERSION }}
           python-version: ${{ matrix.python-version }}
 
@@ -237,19 +242,14 @@ jobs:
 
       - name: Restore the Rust build cache
         # Without a prebuilt dispatcher, the wheel builds below compile the
-        # Rust binary in release mode.
-        # Only main saves this cache: the repository's cache storage is full,
-        # and a copy per pull request would push out the other caches.
+        # Rust binary in release mode, from the build_dispatcher_* cache.
         if: steps.dispatcher.outputs.dir == ''
+        id: cargo-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            rust/target
-          key: cargo-wheel|${{ runner.os }}|${{ hashFiles('rust/Cargo.lock', 'rust/rust-toolchain.toml') }}
-          restore-keys: |
-            cargo-wheel|${{ runner.os }}|
+          path: *cargo-paths
+          key: cargo-release|${{ runner.os }}|${{ runner.arch }}|${{ hashFiles('rust/Cargo.lock', 'rust/Cargo.toml', 'rust/rust-toolchain.toml', 'rust/.cargo/config.toml') }}
+          restore-keys: ${{ github.event_name == 'pull_request' && format('cargo-release|{0}|{1}|', runner.os, runner.arch) || '' }}
 
       - name: Ensure a clean package installation
         # Built by this interpreter's build backend (hatchling differs on 3.9),
@@ -270,15 +270,13 @@ jobs:
       - name: Save the Rust build cache
         # One job per OS is enough: they all build the same binary.
         if: >-
-          github.ref == 'refs/heads/main' && matrix.python-version == '3.13'
-          && steps.dispatcher.outputs.dir == ''
+          github.ref == 'refs/heads/main' && github.event_name == 'push'
+          && matrix.python-version == '3.13' && steps.dispatcher.outputs.dir == ''
+          && steps.cargo-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            rust/target
-          key: cargo-wheel|${{ runner.os }}|${{ hashFiles('rust/Cargo.lock', 'rust/rust-toolchain.toml') }}
+          path: *cargo-paths
+          key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
 
       - name: Run unit tests
         run: |
@@ -379,6 +377,8 @@ jobs:
       - name: Install uv and set the Python version
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
+          # Restoring the uv cache takes as long as downloading the wheels.
+          enable-cache: false
           version: ${{ env.UV_VERSION }}
           python-version: ${{ env.DEFAULT_PYTHON_VERSION }}
 
@@ -457,6 +457,8 @@ jobs:
       - name: Install uv and set the Python version
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
+          # Restoring the uv cache takes as long as downloading the wheels.
+          enable-cache: false
           version: ${{ env.UV_VERSION }}
           python-version: ${{ env.DEFAULT_PYTHON_VERSION }}
 
@@ -465,17 +467,13 @@ jobs:
           uv sync --locked --group dev --group tests
 
       - name: Restore the Rust build cache
-        # Only main saves this cache, so pull requests never evict it with copies of their own.
+        # Shared with the Rust workflow; build_dispatcher_linux explains the paths.
         id: cargo-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            rust/target
-          key: cargo|${{ runner.os }}|${{ runner.arch }}|${{ hashFiles('rust/Cargo.lock', 'rust/rust-toolchain.toml') }}
-          # Main saves what it restores, so only pull requests may start from an older key.
-          restore-keys: ${{ github.event_name == 'pull_request' && format('cargo|{0}|{1}|', runner.os, runner.arch) || '' }}
+          path: *cargo-paths
+          key: cargo-debug|${{ runner.os }}|${{ runner.arch }}|${{ hashFiles('rust/Cargo.lock', 'rust/Cargo.toml', 'rust/rust-toolchain.toml', 'rust/.cargo/config.toml') }}
+          restore-keys: ${{ github.event_name == 'pull_request' && format('cargo-debug|{0}|{1}|', runner.os, runner.arch) || '' }}
 
       - name: Check formatting
         working-directory: rust
@@ -524,14 +522,20 @@ jobs:
         working-directory: rust
         run: cargo build --release
 
+      - name: Drop the crate's own debug outputs
+        # Every checkout rebuilds them (cargo compares source mtimes); its incremental data stays.
+        if: github.ref == 'refs/heads/main' && github.event_name == 'push' && steps.cargo-cache.outputs.cache-hit != 'true'
+        working-directory: rust
+        run: |
+          mv target/debug/incremental "$RUNNER_TEMP/incremental"
+          cargo clean --profile dev -p ggshield
+          mv "$RUNNER_TEMP/incremental" target/debug/incremental
+
       - name: Save the Rust build cache
         if: github.ref == 'refs/heads/main' && github.event_name == 'push' && steps.cargo-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            rust/target
+          path: *cargo-paths
           key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
 
       - name: Compare against the Python hook
@@ -581,6 +585,8 @@ jobs:
       - name: Install uv and set the Python version
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
+          # Restoring the uv cache takes as long as downloading the wheels.
+          enable-cache: false
           version: ${{ env.UV_VERSION }}
           # As the contract step of Build and Test.
           python-version: '3.13'
@@ -707,6 +713,8 @@ jobs:
       - name: Install uv and set the Python version
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
+          # Restoring the uv cache takes as long as downloading the wheels.
+          enable-cache: false
           version: ${{ env.UV_VERSION }}
           python-version: ${{ env.DEFAULT_PYTHON_VERSION }}
 
