@@ -17,7 +17,7 @@ use crate::scan_pipeline::{
 };
 use crate::services::Services;
 use crate::subcommands::git;
-use crate::subcommands::secret::scan::commit_range::CommitRange;
+use crate::subcommands::secret::scan::commits::CommitRange;
 use crate::subcommands::secret::scan::config::{SecretScanArgs, max_docs_per_commit};
 use crate::telemetry::{ScanOptions, Telemetry};
 use crate::utils::interrupt::CatchInterrupt;

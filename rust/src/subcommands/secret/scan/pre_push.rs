@@ -10,7 +10,7 @@ use crate::git::{GitError, Repository};
 use crate::scan_pipeline::{ApiScanner, Exclusions, Pipeline, Scanner, Summary, output_handlers};
 use crate::services::Services;
 use crate::subcommands::git;
-use crate::subcommands::secret::scan::commit_range::{
+use crate::subcommands::secret::scan::commits::{
     CommitRange, EMPTY_SHA, EMPTY_TREE, commit_list, hook_input_fields,
 };
 use crate::subcommands::secret::scan::config::{

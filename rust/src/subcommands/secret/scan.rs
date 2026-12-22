@@ -1,6 +1,6 @@
 pub mod ai_hook;
 pub mod ci;
-pub mod commit_range;
+pub mod commits;
 pub mod config;
 pub mod docset;
 pub mod path;
