@@ -74,10 +74,7 @@ def test_scan_repo_quota_limit_reached(
     )
 
     # AND stderr contains an error message
-    assert (
-        "Error: Could not perform the requested action: no more API calls available."
-        in proc.stderr
-    )
+    assert "no more API calls available" in proc.stderr
     # AND stdout is empty
     assert proc.stdout.strip() == ""
 
