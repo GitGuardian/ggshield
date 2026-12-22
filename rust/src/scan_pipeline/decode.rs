@@ -42,12 +42,14 @@ pub fn decode(bytes: &[u8]) -> Option<String> {
 /// Returns `bytes`, which hold a NUL byte and no byte order mark, as UTF-32, UTF-16
 /// or UTF-8 text, or `None` if they are none of these.
 fn decode_with_nul(bytes: &[u8]) -> Option<String> {
+    // A stray last byte must not prevent UTF-16 from being recognized.
+    let whole_units = &bytes[..bytes.len() / 2 * 2];
     decode_utf32(bytes, u32::from_le_bytes)
         .or_else(|| decode_utf32(bytes, u32::from_be_bytes))
         .filter(|text| !text.contains('\0'))
-        .or_else(|| decode_utf16(bytes))
+        .or_else(|| decode_utf16(whole_units))
         .or_else(|| str::from_utf8(bytes).ok().map(str::to_string))
-        .or_else(|| decode_other_utf16(bytes))
+        .or_else(|| decode_other_utf16(whole_units))
 }
 
 /// Whether more than one byte in 20 is a control character that texts do not hold.
@@ -95,18 +97,20 @@ fn decode_utf16(bytes: &[u8]) -> Option<String> {
         return None;
     };
     // In text that is mostly Latin, the high byte is 0 in at least half of the code
-    // units.
+    // units, and the low byte is 0 only in the few NUL characters. Bytes padded with
+    // NUL have zeros on both sides.
     let zeros = |index: usize| units.iter().filter(|unit| unit[index] == 0).count();
-    let encoding = if zeros(1) * 2 >= units.len() {
+    let is_latin = |high: usize, low: usize| high * 2 >= units.len() && low * 4 <= units.len();
+    let (first, second) = (zeros(0), zeros(1));
+    let encoding = if is_latin(second, first) {
         UTF_16LE
-    } else if zeros(0) * 2 >= units.len() {
+    } else if is_latin(first, second) {
         UTF_16BE
     } else {
         return None;
     };
     encoding
         .decode_without_bom_handling_and_without_replacement(bytes)
-        .filter(|text| !text.contains('\0'))
         .map(|text| text.into_owned())
 }
 
@@ -159,11 +163,30 @@ mod tests {
         assert_eq!(decode(&bytes).as_deref(), Some(text));
     }
 
+    /// GIVEN a UTF-16 text without a byte order mark that holds a NUL character or ends
+    /// with a stray byte
+    /// WHEN it is decoded
+    /// THEN the text is returned, without NUL bytes between its characters.
+    #[parameterized(
+        stray_byte_le = { "key = 1\n", u16::to_le_bytes, b"\n" },
+        stray_byte_be = { "key = 1\n", u16::to_be_bytes, b"\0" },
+        nul_character_le = { "key = 1\0\n", u16::to_le_bytes, b"" },
+        nul_character_be = { "key = 1\0\n", u16::to_be_bytes, b"" },
+        stray_byte_not_latin = { "配置文件内容\n密钥一二三\n", u16::to_le_bytes, b"\n" },
+    )]
+    fn irregular_utf16_is_recognized(text: &str, unit_bytes: fn(u16) -> [u8; 2], stray: &[u8]) {
+        let mut bytes: Vec<u8> = text.encode_utf16().flat_map(unit_bytes).collect();
+        bytes.extend(stray);
+
+        assert_eq!(decode(&bytes).as_deref(), Some(text));
+    }
+
     /// GIVEN bytes that hold a NUL byte or control characters, or no bytes
     /// WHEN they are decoded
     /// THEN a text is kept, and bytes that are not text give nothing.
     #[parameterized(
         utf8_with_nul = { b"key = 1\0\nother = 2", Some("key = 1\0\nother = 2") },
+        utf8_padded_with_nul = { b"key\0\0\0\0\0", Some("key\0\0\0\0\0") },
         binary = { b"\x7FELF\x02\x01\0\0\0\xFF\x80\x01", None },
         binary_without_nul = { b"\x01\x02\xFF\xFE\x03\x90\x81\x11", None },
         empty = { b"", Some("") },
