@@ -54,6 +54,28 @@ pub enum SettingsFormat {
     Toml,
 }
 
+/// Why Codex may not run a ggshield hook that its settings hold.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum HookDoubt {
+    /// `config.toml` turns every hook off, as the text tells.
+    HooksOff(String),
+    /// `config.toml` records that the user turned a ggshield handler off.
+    HandlerOff,
+    /// `config.toml` holds no approval of a ggshield handler. It does not prove
+    /// that Codex waits for one: only Codex knows.
+    NoApproval,
+}
+
+impl HookDoubt {
+    /// The hint that `machine doctor` shows below the hook.
+    pub fn hint(&self) -> &str {
+        match self {
+            HookDoubt::HooksOff(reason) => reason,
+            HookDoubt::HandlerOff | HookDoubt::NoApproval => CODEX_APPROVAL_HINT,
+        }
+    }
+}
+
 /// The ggshield hook found in the global settings file of an agent.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct InstalledHook {
@@ -367,9 +389,10 @@ impl Agent {
 
     /// Why Codex may not run the ggshield hook that the settings of the user of
     /// `home` hold: hooks turned off in `~/.codex/config.toml`, or a ggshield
-    /// handler without an approval. `None` for other agents, or when each handler
-    /// has an approval. An approval does not prove that Codex runs the hook.
-    pub fn hook_approval_hint(self, home: &Path) -> Option<String> {
+    /// handler turned off or without an approval. `None` for other agents, or
+    /// when each handler has an approval. An approval does not prove that Codex
+    /// runs the hook.
+    pub fn hook_doubt(self, home: &Path) -> Option<HookDoubt> {
         if self != Agent::Codex {
             return None;
         }
@@ -378,8 +401,8 @@ impl Agent {
             .ok()
             .and_then(|text| toml::from_str(&text).ok())
             .unwrap_or_default();
-        if let Some(hint) = codex_hooks_disabled_reason(&config, &config_path) {
-            return Some(hint);
+        if let Some(reason) = codex_hooks_disabled_reason(&config, &config_path) {
+            return Some(HookDoubt::HooksOff(reason));
         }
         let hooks_path = self.global_settings_path(home);
         let handlers = HookSettings::read(self, &hooks_path)
@@ -389,15 +412,8 @@ impl Agent {
             .get("hooks")
             .and_then(|hooks| hooks.get("state"))
             .and_then(toml::Value::as_table);
-        let approved = |key: &str| {
-            approvals
-                .and_then(|approvals| approvals.get(key))
-                .and_then(toml::Value::as_table)
-                .is_some_and(|approval| {
-                    approval.get("enabled").and_then(toml::Value::as_bool) != Some(false)
-                })
-        };
-        let unapproved = handlers.iter().any(|handler| {
+        let mut doubt = None;
+        for handler in &handlers {
             // Codex names an approval after the path of `hooks.json`, the event,
             // the index of the group and the index of the handler.
             let key = format!(
@@ -407,13 +423,19 @@ impl Agent {
                 handler.group,
                 handler.index
             );
-            !approved(&key)
-        });
-        if unapproved {
-            Some(CODEX_APPROVAL_HINT.to_owned())
-        } else {
-            None
+            let approval = approvals
+                .and_then(|approvals| approvals.get(&key))
+                .and_then(toml::Value::as_table);
+            let value = |key| approval.and_then(|approval| approval.get(key));
+            // Certain, so it comes before a missing approval.
+            if value("enabled").and_then(toml::Value::as_bool) == Some(false) {
+                return Some(HookDoubt::HandlerOff);
+            }
+            if value("trusted_hash").is_none() {
+                doubt = Some(HookDoubt::NoApproval);
+            }
         }
+        doubt
     }
 
     /// The managed settings file of the agent: a machine-wide file whose hooks
@@ -1093,22 +1115,26 @@ mod tests {
     /// GIVEN the Codex hook in `hooks.json`, and the approvals that `config.toml`
     /// records
     /// WHEN Codex is asked why it may not run the hook
-    /// THEN a hook with an approval of each handler gets no hint, a missing or
-    /// turned off approval asks to approve it, and turned off hooks name the
-    /// setting.
+    /// THEN a hook with an approval of each handler gets no doubt, a missing
+    /// approval is told apart from a handler turned off, and the latter wins.
     #[parameterized(
         every_handler_approved = { &["pre_tool_use", "post_tool_use", "user_prompt_submit"], false, None },
-        one_approval_missing = { &["pre_tool_use", "post_tool_use"], false, Some(CODEX_APPROVAL_HINT) },
+        one_approval_missing = { &["pre_tool_use", "post_tool_use"], false, Some(HookDoubt::NoApproval) },
         one_approval_turned_off = {
             &["pre_tool_use", "post_tool_use", "user_prompt_submit"],
             true,
-            Some(CODEX_APPROVAL_HINT)
+            Some(HookDoubt::HandlerOff)
+        },
+        one_missing_and_one_turned_off = {
+            &["pre_tool_use", "user_prompt_submit"],
+            true,
+            Some(HookDoubt::HandlerOff)
         },
     )]
     fn the_approval_of_the_codex_hook(
         events: &[&str],
         last_turned_off: bool,
-        expected: Option<&str>,
+        expected: Option<HookDoubt>,
     ) {
         let (home, command) = ggshield();
         Agent::Codex
@@ -1121,6 +1147,7 @@ mod tests {
             let mut approval = toml_edit::Table::new();
             let enabled = !(last_turned_off && index + 1 == events.len());
             approval.insert("enabled", toml_edit::value(enabled));
+            approval.insert("trusted_hash", toml_edit::value("sha256:00"));
             state.insert(
                 &format!("{}:{event}:0:0", hooks.display()),
                 toml_edit::Item::Table(approval),
@@ -1134,14 +1161,14 @@ mod tests {
             &config.to_string(),
         );
 
-        let hint = Agent::Codex.hook_approval_hint(home.path());
+        let doubt = Agent::Codex.hook_doubt(home.path());
 
-        assert_eq!(hint.as_deref(), expected);
+        assert_eq!(doubt, expected);
     }
 
     /// GIVEN the Codex hook, and a `config.toml` that turns hooks off
     /// WHEN Codex is asked why it may not run the hook
-    /// THEN the hint names the setting, whatever the approvals.
+    /// THEN the doubt names the setting, whatever the approvals.
     #[test]
     fn hooks_turned_off_come_before_the_approvals() {
         let (home, command) = ggshield();
@@ -1151,14 +1178,14 @@ mod tests {
         let config = home.path().join(".codex").join("config.toml");
         write_file(&config, "[features]\nhooks = false\n");
 
-        let hint = Agent::Codex.hook_approval_hint(home.path());
+        let doubt = Agent::Codex.hook_doubt(home.path());
 
         assert_eq!(
-            hint,
-            Some(format!(
+            doubt,
+            Some(HookDoubt::HooksOff(format!(
                 "Codex may not run hooks: {} sets [features] hooks = false",
                 config.display()
-            ))
+            )))
         );
     }
 }

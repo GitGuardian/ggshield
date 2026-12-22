@@ -154,6 +154,9 @@ struct Check {
     fix: String,
     /// One line per item that the check covers, shown below it.
     lines: Vec<String>,
+    /// What the summary says of a Codex hook that Codex may not run. It is no
+    /// failure.
+    notices: Vec<String>,
 }
 
 impl Check {
@@ -165,6 +168,7 @@ impl Check {
             detail: detail.to_owned(),
             fix: String::new(),
             lines: Vec::new(),
+            notices: Vec::new(),
         }
     }
 
@@ -180,6 +184,11 @@ impl Check {
 
     fn with_lines(mut self, lines: Vec<String>) -> Self {
         self.lines = lines;
+        self
+    }
+
+    fn with_notices(mut self, notices: Vec<String>) -> Self {
+        self.notices = notices;
         self
     }
 
@@ -216,22 +225,36 @@ fn render(checks: &[Check]) -> String {
         .filter(|check| check.outcome == Outcome::Skipped)
         .map(|check| check.name.as_str())
         .collect();
-    let summary = if failed > 0 {
+    let notices: Vec<&str> = checks
+        .iter()
+        .flat_map(|check| check.notices.iter().map(String::as_str))
+        .collect();
+    let mut exceptions = Vec::new();
+    if !notices.is_empty() {
+        exceptions.push("the Codex hook".to_owned());
+    }
+    if !skipped.is_empty() {
+        exceptions.push(format!("the skipped checks: {}", skipped.join(", ")));
+    }
+    let mut summary = if failed > 0 {
         styled(
             &format!("{failed} check(s) failed — see the suggested fixes above."),
             FAILED.bold(),
         )
-    } else if !skipped.is_empty() {
+    } else if !exceptions.is_empty() {
         styled(
             &format!(
-                "This machine is correctly set up, except for the skipped checks: {}.",
-                skipped.join(", ")
+                "This machine is correctly set up, except for {}.",
+                exceptions.join(" and ")
             ),
             WARNING.bold(),
         )
     } else {
         styled("This machine is correctly set up.", PASSED.bold())
     };
+    for notice in notices {
+        summary += &format!("\n{}", styled(notice, WARNING));
+    }
     text + "\n" + &summary
 }
 
@@ -295,6 +318,34 @@ mod tests {
         assert!(
             without.ends_with("\n\nThis machine is correctly set up."),
             "{without}"
+        );
+    }
+
+    /// GIVEN a notice on a passed check, next to a failed or a skipped check
+    /// WHEN the checks are rendered
+    /// THEN the summary still counts the failure or names the skipped check, and
+    /// the notice follows it.
+    #[test]
+    fn a_notice_follows_the_failed_and_skipped_checks() {
+        let hooks = Check::new("AI hooks", Outcome::Passed, "")
+            .with_notices(vec!["review the hook".to_owned()]);
+        let failed = Check::new("AI hook activity", Outcome::Failed, "");
+        let skipped = Check::skipped("Git hooks", "no git", "install git");
+
+        let with_failed = strip_str(&render(&[hooks.clone(), failed])).to_string();
+        let with_skipped = strip_str(&render(&[hooks, skipped])).to_string();
+
+        assert!(
+            with_failed.contains("\n\n1 check(s) failed")
+                && with_failed.ends_with("see the suggested fixes above.\nreview the hook"),
+            "{with_failed}"
+        );
+        assert!(
+            with_skipped.ends_with(
+                "\n\nThis machine is correctly set up, except for the Codex hook and the skipped \
+                 checks: Git hooks.\nreview the hook"
+            ),
+            "{with_skipped}"
         );
     }
 }
