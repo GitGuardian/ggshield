@@ -1,6 +1,7 @@
 //! `ggshield config`: the commands that manage the configuration.
 
 pub mod get;
+pub mod list;
 pub mod set;
 pub mod unset;
 
@@ -13,6 +14,7 @@ use crate::error::{Cause, Error};
 use crate::exit_code::{ExitCode, ExitCodePolicy, Failure};
 use crate::subcommands::build_config_and_services;
 use crate::subcommands::config::get::GetArgs;
+use crate::subcommands::config::list::ListArgs;
 use crate::subcommands::config::set::SetArgs;
 use crate::subcommands::config::unset::UnsetArgs;
 
@@ -37,6 +39,8 @@ pub enum ConfigSubcommand {
     /// - `default_token_lifetime`
     /// - `instance`
     Get(GetArgs),
+    /// Print the list of configuration keys and values.
+    List(ListArgs),
     /// Update the value of the given configuration key.
     ///
     /// Supported keys:
@@ -70,7 +74,7 @@ pub fn run(command: ConfigCommand, matches: ArgMatches) -> Result<ExitCode, Fail
     ExitCodePolicy::default().apply(run_command(command, sources))
 }
 
-/// Runs a config command without the `instance` of the config files, which it passes to `config get`.
+/// Runs a config command without the `instance` of the config files, which it passes to `config get` and `config list`.
 fn run_command(command: ConfigCommand, sources: Sources) -> Result<ExitCode, Error> {
     let user_instance = sources.setting::<String, _>(Setting::new().key("instance"))?;
     let sources = sources
@@ -84,6 +88,9 @@ fn run_command(command: ConfigCommand, sources: Sources) -> Result<ExitCode, Err
             &config,
             &services,
         ),
+        ConfigSubcommand::List(args) => {
+            list::run(&args, user_instance.value().map(String::as_str), &services)
+        }
         ConfigSubcommand::Set(args) => set::run(&args, &sources, &services),
         ConfigSubcommand::Unset(args) => unset::run(&args, &sources, &services),
     }

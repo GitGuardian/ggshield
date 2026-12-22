@@ -131,7 +131,7 @@ fn a_dispatcher_that_is_its_own_launcher_stops_instead_of_looping() {
 }
 
 /// GIVEN a bundle directory holding the dispatcher and no launcher beside it
-/// WHEN a delegated command (`config list`) is run
+/// WHEN a delegated command (`config migrate`) is run
 /// THEN it exits non-zero with nothing on stdout, naming the missing launcher and
 /// an "incomplete" install on stderr.
 ///
@@ -141,7 +141,7 @@ fn a_missing_launcher_is_a_loud_failure() {
     // Deliberately no `ggshield-py` next to it.
     let (_dir, ggshield) = bundle_with_dispatcher();
 
-    let out = run(&ggshield, &["config", "list"], "");
+    let out = run(&ggshield, &["config", "migrate"], "");
 
     assert_ne!(out.code, 0);
     assert!(out.stdout.is_empty(), "stdout was {:?}", out.stdout);
