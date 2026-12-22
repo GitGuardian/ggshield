@@ -19,7 +19,7 @@ use crate::utils::expand_tilde;
 pub(super) const COMMAND_SLOT: &str = "<COMMAND>";
 
 /// The events that Junie runs the hook for.
-const JUNIE_EVENTS: [&str; 2] = ["UserPromptSubmit", "PreToolUse"];
+const JUNIE_EVENTS: [&str; 3] = ["UserPromptSubmit", "PreToolUse", "PostToolUse"];
 
 /// The matcher of Kiro that matches every tool.
 const KIRO_ALL_TOOLS: &str = ".*";
@@ -724,6 +724,48 @@ mod tests {
 
         assert_eq!(status.state, HookState::Partial);
         assert_eq!(status.command.as_deref(), Some(command.as_str()));
+    }
+
+    /// GIVEN a Junie config.json holding the ggshield hook on UserPromptSubmit and
+    /// PreToolUse only, as earlier versions wrote it, and a hook of the user
+    /// WHEN its status is read, then the hook is installed again
+    /// THEN the hook reads as partial, and the install adds it on PostToolUse,
+    /// keeps the other hooks and makes the hook complete.
+    #[test]
+    fn installing_again_adds_the_junie_post_tool_use_hook() {
+        let (home, command) = ggshield();
+        let path = Agent::Junie.global_settings_path(home.path());
+        create_dir_all(path.parent().expect("a folder")).expect("the folder is created");
+        let ggshield = json!([{"hooks": [{"type": "command", "command": command.as_str()}]}]);
+        let audit = json!([{"hooks": [{"type": "command", "command": "/opt/it/audit.sh"}]}]);
+        write(
+            &path,
+            json!({"hooks": {"UserPromptSubmit": ggshield, "PreToolUse": ggshield, "Stop": audit}})
+                .to_string(),
+        )
+        .expect("the file is written");
+
+        let before = Agent::Junie.read_hook_file_status(home.path(), None, &command);
+        // `install_global_hooks` without `mark_configured`, which writes to the
+        // process's own ggshield cache.
+        let mut settings = HookSettings::read(Agent::Junie, &path).expect("the file is read");
+        settings.install(&command).expect("the install succeeds");
+        settings.write().expect("the file is written");
+        let after = Agent::Junie.read_hook_file_status(home.path(), None, &command);
+
+        assert_eq!(before.state, HookState::Partial);
+        assert_eq!(after.state, HookState::Configured);
+        let config: Value =
+            from_str(&read_to_string(&path).expect("the file is read")).expect("JSON");
+        assert_eq!(
+            config["hooks"],
+            json!({
+                "UserPromptSubmit": ggshield,
+                "PreToolUse": ggshield,
+                "PostToolUse": ggshield,
+                "Stop": audit,
+            })
+        );
     }
 
     /// GIVEN a user hooks.json with the ggshield hook, next to another hook in

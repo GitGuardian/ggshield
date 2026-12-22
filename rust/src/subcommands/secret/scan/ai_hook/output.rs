@@ -130,9 +130,7 @@ pub fn can_redact_tool_output(payload: &Payload) -> bool {
                     || payload.is_file_change()
                     || claude_tool_output::replace(payload, "").is_some()
             }
-            // Junie raises no PostToolUse event at all, so it never has an
-            // output to replace.
-            Agent::Junie => false,
+            Agent::Junie => junie_output_is_replaceable(payload),
             // `decision: "block"` already replaces the tool result, whatever
             // the tool, so Codex needs no extra field in the response. Only the
             // model is protected: Codex also records the raw output in a
@@ -158,6 +156,15 @@ pub fn can_redact_tool_output(payload: &Payload) -> bool {
             // is a breach.
             Agent::Cursor | Agent::Kiro | Agent::VsCode => false,
         }
+}
+
+/// Whether Junie's `updatedToolOutput` replaces all the text the model reads.
+/// Junie 26.12.2 replaces the result's `output` with it, and the model reads
+/// `output` followed by `json`, so a result that carries `json` keeps it.
+fn junie_output_is_replaceable(payload: &Payload) -> bool {
+    payload.raw.get("tool_response").is_some_and(|response| {
+        response.get("output").is_some_and(Value::is_string) && response.get("json").is_none()
+    })
 }
 
 /// `Agent.has_user_only_channel()`: whether a block on this event can carry text
@@ -472,9 +479,7 @@ pub fn emission(result: &HookResult) -> Emission {
         ),
 
         // Junie CLI, which this hook serves alone. Its hook API is Claude
-        // Code's, so the verdict schema is too, except that Junie has no
-        // PostToolUse event at all: nothing it fires can carry a tool result,
-        // so that arm is unreachable rather than shared.
+        // Code's, so the verdict schema is too, except on PostToolUse.
         Agent::Junie => Emission::Stdout(
             if !result.block {
                 allow_with_optional_warning(&result.warning)
@@ -489,10 +494,23 @@ pub fn emission(result: &HookResult) -> Emission {
                         ("additionalContext", message.into()),
                     ]),
                     EventType::PreToolUse => deny_pre_tool_use(message),
+                    // Junie 26.12.2 drops `updatedToolOutput` from a
+                    // `decision: "block"`, so the replacement goes alone. A block
+                    // keeps the output and hands the model the reason.
+                    EventType::PostToolUse if can_redact_tool_output(result.payload) => {
+                        obj(vec![(
+                            "hookSpecificOutput",
+                            obj(vec![
+                                ("hookEventName", "PostToolUse".into()),
+                                ("updatedToolOutput", message.into()),
+                            ]),
+                        )])
+                    }
+                    EventType::PostToolUse => decision_block(message),
                     // SessionStart, Stop, StopFailure, SessionEnd and
                     // PermissionRequest land here; `continue: false` is the one
                     // key every Junie event honours.
-                    EventType::PostToolUse | EventType::Other => obj(vec![
+                    EventType::Other => obj(vec![
                         ("continue", false.into()),
                         ("stopReason", message.into()),
                     ]),
@@ -678,6 +696,8 @@ pub fn emit(emission: Emission) -> i32 {
 mod tests {
     use super::*;
     use crate::subcommands::secret::scan::ai_hook::payload::Tool;
+    use serde_json::json;
+    use yare::parameterized;
 
     fn payload(agent: Agent, event_type: EventType) -> Payload {
         payload_with_tool(agent, event_type, Some(Tool::Bash))
@@ -1023,8 +1043,10 @@ mod tests {
             blocked(Agent::Junie, EventType::UserPrompt).as_deref(),
             Some(r#"{"decision":"block","reason":"nope","additionalContext":"nope"}"#)
         );
-        // No PostToolUse event exists, so this arm is only ever reached by the
-        // events that carry nothing to scan.
+        assert_eq!(
+            blocked(Agent::Junie, EventType::PostToolUse).as_deref(),
+            Some(r#"{"decision":"block","reason":"nope"}"#)
+        );
         assert_eq!(
             blocked(Agent::Junie, EventType::Other).as_deref(),
             Some(r#"{"continue":false,"stopReason":"nope"}"#)
@@ -1032,6 +1054,7 @@ mod tests {
         for event in [
             EventType::UserPrompt,
             EventType::PreToolUse,
+            EventType::PostToolUse,
             EventType::Other,
         ] {
             assert_eq!(
@@ -1045,6 +1068,33 @@ mod tests {
                 "{event:?}"
             );
         }
+    }
+
+    /// GIVEN a secret in a Junie tool output, in the `tool_response` shapes of
+    /// Junie 26.12.2: text only, text with `json`, and no text
+    /// WHEN the block is emitted
+    /// THEN only the text-only output is replaced by the message, without a
+    /// `decision`, which would make Junie drop the replacement; the others are
+    /// blocked, and `can_redact_tool_output`, which picks the wording, agrees.
+    #[parameterized(
+        bash = { json!({"output": "K=secret", "exit_code": 0, "stdout": "K=secret", "stderr": "", "interrupted": false, "isImage": false}), true },
+        with_json = { json!({"output": "done", "json": {"K": "secret"}}), false },
+        no_output = { json!({"json": {"K": "secret"}}), false },
+    )]
+    fn junie_replaces_a_text_only_output(tool_response: Value, replaced: bool) {
+        let p = Payload {
+            raw: json!({"hook_event_name": "PostToolUse", "tool_name": "Bash", "tool_response": tool_response}),
+            ..payload(Agent::Junie, EventType::PostToolUse)
+        };
+        assert_eq!(can_redact_tool_output(&p), replaced);
+
+        let value = emitted_json(&HookResult::block(&p, "nope".into(), 1));
+        let expected = if replaced {
+            json!({"hookSpecificOutput": {"hookEventName": "PostToolUse", "updatedToolOutput": "nope"}})
+        } else {
+            json!({"decision": "block", "reason": "nope"})
+        };
+        assert_eq!(value, expected);
     }
 
     /// GIVEN a secret in a file Claude just read
