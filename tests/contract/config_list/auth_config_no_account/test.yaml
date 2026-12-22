@@ -1,2 +1,2 @@
-# Records current behavior that is not intended: an instance with an empty list of accounts makes the command crash with a traceback (exit code 1).
+# An instance with an empty list of accounts in auth_config.yaml is an authentication error that names the file and the key (exit code 3).
 command: [config, list]

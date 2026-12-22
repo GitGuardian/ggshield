@@ -1,2 +1,2 @@
-# --insecure is accepted and has no effect: the command sends no request, and no warning is printed.
+# --insecure is accepted, with the warnings that SSL verification is disabled. The command sends no request.
 command: [config, list, --insecure]

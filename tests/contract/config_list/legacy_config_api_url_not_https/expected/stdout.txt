@@ -1,0 +1,2 @@
+instance: http://gg.example.com/exposed
+default_token_lifetime: None
