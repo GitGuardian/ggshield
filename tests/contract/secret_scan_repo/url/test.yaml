@@ -13,6 +13,7 @@ setup:
   - [git, -C, repo, checkout, -q, main]
   - [git, clone, -q, --mirror, repo, '{{tmp}}/remote.git']
 env:
+  # Index 0 is set by the harness (init.defaultBranch)
   GIT_CONFIG_COUNT: '2'
   GIT_CONFIG_KEY_1: 'url.{{tmp}}/remote.git.insteadOf'
   GIT_CONFIG_VALUE_1: 'https://github.com/example-org/example-repo.git'
