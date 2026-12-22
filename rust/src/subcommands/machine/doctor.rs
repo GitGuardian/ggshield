@@ -94,6 +94,35 @@ fn random_hex(bytes: usize) -> Result<String, Error> {
     Ok(random.iter().map(|byte| format!("{byte:02x}")).collect())
 }
 
+/// Runs `test` in a temporary home without a hook, which holds the cache
+/// directory.
+#[cfg(test)]
+fn in_home<T>(test: impl FnOnce(&std::path::Path) -> T) -> T {
+    use std::env::{remove_var, set_var, var_os};
+
+    let _guard = crate::utils::test_utils::exclusive();
+    let home = tempfile::tempdir().expect("tempdir");
+    let saved = ["GG_USER_HOME_DIR", "GG_CACHE_DIR", "GROK_HOME"].map(|name| (name, var_os(name)));
+    // SAFETY: `exclusive` keeps the other tests that change the environment from
+    // running.
+    unsafe {
+        set_var("GG_USER_HOME_DIR", home.path());
+        set_var("GG_CACHE_DIR", home.path().join("cache"));
+        remove_var("GROK_HOME");
+    }
+    let result = test(home.path());
+    // SAFETY: as above.
+    unsafe {
+        for (name, value) in saved {
+            match value {
+                Some(value) => set_var(name, value),
+                None => remove_var(name),
+            }
+        }
+    }
+    result
+}
+
 /// How a check ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Outcome {

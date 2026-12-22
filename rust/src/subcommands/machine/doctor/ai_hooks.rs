@@ -430,11 +430,66 @@ fn date(timestamp: i64) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::fs::{create_dir_all, write};
     use std::path::PathBuf;
 
+    use anstream::adapter::strip_str;
     use yare::parameterized;
 
     use super::*;
+    use crate::subcommands::machine::doctor::in_home;
+
+    /// GIVEN a home where the Grok Build CLI is the only agent
+    /// WHEN its hook is read, before and after the setup installs it
+    /// THEN it is missing with its fix, then configured with its activity.
+    #[test]
+    fn the_grok_hook_is_reported_missing_then_configured() {
+        let (missing, configured) = in_home(|home| {
+            create_dir_all(home.join(".grok")).expect("mkdir");
+            let ggshield = home.join("ggshield");
+            write(&ggshield, "").expect("write");
+            let command = HookCommand::new(&ggshield);
+            let report = || {
+                let report = user_report(home, None, Some(&command), SETUP_FIX);
+                let hooks: Vec<(bool, String)> = report
+                    .hooks
+                    .iter()
+                    .map(|hooks| (hooks.ok, strip_str(&hooks.lines.join("\n")).to_string()))
+                    .collect();
+                let activity: Vec<String> = report
+                    .activity
+                    .into_iter()
+                    .map(|agent| agent.line)
+                    .collect();
+                (hooks, activity)
+            };
+            let missing = report();
+            Agent::Grok
+                .install_global_hooks(home, &command)
+                .expect("the install succeeds");
+            (missing, report())
+        });
+
+        let expected = |ok, hook: &str, activity: &str| {
+            (vec![(ok, hook.to_owned())], vec![activity.to_owned()])
+        };
+        assert_eq!(
+            missing,
+            expected(
+                false,
+                "✗ Grok Build CLI  not configured. Run: ggshield machine setup",
+                "Grok Build CLI: no data"
+            )
+        );
+        assert_eq!(
+            configured,
+            expected(
+                true,
+                "✓ Grok Build CLI  configured",
+                "Grok Build CLI: configured, never ran"
+            )
+        );
+    }
 
     fn status(state: HookState, missing: &[&str], foreign: &[&str]) -> HookFileStatus {
         HookFileStatus {
