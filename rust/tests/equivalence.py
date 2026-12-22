@@ -63,6 +63,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -1356,14 +1357,17 @@ def start_mock(mode, request_log, validity="valid"):
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )
-    for _ in range(200):
-        try:
-            with socket.create_connection(("127.0.0.1", port), timeout=0.05):
-                return proc, port
-        except OSError:
-            time.sleep(0.02)
-    proc.kill()
-    raise RuntimeError("mock API did not start")
+    try:
+        for _ in range(200):
+            try:
+                with socket.create_connection(("127.0.0.1", port), timeout=0.05):
+                    return proc, port
+            except OSError:
+                time.sleep(0.02)
+        raise RuntimeError("mock API did not start")
+    except BaseException:
+        proc.kill()
+        raise
 
 
 def make_workdir(
@@ -3482,6 +3486,17 @@ def judge(failures):
     return 0
 
 
+def exit_on_sigterm():
+    """`pkill` and `timeout` send SIGTERM, which by default skips every `finally`."""
+
+    def stop(signum, _frame):
+        # `timeout` forwards the signal, so a second one can land mid-cleanup.
+        signal.signal(signum, signal.SIG_IGN)
+        sys.exit(128 + signum)
+
+    signal.signal(signal.SIGTERM, stop)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--bench", type=int, metavar="N")
@@ -3496,6 +3511,7 @@ def main():
     if not PYTHON.exists():
         sys.exit(f"missing Python venv at {PYTHON}")
 
+    exit_on_sigterm()
     sys.path.insert(0, str(ROOT / "tests"))
     import mock_api
 

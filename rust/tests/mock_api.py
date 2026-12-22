@@ -17,6 +17,10 @@ the real backend does.
 
 Requests are logged to $REQUEST_LOG (one JSON line each) so the harness can diff
 what each implementation actually sent.
+
+It exits after $IDLE_TIMEOUT seconds without a request (30 minutes by default),
+and drops a connection that stays silent that long,
+so a server nobody stops does not run forever.
 """
 
 import hashlib
@@ -30,6 +34,7 @@ MODE = os.environ.get("MODE", "clean")
 VALIDITY = os.environ.get("VALIDITY", "valid")
 VALID_MARKER = "checked-valid"
 REQUEST_LOG = os.environ.get("REQUEST_LOG")
+IDLE_TIMEOUT = float(os.environ.get("IDLE_TIMEOUT", 30 * 60))
 
 # Fake credentials, shaped like AWS keys. Never valid anywhere.
 CLIENT_ID = "AKIA4SVQEXAMPLE01"
@@ -167,6 +172,9 @@ CONTEXT_HEADERS = {
 
 
 class Handler(BaseHTTPRequestHandler):
+    # A client that connects and sends nothing would otherwise block the idle exit.
+    timeout = IDLE_TIMEOUT
+
     def log_message(self, *args):  # silence the default stderr spam
         pass
 
@@ -230,6 +238,14 @@ class Handler(BaseHTTPRequestHandler):
         self._send([scan(doc.get("document", "")) for doc in documents])
 
 
+class Server(HTTPServer):
+    timeout = IDLE_TIMEOUT
+
+    def handle_timeout(self):
+        sys.exit(f"mock API: no request for {IDLE_TIMEOUT:g}s, exiting")
+
+
 if __name__ == "__main__":
-    port = int(sys.argv[1])
-    HTTPServer(("127.0.0.1", port), Handler).serve_forever()
+    server = Server(("127.0.0.1", int(sys.argv[1])), Handler)
+    while True:
+        server.handle_request()
