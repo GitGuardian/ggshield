@@ -10,7 +10,7 @@ use crate::config::{ConfigFile, Setting, Sources};
 use crate::error::Error;
 use crate::exit_code::ExitCode;
 use crate::services::Services;
-use crate::subcommands::config::{ConfigKey, find_instance};
+use crate::subcommands::config::{ConfigKey, write_default_token_lifetime};
 
 /// The subcommand path of `ggshield config set`, for its usage errors.
 const SET_PATH: &[&str] = &["config", "set"];
@@ -62,14 +62,7 @@ fn set_default_token_lifetime(
             ),
         ));
     };
-    let instance = instance
-        .map(|name_or_url| find_instance(store, name_or_url))
-        .transpose()?;
-    store.set_setting(gg_credential_store::Setting::DefaultTokenLifetime {
-        instance,
-        days: Some(days),
-    })?;
-    Ok(())
+    write_default_token_lifetime(store, instance, Some(days))
 }
 
 /// Writes the default instance `value`, as given, to the global config file. Fails if
