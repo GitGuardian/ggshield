@@ -2,10 +2,11 @@
 //! This reads both project as well as user-scoped configuration files.
 use std::collections::BTreeSet;
 use std::env::current_dir;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use gg_fs::locations::{Dir, Locations, project_root};
-use gg_fs::{WriteOptions, read_to_string, write_with};
+use gg_fs::{Access, File, OpenOptions, WriteOptions, read_to_string, write_with};
 use serde::de::DeserializeOwned;
 use serde_yaml_ng::{Mapping, Value, from_str, from_value, to_string};
 
@@ -180,8 +181,9 @@ impl ConfigFile {
 
     /// Writes the file as a version 2 config. Keys that a version 2 file cannot hold
     /// are left out, as is a `secret` mapping left empty, and keys with dashes are
-    /// written with underscores. A symbolic link is followed. A replaced file keeps
-    /// its owner and group where the process may set them.
+    /// written with underscores. A symbolic link is followed. A read-only file is an
+    /// error. An existing file is replaced, so that a save that fails leaves it intact.
+    /// It is overwritten in place only if its directory does not let it be replaced.
     ///
     /// # Panics
     ///
@@ -199,13 +201,32 @@ impl ConfigFile {
         }
         root.insert("version".into(), 2.into());
         let text = to_string(&root).expect("a YAML mapping can be serialised");
-        let options = WriteOptions {
+        self.check_writable()?;
+        let mut options = WriteOptions {
             follow_symlinks: true,
             keep_owner: true,
             ..WriteOptions::default()
         };
-        write_with(&self.path, text, &options)?;
+        match write_with(&self.path, &text, &options) {
+            Err(error) if is_replace_refused(error.kind()) => {
+                options.in_place = true;
+                write_with(&self.path, &text, &options)?;
+            }
+            result => result?,
+        }
         Ok(())
+    }
+
+    /// Fails if the file exists and cannot be opened for writing.
+    fn check_writable(&self) -> Result<(), Error> {
+        let options = OpenOptions {
+            access: Access::ReadWrite,
+            ..OpenOptions::default()
+        };
+        match File::open_with(&self.path, &options) {
+            Err(error) if error.kind() != ErrorKind::NotFound => Err(error.into()),
+            _ => Ok(()),
+        }
     }
 
     /// Returns the file as a version 2 config. In a version 2 file, a root
@@ -285,6 +306,15 @@ impl ConfigFile {
             warnings,
         })
     }
+}
+
+/// Whether `kind` tells that a directory does not let a file be replaced: it is
+/// read-only, or the file is a mount point.
+fn is_replace_refused(kind: ErrorKind) -> bool {
+    matches!(
+        kind,
+        ErrorKind::PermissionDenied | ErrorKind::ReadOnlyFilesystem | ErrorKind::ResourceBusy
+    )
 }
 
 /// Returns the first config file of `dir`, by the order of `FILE_NAMES`.

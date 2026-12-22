@@ -1,0 +1,5 @@
+# The global config is read-only. Rust exits with code 128. Python crashes with a traceback (exit code 1). The file is left unchanged.
+command: [config, set, instance, https://dashboard.example.com]
+setup:
+  - [chmod, '444', ../home/.gitguardian.yaml]
+skip_on_windows: chmod sets POSIX permissions
