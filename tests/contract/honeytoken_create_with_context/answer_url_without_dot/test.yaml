@@ -1,0 +1,16 @@
+# A dashboard link whose host has no dot, as on a self-hosted instance.
+# Python's answer schema refuses it: a traceback, exit 1, no file. Rust
+# accepts it and writes the file: an accepted difference, recorded from
+# Rust.
+command:
+  [
+    honeytoken,
+    create-with-context,
+    --type,
+    AWS,
+    --name,
+    contract-honeytoken,
+    --language,
+    python,
+  ]
+record_api: false

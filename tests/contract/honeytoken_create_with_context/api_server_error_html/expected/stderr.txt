@@ -1,1 +1,1 @@
-Error: <html><body><h1>Server Error</h1></body></html>
+Error: 500 Internal Server Error: <html><body><h1>Server Error</h1></body></html>

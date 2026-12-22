@@ -715,20 +715,16 @@ fn decode(bytes: &[u8]) -> String {
 
 /// A trailing odd byte is dropped: it cannot be part of a code unit.
 fn decode_utf16(bytes: &[u8], unit: fn([u8; 2]) -> u16) -> String {
-    let units: Vec<u16> = bytes
-        .chunks_exact(2)
-        .map(|pair| unit([pair[0], pair[1]]))
-        .collect();
+    let units: Vec<u16> = bytes.as_chunks().0.iter().map(|&pair| unit(pair)).collect();
     String::from_utf16_lossy(&units)
 }
 
 fn decode_utf32(bytes: &[u8], unit: fn([u8; 4]) -> u32) -> String {
     bytes
-        .chunks_exact(4)
-        .map(|quad| {
-            char::from_u32(unit([quad[0], quad[1], quad[2], quad[3]]))
-                .unwrap_or(char::REPLACEMENT_CHARACTER)
-        })
+        .as_chunks()
+        .0
+        .iter()
+        .map(|&quad| char::from_u32(unit(quad)).unwrap_or(char::REPLACEMENT_CHARACTER))
         .collect()
 }
 

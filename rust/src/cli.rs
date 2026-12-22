@@ -13,7 +13,9 @@ use crate::subcommands::api_status::{self, ApiStatusArgs};
 use crate::subcommands::auth::{AuthCommand, AuthSubcommand};
 use crate::subcommands::auth::{login, logout};
 use crate::subcommands::config::{self, ConfigCommand};
-use crate::subcommands::honeytoken::{HoneytokenCommand, HoneytokenSubcommand, create, plant};
+use crate::subcommands::honeytoken::{
+    HoneytokenCommand, HoneytokenSubcommand, create, create_with_context, plant,
+};
 use crate::subcommands::install::{self, InstallArgs};
 use crate::subcommands::machine::{self, MachineCommand};
 use crate::subcommands::quota::{self, QuotaArgs};
@@ -115,6 +117,9 @@ impl Subcommand {
             Subcommand::Honeytoken(HoneytokenCommand {
                 command: HoneytokenSubcommand::Create(args),
             }) => create::run(args, matches, command_info),
+            Subcommand::Honeytoken(HoneytokenCommand {
+                command: HoneytokenSubcommand::CreateWithContext(args),
+            }) => create_with_context::run(args, matches, command_info),
             Subcommand::Honeytoken(HoneytokenCommand {
                 command: HoneytokenSubcommand::Plant(args),
             }) => plant::run(args, matches, command_info),

@@ -221,32 +221,23 @@ def test_a_workflow_re_run_to_success_keeps_its_first_attempt(monkeypatch):
 
 
 @pytest.mark.parametrize(
-    "job, owners",
+    "job, step, owner",
     [
         (
             "Build and Test (windows-2022, 3.13)",
-            ["ci/build/windows-2022/py3.13"]
-            + [f"ci/contract_shards/windows-2022/{n}" for n in range(6)],
+            "Run contract tests (Rust)",
+            "ci/build/windows-2022/py3.13",
         ),
-        # macOS has no contract shards: the Build and Test cell still runs them
-        ("Build and Test (macos-26, 3.13)", ["ci/build/macos-26/py3.13"]),
+        (
+            "AI hook equivalence (Rust/Python)",
+            "Compare against the Python hook",
+            "ci/ai_hook_equivalence",
+        ),
     ],
 )
-def test_the_contract_step_also_runs_in_the_shards(job, owners):
+def test_a_step_that_runs_in_one_job_has_one_owner(job, step, owner):
     plan = replay.plan_case(NARROW)
-    found = replay.owners(failure(job, "Run contract tests (Rust)"), plan)
-    assert sorted(found) == sorted(owners)
-
-
-def test_the_equivalence_comparison_also_runs_in_the_shards():
-    plan = replay.plan_case(NARROW)
-    found = replay.owners(
-        failure("AI hook equivalence (Rust/Python)", "Compare against the Python hook"),
-        plan,
-    )
-    assert sorted(found) == ["ci/ai_hook_equivalence"] + [
-        f"ci/ai_hook_equivalence_shards/{n}" for n in range(3)
-    ]
+    assert replay.owners(failure(job, step), plan) == [owner]
 
 
 def test_test_ids_by_log_format():

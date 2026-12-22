@@ -83,16 +83,6 @@ CAUSES = [
 
 # Steps the candidate also runs in other jobs: legacy job, step, candidate check IDs
 MOVED = [
-    (
-        r"Build and Test \((windows-2022|ubuntu-22\.04), 3\.13\)",
-        "Run contract tests (Rust)",
-        r"ci/contract_shards/{0}/\d+",
-    ),
-    (
-        r"AI hook equivalence \(Rust/Python\)",
-        "Compare against the Python hook",
-        r"ci/ai_hook_equivalence_shards/\d+",
-    ),
     (r"Rust \(ubuntu-22\.04\)", "Lint", "ci/ai_hook_equivalence"),
     (r"Rust \(ubuntu-22\.04\)", "Test", "ci/ai_hook_equivalence"),
 ]
@@ -481,9 +471,7 @@ def _cancelled(plan: dict, snap: dict) -> None:
 
 
 FAULTS: Dict[str, Callable[[dict, dict], None]] = {
-    "missing shard": _drop(
-        lambda j: j["name"].startswith("Contract shard (windows-2022, 0/")
-    ),
+    "missing job": _drop(lambda j: j["name"] == "Build and Test (windows-2022, 3.13)"),
     "uncovered platform": _drop(lambda j: "windows" in j["name"]),
     "duplicate job": _duplicate,
     "stale plan": _stale_plan,

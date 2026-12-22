@@ -6,16 +6,10 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-fn dispatcher() -> PathBuf {
-    // tests/ binaries land in target/<profile>/deps/, so the binary under test is
-    // two levels up. Not `CARGO_BIN_EXE_ggshield`: the fake launcher we write
-    // beside it would then leak into other tests.
-    let mut path = std::env::current_exe().expect("current_exe");
-    path.pop();
-    path.pop();
-    path.push(format!("ggshield{}", std::env::consts::EXE_SUFFIX));
-    assert!(path.is_file(), "{} not built", path.display());
-    path
+/// Copied by every caller, never run in place: a fake launcher written beside it
+/// would leak into other tests.
+fn dispatcher() -> &'static Path {
+    Path::new(env!("CARGO_BIN_EXE_ggshield"))
 }
 
 /// The bundle's launcher name, as `dispatch.rs` looks it up.

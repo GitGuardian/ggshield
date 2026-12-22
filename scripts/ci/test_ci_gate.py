@@ -297,16 +297,16 @@ def test_new_commit_waits_for_its_own_runs():
     assert gate.evaluate(plan(LINT), snap)["state"] == "pending"
 
 
-def test_missing_shard_fails():
-    shards = [check(f"ci/contract_shards/windows-2022/{n}") for n in range(2)]
+def test_missing_matrix_cell_fails():
+    cells = [check(f"ci/build/windows-2022/py{v}") for v in ("3.9", "3.13")]
     snap = snapshot(
         [run("ci.yml", 10)],
-        {10: [job("Contract shard (windows-2022, 0/6)")]},
+        {10: [job("Build and Test (windows-2022, 3.9)")]},
     )
-    result = gate.evaluate(plan(*shards), snap)
+    result = gate.evaluate(plan(*cells), snap)
     assert results(result) == {
-        shards[0]["id"]: ("pass", "passed"),
-        shards[1]["id"]: ("fail", "missing: the run ended success without this job"),
+        cells[0]["id"]: ("pass", "passed"),
+        cells[1]["id"]: ("fail", "missing: the run ended success without this job"),
     }
 
 
@@ -453,32 +453,35 @@ def test_pr_1803_fails_on_perfbench_while_the_legacy_required_jobs_pass():
     # Every planned check found its real job; only main-only and removed jobs are left over.
     ran = [e for e in result["entries"] if e["decision"] == "run"]
     assert all(e["why"] == "passed" for e in ran if e["id"] != "perfbench/benchmark")
-    assert sorted(result["unplanned"]) == [
-        "Build dispatcher (macos-26)",
-        "Build dispatcher (windows-2022)",
-        "Push Docker image to Docker Hub and GitHub Packages",
-        "Rust (ubuntu-22.04)",
-        "build_os_packages / Build packages (macos-15-intel)",
-        "from sdist (${{ matrix.case }})",
-        "sdist",
+    shards = [
+        *(f"AI hook equivalence shard ({n}/3)" for n in range(3)),
+        "AI hook equivalence shards result",
+        "Build dispatcher for the contract shards (windows-2022)",
+        *(f"Contract shard (ubuntu-22.04, {n}/2)" for n in range(2)),
+        *(f"Contract shard (windows-2022, {n}/6)" for n in range(6)),
+        "Contract shards result",
     ]
+    assert sorted(result["unplanned"]) == sorted(
+        [
+            *shards,
+            "Build dispatcher (macos-26)",
+            "Build dispatcher (windows-2022)",
+            "Push Docker image to Docker Hub and GitHub Packages",
+            "Rust (ubuntu-22.04)",
+            "build_os_packages / Build packages (macos-15-intel)",
+            "from sdist (${{ matrix.case }})",
+            "sdist",
+        ]
+    )
 
 
 def test_pr_1793_lacks_the_new_jobs_of_this_policy():
-    # A green run from before the dispatcher and shard jobs: their evidence is missing.
+    # A green run from before the dispatcher job: its evidence is missing.
     narrow_plan, snap = recorded(1793)
     result = gate.evaluate(narrow_plan, snap)
     failed = {i for i, (r, _) in results(result).items() if r == "fail"}
     assert result["state"] == "failure"
-    assert failed == {
-        "ci/build_dispatcher_linux",
-        "ci/build_dispatcher_windows_shards",
-        "ci/contract_shards_result",
-        "ci/ai_hook_equivalence_shards_result",
-        *(f"ci/contract_shards/windows-2022/{n}" for n in range(6)),
-        *(f"ci/contract_shards/ubuntu-22.04/{n}" for n in range(2)),
-        *(f"ci/ai_hook_equivalence_shards/{n}" for n in range(3)),
-    }
+    assert failed == {"ci/build_dispatcher_linux"}
 
 
 # The workflow changed on main after the runs started
@@ -496,7 +499,7 @@ def test_pr_1793_says_ci_changed_and_must_rerun():
     result = gate.evaluate(dict(narrow_plan, workflows_changed_at=CI_CHANGED), snap)
     assert result["state"] == "failure"
     assert result["stale"] == ["ci.yml"]
-    assert gate.describe(result).startswith(HINT + "15 failed: ")
+    assert gate.describe(result).startswith(HINT + "1 failed: ")
     summary = gate.render_summary(result)
     assert "`ci.yml` changed on the default branch after its run started" in summary
     # A re-run cannot fix a stale workflow, so the summary does not advise one
@@ -616,11 +619,12 @@ def test_truncated_names_match_their_prefix():
     )
     assert gate.name_matches(long[:117] + "...", long)
     assert not gate.name_matches("Lint...", "Lint package")
+    packages = "build_os_packages / Build packages (ubuntu-22.04, rockylinux)"
     assert gate.name_matches(
-        "Contract shard (ubuntu-22.04, 1/2)", "Contract shard (ubuntu-22.04, 1/*"
+        packages, "build_os_packages / Build packages (ubuntu-22.04, *"
     )
     assert not gate.name_matches(
-        "Contract shard (ubuntu-22.04, 1/2)", "Contract shard (ubuntu-22.04, 0/*"
+        packages, "build_os_packages / Build packages (ubuntu-24.04-arm, *"
     )
 
 

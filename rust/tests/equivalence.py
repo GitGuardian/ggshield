@@ -50,7 +50,8 @@ Sixteen matrices:
   kiro     Kiro, which the Rust hook serves alone: asserted against its
            output contract instead of diffed, there being no Python side
   junie    Junie CLI, likewise Rust-only: Claude Code's verdict schema, its
-           own `project_path`, and no PostToolUse event at all
+           own `project_path`, and a PostToolUse output replaced when Junie
+           can withhold it
 
 Every payload fixture is copied from tests/unit/verticals/ai/test_hooks.py, so
 the shapes are the ones ggshield's own tests consider realistic.
@@ -3052,8 +3053,39 @@ def junie_payloads():
             },
             True,
         ),
-        # Junie has no PostToolUse event at all. These four carry nothing to
-        # scan, and must still parse rather than be refused as another agent's.
+        # Junie 26.12.2's `tool_response`: text only, so the hook replaces it.
+        "post_bash": (
+            {
+                **base,
+                "hook_event_name": "PostToolUse",
+                "tool_name": "Bash",
+                "tool_input": {"command": "cat creds.txt"},
+                "tool_response": {
+                    "output": f"{CLIENT_ID} {CLIENT_SECRET}",
+                    "exit_code": 0,
+                    "stdout": f"{CLIENT_ID} {CLIENT_SECRET}",
+                    "stderr": "",
+                    "interrupted": False,
+                    "isImage": False,
+                },
+                "tool_use_id": "call-1",
+                "duration_ms": 12,
+            },
+            True,
+        ),
+        # With `json`, which the model also reads, the hook blocks instead.
+        "post_json": (
+            {
+                **base,
+                "hook_event_name": "PostToolUse",
+                "tool_name": "mcp_tool",
+                "tool_input": {},
+                "tool_response": {"output": "done", "json": {"key": CLIENT_ID}},
+            },
+            True,
+        ),
+        # These four carry nothing to scan, and must still parse rather than be
+        # refused as another agent's.
         # `cwd` is Junie's own home, not the workspace: the project is what a
         # relative read path resolves against. Captured from a real session.
         "session_start": (
@@ -3103,7 +3135,8 @@ def check_junie(tmp):
 
     The contract is `Agent::Junie` in output.rs, which is Claude Code's: JSON on
     stdout and exit 0 always, a block spelled `permissionDecision` on a tool
-    call and `decision` on a prompt. A payload that carries something to scan
+    call and `decision` on a prompt, and a withheld tool output spelled
+    `updatedToolOutput` alone. A payload that carries something to scan
     must also reach the API, otherwise a silent parse failure would read as a
     clean allow.
     """
@@ -3122,13 +3155,18 @@ def check_junie(tmp):
                 proc, _ = run(RS_CMD, payload, port, workdir)
                 sent = len(read_requests(log)) > before
                 blocks = mode == "secret" and scannable
+                verdict = (
+                    "block"
+                    if b"updatedToolOutput" in proc.stdout
+                    else verdict_of(proc.stdout)
+                )
                 if expected_code:
                     # No agent answers to it, so there is no verdict to read.
                     ok = proc.returncode == expected_code and proc.stdout == b""
                 else:
                     ok = (
                         proc.returncode == 0
-                        and verdict_of(proc.stdout) == ("block" if blocks else "allow")
+                        and verdict == ("block" if blocks else "allow")
                         and sent == scannable
                     )
                 print(f"  [{'OK  ' if ok else 'FAIL'}] {mode}/{name}")
@@ -3136,7 +3174,7 @@ def check_junie(tmp):
                     failures.append(f"junie/{mode}/{name}")
                     print(
                         f"        exit={proc.returncode} (want {expected_code}) "
-                        f"verdict={verdict_of(proc.stdout)} "
+                        f"verdict={verdict} "
                         f"(want {'block' if blocks else 'allow'}) "
                         f"sent={sent} (want {scannable}) "
                         f"stdout={proc.stdout[:160]!r}"

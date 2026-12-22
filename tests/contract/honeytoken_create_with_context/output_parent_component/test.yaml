@@ -1,0 +1,15 @@
+# --output ending in `..` in a folder that does not exist: the check finds
+# nothing to refuse, and the last component, `..`, is sent as the file name.
+command:
+  [
+    honeytoken,
+    create-with-context,
+    --type,
+    AWS,
+    --name,
+    contract-honeytoken,
+    --output,
+    '{{work}}/missing/..',
+  ]
+skip_on_windows: Windows resolves `..` first, so the path is the existing work folder
+record_api: false

@@ -179,18 +179,6 @@ jobs:
       contents: read
     steps: *build-dispatcher-steps
 
-  build_dispatcher_windows_shards:
-    name: Build dispatcher for the contract shards (windows-2022)
-    # The same build, on pull requests only, for contract_shards alone: the
-    # Windows Build and Test cells do not wait for it.
-    if: >-
-      github.event_name == 'pull_request' && github.event.pull_request.draft != true
-      && vars.GGSHIELD_CI_DISPATCHER != 'source'
-    runs-on: windows-2022
-    permissions:
-      contents: read
-    steps: *build-dispatcher-steps
-
   # Build and Test is one job per OS, each waiting for its own dispatcher. The
   # check names stay `Build and Test (<os>, <python-version>)`.
   build:
@@ -482,10 +470,15 @@ jobs:
 
       - name: Lint
         working-directory: rust
+        env:
+          # Off by default in CI since cargo 1.99; the cache keeps this data.
+          CARGO_INCREMENTAL: 1
         run: cargo clippy --all-targets -- -D warnings
 
       - name: Run unit tests
         working-directory: rust
+        env:
+          CARGO_INCREMENTAL: 1
         run: cargo test
 
       - name: Check the vendored binary extension list is in sync
@@ -548,227 +541,6 @@ jobs:
           GGSHIELD_RUST_BIN: ${{ steps.dispatcher.outputs.binary }}
         run: |
           python3 rust/tests/equivalence.py
-
-  # Shadow run of the contract tests split across runners, to compare against
-  # the contract step of Build and Test, which stays the authoritative result
-  # until the switch. Each shard collects the whole suite,
-  # runs its share (scripts/ci/shards.py) and reports every test;
-  # contract_shards_result fails unless every test ran exactly once and passed.
-  # One shard per OS is the fallback layout. The shard counts are repeated in
-  # contract_shards_result.
-  contract_shards:
-    name: Contract shard (${{ matrix.os }}, ${{ matrix.shard }}/${{ matrix.shards }})
-    needs:
-      - build_dispatcher_linux
-      - build_dispatcher_windows
-      - build_dispatcher_windows_shards
-    if: ${{ !cancelled() && github.event.pull_request.draft != true }}
-    runs-on: ${{ matrix.os }}
-    permissions:
-      contents: read
-    strategy:
-      fail-fast: false
-      max-parallel: 8
-      matrix:
-        include:
-          - { os: windows-2022, shards: 6, shard: 0 }
-          - { os: windows-2022, shards: 6, shard: 1 }
-          - { os: windows-2022, shards: 6, shard: 2 }
-          - { os: windows-2022, shards: 6, shard: 3 }
-          - { os: windows-2022, shards: 6, shard: 4 }
-          - { os: windows-2022, shards: 6, shard: 5 }
-          - { os: ubuntu-22.04, shards: 2, shard: 0 }
-          - { os: ubuntu-22.04, shards: 2, shard: 1 }
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Install uv and set the Python version
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          # Restoring the uv cache takes as long as downloading the wheels.
-          enable-cache: false
-          version: ${{ env.UV_VERSION }}
-          # As the contract step of Build and Test.
-          python-version: '3.13'
-
-      - name: Install dependencies
-        run: |
-          uv sync --locked --group dev --group tests
-
-      - name: Fetch the prebuilt dispatcher
-        id: dispatcher
-        uses: ./.github/actions/dispatcher-artifact
-        with:
-          producer-result: >-
-            ${{ matrix.os != 'windows-2022' && needs.build_dispatcher_linux.result
-            || github.event_name == 'pull_request' && needs.build_dispatcher_windows_shards.result
-            || needs.build_dispatcher_windows.result }}
-
-      - name: Build the wheel
-        # Around the prebuilt dispatcher when there is one, else compiling it.
-        id: wheel
-        shell: bash
-        env:
-          GGSHIELD_BUILD_RUST: '1'
-          GGSHIELD_PREBUILT_DISPATCHER: ${{ steps.dispatcher.outputs.dir }}
-        run: |
-          uv build --wheel
-          uv run check-wheel-contents dist/
-          wheels=(dist/*.whl)
-          if [ "${#wheels[@]}" != 1 ]; then echo "expected one wheel, got: ${wheels[*]}" >&2; exit 1; fi
-          echo "path=${wheels[0]}" >> "$GITHUB_OUTPUT"
-
-      - name: Run contract shard
-        # The options of the contract step of Build and Test, at most four
-        # workers per runner.
-        shell: bash
-        env:
-          WHEEL: ${{ steps.wheel.outputs.path }}
-          SHARDS: ${{ matrix.shards }}
-          SHARD: ${{ matrix.shard }}
-          PYTHONPATH: scripts/ci
-        run: |
-          uv export --frozen --no-hashes --no-emit-project --no-dev -o "$RUNNER_TEMP/constraints.txt"
-          uv venv "$RUNNER_TEMP/wheel-venv"
-          uv pip install --python "$RUNNER_TEMP/wheel-venv" -c "$RUNNER_TEMP/constraints.txt" "$WHEEL"
-          if [ "$RUNNER_OS" = Windows ]; then bin=Scripts/ggshield.exe; else bin=bin/ggshield; fi
-          args=(tests/contract --impl=rust --rust-bin="$RUNNER_TEMP/wheel-venv/$bin" -p shard_plugin)
-          uv run pytest "${args[@]}" --collect-only -q --shard-inventory="$RUNNER_TEMP/inventory.txt" > /dev/null
-          uv run python scripts/ci/shards.py plan --root tests/contract \
-            --durations scripts/ci/contract_durations.json --shards "$SHARDS" --shard "$SHARD" \
-            --inventory "$RUNNER_TEMP/inventory.txt" --out "$RUNNER_TEMP/plan.json"
-          uv run pytest "${args[@]}" -n auto --maxprocesses 4 \
-            --shard-plan="$RUNNER_TEMP/plan.json" --shard-report="$RUNNER_TEMP/shard-report.json"
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        # A missing report fails contract_shards_result.
-        if: always()
-        with:
-          name: contract-shard-${{ runner.os }}-${{ matrix.shard }}
-          path: ${{ runner.temp }}/shard-report.json
-          if-no-files-found: warn
-          overwrite: true
-          retention-days: 7
-
-  contract_shards_result:
-    name: Contract shards result
-    needs: contract_shards
-    # always(): a failed, cancelled or skipped shard leaves a report missing,
-    # which this job turns into a failure.
-    if: ${{ always() && github.event.pull_request.draft != true }}
-    runs-on: ubuntu-22.04
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: contract-shard-*
-          path: ${{ runner.temp }}/reports
-
-      - name: Check that every contract test ran once and passed
-        shell: bash
-        run: |
-          shopt -s nullglob
-          status=0
-          for layout in Windows:6 Linux:2; do
-            os=${layout%:*}
-            echo "::group::$os"
-            python3 scripts/ci/shards.py check --root tests/contract \
-              --durations scripts/ci/contract_durations.json --shards "${layout#*:}" \
-              --durations-out "$RUNNER_TEMP/durations-$os.json" \
-              "$RUNNER_TEMP"/reports/contract-shard-"$os"-*/shard-report.json || status=1
-            echo "::endgroup::"
-          done
-          exit "$status"
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        # Measured seconds per case, to refresh scripts/ci/contract_durations.json.
-        if: always()
-        with:
-          name: contract-durations
-          path: ${{ runner.temp }}/durations-*.json
-          if-no-files-found: ignore
-          retention-days: 7
-
-  # Shadow run of ai_hook_equivalence's comparison, its groups split across
-  # runners (they use fixed /tmp paths, so never two on one host). The
-  # aggregate applies the known divergences once, over every shard's failures,
-  # and fails unless every group ran exactly once.
-  ai_hook_equivalence_shards:
-    name: AI hook equivalence shard (${{ matrix.shard }}/3)
-    needs: build_dispatcher_linux
-    if: ${{ !cancelled() && github.event.pull_request.draft != true }}
-    runs-on: ubuntu-22.04
-    permissions:
-      contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [0, 1, 2]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Install uv and set the Python version
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          # Restoring the uv cache takes as long as downloading the wheels.
-          enable-cache: false
-          version: ${{ env.UV_VERSION }}
-          python-version: ${{ env.DEFAULT_PYTHON_VERSION }}
-
-      - name: Install dependencies
-        run: |
-          uv sync --locked --group dev --group tests
-
-      - name: Fetch the prebuilt dispatcher
-        id: dispatcher
-        uses: ./.github/actions/dispatcher-artifact
-        with:
-          producer-result: ${{ needs.build_dispatcher_linux.result }}
-
-      - name: Build the release binary
-        if: steps.dispatcher.outputs.binary == ''
-        working-directory: rust
-        run: cargo build --release
-
-      - name: Compare a shard of the groups
-        env:
-          GGSHIELD_VENV_PYTHON: ${{ github.workspace }}/.venv/bin/python
-          GGSHIELD_RUST_BIN: ${{ steps.dispatcher.outputs.binary }}
-        run: |
-          python3 rust/tests/equivalence.py --shard ${{ matrix.shard }}/3 --report "$RUNNER_TEMP/equivalence.json"
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
-        with:
-          name: equivalence-shard-${{ matrix.shard }}
-          path: ${{ runner.temp }}/equivalence.json
-          if-no-files-found: warn
-          overwrite: true
-          retention-days: 7
-
-  ai_hook_equivalence_shards_result:
-    name: AI hook equivalence shards result
-    needs: ai_hook_equivalence_shards
-    if: ${{ always() && github.event.pull_request.draft != true }}
-    runs-on: ubuntu-22.04
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: equivalence-shard-*
-          path: ${{ runner.temp }}/reports
-
-      - name: Apply the known divergences to every shard's differences
-        shell: bash
-        run: |
-          shopt -s nullglob
-          python3 rust/tests/equivalence.py --aggregate "$RUNNER_TEMP"/reports/*/equivalence.json
 
   test_github_secret_scan_action:
     name: Test GitHub action for `secret scan`

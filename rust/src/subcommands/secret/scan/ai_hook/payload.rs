@@ -665,6 +665,13 @@ pub fn parse(raw_content: &str) -> Result<Vec<Payload>, Error> {
                 Value::String(s) => s.clone(),
                 other => other.to_string(),
             };
+            if agent == Agent::Junie {
+                // Junie appends a `<terminal_status>` block to terminal output, and
+                // with its tags in the document the engine misses generic passwords.
+                content = content
+                    .replace("<terminal_status>", "")
+                    .replace("</terminal_status>", "");
+            }
             if parsed == Tool::Read {
                 let tool_input = data.get("tool_input").unwrap_or(&empty);
                 identifier = abs_read_path(&lookup_str(tool_input, READ_PATH_KEYS), &cwd);
@@ -1963,6 +1970,45 @@ mod tests {
             // Whole file: Junie sends no `limit`, so no range narrows the scan.
             assert_eq!(payloads[0].read_range, None, "{tool_name}");
         }
+    }
+
+    /// GIVEN a Junie Bash output holding a password, followed by the
+    /// `<terminal_status>` block Junie 26.12.2 appends, which holds another
+    /// WHEN it is parsed
+    /// THEN both passwords are scanned, without the tags.
+    #[test]
+    fn junie_terminal_status_tags_are_not_scanned() {
+        // Built at run time so no secret scanner reads a literal here.
+        let password = ["Fake", "Pass", "0123"].concat();
+        let output = format!(
+            "DB_PASSWORD={password}\n\n<terminal_status>\nCurrent directory: /p\n\
+             New environment variables:\n  API_PASSWORD={password}\n</terminal_status>\n"
+        );
+        let raw = json!({
+            "hook_event_name": "PostToolUse",
+            "session_id": "s",
+            "cwd": "/p",
+            "project_path": "/p",
+            "tool_name": "Bash",
+            "tool_input": {"command": "cat .env"},
+            "tool_response": {"output": output, "exit_code": 0, "stdout": output,
+                              "stderr": "", "interrupted": false, "isImage": false},
+        })
+        .to_string();
+
+        let payloads = parse(&raw).expect("parses");
+
+        assert_eq!(payloads[0].agent, Agent::Junie);
+        let content = &payloads[0].content;
+        assert!(!content.contains("terminal_status"), "{content}");
+        assert!(
+            content.contains(&format!("DB_PASSWORD={password}")),
+            "{content}"
+        );
+        assert!(
+            content.contains(&format!("API_PASSWORD={password}")),
+            "{content}"
+        );
     }
 
     /// GIVEN the SessionStart payload a real Junie CLI 26.8.31 sent
