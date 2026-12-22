@@ -39,6 +39,9 @@ jobs:
       fail-fast: false
       matrix:
         os: [macos-26, windows-2022]
+    env:
+      # Off by default in CI since cargo 1.99; the cache keeps this data.
+      CARGO_INCREMENTAL: 1
     defaults:
       run:
         working-directory: rust

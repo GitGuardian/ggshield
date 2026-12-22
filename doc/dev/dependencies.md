@@ -9,6 +9,13 @@ To update a dependency:
 - Run `uv lock --upgrade-package <dependency>` to update the lock file.
 - File a PR.
 
+### Rust crates
+
+Cargo ignores crate versions published less than 3 days ago, unless `rust/Cargo.lock` already holds them. Run these commands from `rust/`:
+
+- To take our own crates right after their release, change the version in `Cargo.toml` if needed, then run `cargo update-own`.
+- To take another crate early, for example for a security fix, run `CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow cargo update -p <crate>`.
+
 ## Using an unreleased version of py-gitguardian
 
 If you made changes to py-gitguardian and want to use them in GGShield there are a few steps you need to perform.
