@@ -1,2 +1,2 @@
-# Records current behavior that is not intended: an instance with two accounts in auth_config.yaml makes the command crash with a traceback (exit code 1). The file is left unchanged.
+# An instance with two accounts in auth_config.yaml is an authentication error that names the file and the key (exit code 3). The file is left unchanged.
 command: [config, unset, default_token_lifetime]

@@ -1,2 +1,2 @@
-# A value of the wrong type in the global user config fails the command, also for a key that config unset does not change. The file is left unchanged.
+# A key that config unset does not read is not checked: an invalid exit_zero is written back as is.
 command: [config, unset, instance]

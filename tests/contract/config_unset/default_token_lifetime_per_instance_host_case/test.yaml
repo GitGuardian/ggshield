@@ -1,4 +1,4 @@
-# --instance names an instance with its host in other letter case: hosts are compared with their case, so the instance is unknown. auth_config.yaml is left unchanged.
+# --instance names an instance with its host in other letter case: --instance is compared as a dashboard URL, so the lifetime of that instance is removed.
 command:
   [
     config,

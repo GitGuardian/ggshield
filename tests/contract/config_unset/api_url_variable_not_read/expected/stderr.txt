@@ -1,0 +1,2 @@
+Error: invalid setting: refusing plaintext HTTP to a non-loopback host
+  GITGUARDIAN_API_URL in the process environment

@@ -1,2 +1,2 @@
-# Records current behavior that is not intended: auth_config.yaml is read for every key, and when it is not valid YAML the command crashes with a traceback (exit code 1), also for the instance key. The global user config is left unchanged.
+# auth_config.yaml is not read for the instance key: the instance is removed even if that file is not valid YAML.
 command: [config, unset, instance]

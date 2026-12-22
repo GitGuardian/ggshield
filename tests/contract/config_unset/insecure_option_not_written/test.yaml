@@ -1,2 +1,2 @@
-# The top-level --insecure is not written to the global user config, and no warning is printed.
+# The top-level --insecure is not written to the global user config. The TLS warning is printed.
 command: [--insecure, config, unset, instance]

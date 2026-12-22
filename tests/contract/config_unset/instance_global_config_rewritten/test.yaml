@@ -1,2 +1,2 @@
-# The global user config is written back as Python reads it: the unknown key is dropped with a warning, a value equal to the default is dropped, the root ignore_known_secrets moves under secret, a key with dashes is written with underscores, and a detector given twice is kept once.
+# The global user config is written back with its values as written: a value equal to the default and a detector given twice are kept. The unknown key is dropped with a warning, the root ignore_known_secrets moves under secret, and a key with dashes is written with underscores.
 command: [config, unset, instance]
