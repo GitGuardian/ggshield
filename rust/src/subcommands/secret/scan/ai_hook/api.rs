@@ -17,6 +17,7 @@ use crate::subcommands::secret::scan::ai_hook::config::{
 };
 use crate::subcommands::secret::scan::ai_hook::hash::sha256_hex;
 use crate::subcommands::secret::scan::ai_hook::machine::Header;
+use crate::subcommands::secret::scan::ai_hook::shadow::Findings;
 use crate::subcommands::secret::scan::ai_hook::user_config::{
     DEFAULT_API_TIMEOUT, MAX_API_TIMEOUT, MIN_API_TIMEOUT, SecretConfig,
 };
@@ -81,6 +82,7 @@ pub struct Document {
 pub struct DocumentResult {
     pub secrets: Vec<Secret>,
     pub filtered_out: usize,
+    pub shadow: Findings,
 }
 
 /// How far the API got in checking whether a secret still works
@@ -165,6 +167,8 @@ struct RawPolicyBreak {
     is_excluded: bool,
     #[serde(default)]
     exclude_code: Option<String>,
+    #[serde(default)]
+    detector_group_name: Option<String>,
     #[serde(default)]
     diff_kind: Option<String>,
     #[serde(flatten)]
@@ -431,7 +435,13 @@ pub fn multiscan<'a>(
 
     Ok(results
         .into_iter()
-        .map(|result| split_result(result, &config.user.secret))
+        .map(|result| {
+            split_result(
+                result,
+                &config.user.secret,
+                config.shadow_detector.as_deref(),
+            )
+        })
         .collect())
 }
 
@@ -565,7 +575,38 @@ fn send_once(
     Ok((status, text))
 }
 
-fn split_result(result: ScanResult, secret_config: &SecretConfig) -> DocumentResult {
+/// What the breaks of one document say about `detector`. Read before the breaks with
+/// the same matches are merged, as one of another detector would still block.
+fn shadow_findings(
+    policy_breaks: &[RawPolicyBreak],
+    secret_config: &SecretConfig,
+    detector: &str,
+) -> Findings {
+    let mut findings = Findings::default();
+    for pb in policy_breaks {
+        let of_detector = pb.detector_group_name.as_deref() == Some(detector);
+        match (of_detector, keep(pb, secret_config)) {
+            (true, true) => {
+                findings.surfaced = true;
+                findings.known_positive |=
+                    pb.secret.known_secret || matches!(pb.secret.validity, Some(Validity::Valid));
+            }
+            (true, false) => findings.excluded = true,
+            (false, true) => findings.other_blocker = true,
+            (false, false) => {}
+        }
+    }
+    findings
+}
+
+fn split_result(
+    result: ScanResult,
+    secret_config: &SecretConfig,
+    shadow_detector: Option<&str>,
+) -> DocumentResult {
+    let shadow = shadow_detector
+        .map(|detector| shadow_findings(&result.policy_breaks, secret_config, detector))
+        .unwrap_or_default();
     let total = result.policy_breaks.len();
     let secrets: Vec<Secret> = result
         .policy_breaks
@@ -585,6 +626,7 @@ fn split_result(result: ScanResult, secret_config: &SecretConfig) -> DocumentRes
     DocumentResult {
         filtered_out,
         secrets,
+        shadow,
     }
 }
 
@@ -1115,7 +1157,7 @@ mod tests {
         let results: Vec<ScanResult> = serde_json::from_str(json).expect("valid");
         results
             .into_iter()
-            .map(|r| split_result(r, secret_config))
+            .map(|r| split_result(r, secret_config, None))
             .collect()
     }
 

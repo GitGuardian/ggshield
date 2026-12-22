@@ -75,7 +75,7 @@ fn tool_class(tool: Option<Tool>, tool_name: &str) -> &'static str {
 }
 
 /// The first of `keys` holding a non-empty string.
-fn first_str<'a>(raw: &'a Value, keys: &[&str]) -> &'a str {
+pub fn first_str<'a>(raw: &'a Value, keys: &[&str]) -> &'a str {
     keys.iter()
         .filter_map(|key| raw.get(*key).and_then(Value::as_str))
         .find(|value| !value.is_empty())
