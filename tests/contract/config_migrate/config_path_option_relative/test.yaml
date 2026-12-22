@@ -1,0 +1,2 @@
+# --config-path takes a relative path: the message shows the backup with its absolute path.
+command: [--config-path, settings/custom.yaml, config, migrate]

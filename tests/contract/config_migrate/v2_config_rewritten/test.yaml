@@ -1,0 +1,2 @@
+# A version 2 file is written back as ggshield reads it: default values are dropped, an unknown key is dropped with a warning, also inside `secret`, a root ignore_known_secrets moves under `secret`, and a detector given twice is kept once.
+command: [config, migrate]

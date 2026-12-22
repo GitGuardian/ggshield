@@ -1,0 +1,12 @@
+exit_code: 0
+stdout: full
+stderr:
+  contains:
+  - unknown_key
+  - unknown_secret_key
+files:
+  work/.gitguardian.yaml: data
+  work/.gitguardian.yaml.old: full
+file_modes:
+  work/.gitguardian.yaml: '0644'
+  work/.gitguardian.yaml.old: '0644'

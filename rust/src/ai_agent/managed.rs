@@ -4,7 +4,7 @@
 use std::cmp::Ordering;
 use std::env::var_os;
 use std::io::Read;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
@@ -42,6 +42,26 @@ pub(super) fn codex_managed_hooks_warning() -> Option<String> {
         "Codex {version} ignores the hooks in {}: upgrade Codex to \
          {MANAGED_HOOKS_MIN_VERSION} or later",
         codex_requirements_path().display()
+    ))
+}
+
+/// Why Codex may not run hooks, if its config file `config`, read from `path`,
+/// turns them off: `[features] hooks = false`, or the older name
+/// `codex_hooks = false`, which Codex reads only when `hooks` is not set.
+pub(super) fn codex_hooks_disabled_reason(config: &toml::Table, path: &Path) -> Option<String> {
+    let features = config.get("features")?.as_table()?;
+    let key = if features.contains_key("hooks") {
+        "hooks"
+    } else {
+        "codex_hooks"
+    };
+    let enabled = features.get(key)?.as_bool()?;
+    if enabled {
+        return None;
+    }
+    Some(format!(
+        "Codex may not run hooks: {} sets [features] {key} = false",
+        path.display()
     ))
 }
 
@@ -150,5 +170,31 @@ mod tests {
         expected: Option<Ordering>,
     ) {
         assert_eq!(compare_versions(left, right), expected);
+    }
+
+    /// GIVEN the `[features]` of a Codex config file
+    /// WHEN it is checked for hooks turned off
+    /// THEN `hooks = false` turns them off, `codex_hooks = false` only when
+    /// `hooks` is not set, and anything else does not.
+    #[parameterized(
+        hooks_off = { "[features]\nhooks = false\n", Some("hooks") },
+        hooks_on = { "[features]\nhooks = true\n", None },
+        old_name_off = { "[features]\ncodex_hooks = false\n", Some("codex_hooks") },
+        hooks_wins = { "[features]\nhooks = true\ncodex_hooks = false\n", None },
+        not_a_bool = { "[features]\nhooks = \"false\"\n", None },
+        no_features = { "model = \"o3\"\n", None },
+    )]
+    fn hooks_turned_off_by_a_feature(text: &str, key: Option<&str>) {
+        let config: toml::Table = toml::from_str(text).expect("TOML");
+        let path = Path::new("config.toml");
+
+        let hint = codex_hooks_disabled_reason(&config, path);
+
+        assert_eq!(
+            hint,
+            key.map(|key| format!(
+                "Codex may not run hooks: config.toml sets [features] {key} = false"
+            ))
+        );
     }
 }

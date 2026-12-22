@@ -1,0 +1,7 @@
+# A symbolic link given as an argument: the file is scanned under the path of
+# its target.
+command: [secret, scan, path, link.txt]
+setup:
+  - [ln, -s, notes.txt, link.txt]
+skip_on_windows: symbolic links in setup are POSIX only
+record_api: false

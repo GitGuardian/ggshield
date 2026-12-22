@@ -1,0 +1,8 @@
+# --verify codex first asks `codex app-server` whether Codex trusts the ggshield
+# hook. A script stands in for Codex: every ggshield handler is trusted or
+# managed, so a line says Codex trusts it. Then no scan comes within one second:
+# exit code 1. The code is random: stdout is matched.
+command: ['machine', 'doctor', '--verify', 'codex', '--timeout', '1']
+env:
+  PATH: '{{work}}/bin:/usr/bin:/bin'
+skip_on_windows: codex is a sh script, which cmd.exe cannot run

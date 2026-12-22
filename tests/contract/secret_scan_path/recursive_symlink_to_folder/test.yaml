@@ -1,0 +1,6 @@
+# A symbolic link to a folder in a scanned folder is not followed.
+command: [secret, scan, path, -r, -y, src]
+setup:
+  - [ln, -s, ../outside, src/link]
+skip_on_windows: symbolic links in setup are POSIX only
+record_api: false

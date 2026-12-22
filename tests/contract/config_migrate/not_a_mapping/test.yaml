@@ -1,0 +1,2 @@
+# The local config is a list: the command fails, and the file is left unchanged.
+command: [config, migrate]

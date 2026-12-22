@@ -1,0 +1,5 @@
+# The Codex hook is configured, but Codex's config.toml records no approval for
+# it: a hint line says Codex may need the user to approve it. Exit code 0.
+command: ['machine', 'doctor']
+env:
+  GG_SYSTEM_DATA_DIR: '{{data}}/system'

@@ -1,0 +1,6 @@
+# Environment variables that replace a setting are not written to the new file.
+command: [config, migrate]
+env:
+  GITGUARDIAN_INSTANCE: 'https://other.example.com'
+  GITGUARDIAN_API_TIMEOUT: '30'
+  GITGUARDIAN_EXIT_ZERO: 'true'

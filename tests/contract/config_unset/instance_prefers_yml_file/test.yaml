@@ -1,0 +1,2 @@
+# With both .gitguardian.yml and .gitguardian.yaml in the home folder, .gitguardian.yml is the global user config: it is updated and the other one is left unchanged.
+command: [config, unset, instance]

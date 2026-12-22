@@ -1,0 +1,11 @@
+exit_code: 1
+stdout:
+  contains:
+  - "\u2717 Codex skips the ggshield hook: UserPromptSubmit (untrusted), PostToolUse (disabled). Open Codex and type /hooks to review it."
+  - 'Open Codex in your usual project and send:'
+  - Waiting for Codex to run the ggshield hook... (1 s)
+  - "\u2717 No matching hook scan within 1 s."
+  - '  - Codex has not approved or trusted the ggshield hook'
+  matches:
+  - ^    ggshield-check-[0-9a-f]{8}$
+stderr: full

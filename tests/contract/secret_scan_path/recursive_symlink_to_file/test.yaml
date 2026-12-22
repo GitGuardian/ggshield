@@ -1,0 +1,7 @@
+# A symbolic link to a file in a scanned folder: the content of the target is
+# scanned under the path of the link.
+command: [secret, scan, path, -r, -y, src]
+setup:
+  - [ln, -s, ../outside.txt, src/link.txt]
+skip_on_windows: symbolic links in setup are POSIX only
+record_api: false

@@ -1,0 +1,5 @@
+# Run from a subdirectory of a git repository, the command migrates the config at the root of the repository. The one in the subdirectory is left unchanged.
+command: [config, migrate]
+setup:
+  - [git, init, --quiet]
+cwd: src

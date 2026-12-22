@@ -66,7 +66,11 @@ impl OutputHandler for ProgressOutputHandler<'_> {
             }
             ScanEvent::Skipped(skipped) => {
                 self.on_scannable(&skipped.origin);
-                let message = format_args!("Skipped {}: {}", skipped.origin.name, skipped.reason);
+                let message = format_args!(
+                    "Skipped {}: {}",
+                    skipped.origin.url_or_name(),
+                    skipped.reason
+                );
                 match &skipped.reason {
                     SkipReason::Empty => {}
                     SkipReason::Rejected(reason) => self.ui.error(format_args!(

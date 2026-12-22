@@ -75,11 +75,11 @@ calls:
       GGShield-Version: '*'
       User-Agent: '*'
       mode: path
-    body: '[{"filename": "{{work}}/src/generated/a.env", "document": "Generated file, do not edit.\n", "location": null}, {"filename": "{{work}}/src/config.env", "document": "Release notes\n\nNothing to report.\n", "location": null}]'
+    body: '[{"filename": "{{work}}/src/config.env", "document": "Release notes\n\nNothing to report.\n", "location": null}]'
   response:
     status: 200
     headers:
       Content-Type: application/json
       x-app-version: v0.0.0-test
       x-secrets-engine-version: 0.0.0-test
-    body: '[{"policy_break_count": 0, "policies": ["Secrets detection"], "policy_breaks": [], "is_diff": false}, {"policy_break_count": 0, "policies": ["Secrets detection"], "policy_breaks": [], "is_diff": false}]'
+    body: '[{"policy_break_count": 0, "policies": ["Secrets detection"], "policy_breaks": [], "is_diff": false}]'

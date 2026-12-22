@@ -1,0 +1,4 @@
+version: 1
+exit_zero: true
+show_secrets: true
+unknown_key: 1

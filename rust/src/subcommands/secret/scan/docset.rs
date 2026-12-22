@@ -162,6 +162,7 @@ fn documents(path: PathBuf, file: impl Read) -> impl Iterator<Item = Result<Inpu
                         let origin = Origin {
                             path: Some(report_path(&document.id)),
                             name: document.id,
+                            on_disk: false,
                             scan: ReportScan::SubScan(path.display().to_string()),
                             mode: None,
                         };

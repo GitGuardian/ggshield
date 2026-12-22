@@ -4,9 +4,9 @@
 //! returns for the instance. The `.gitguardian.yaml` half of `Config` lives in
 //! `user_config.rs`.
 
-use std::cell::OnceCell;
 use std::env::var;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use chrono::Utc;
@@ -264,14 +264,14 @@ pub struct Config {
     /// The store of the token, unless `GITGUARDIAN_API_KEY` gives the token.
     credential_store: Option<CredentialStore>,
     /// The token and where it comes from, read at most once: see [`Config::token`].
-    credential: OnceCell<Result<Credential, TokenReadError>>,
+    credential: OnceLock<Result<Credential, TokenReadError>>,
     pub user: UserConfig,
     pub ca_bundle: Option<String>,
     pub api_timeout: Option<String>,
     /// Instance limits, resolved at most once per run. The hook's `api` module
     /// owns the resolution order; this is where the answer is memoised.
-    pub limits: OnceCell<Limits>,
-    pub agent: OnceCell<Result<ureq::Agent, TlsError>>,
+    pub limits: OnceLock<Limits>,
+    pub agent: OnceLock<Result<ureq::Agent, TlsError>>,
 }
 
 impl Config {
@@ -367,12 +367,12 @@ impl Config {
             instance: DashboardUrl::default(),
             api_key_from_dotenv: false,
             credential_store: None,
-            credential: OnceCell::from(Ok(Credential { token, source })),
+            credential: OnceLock::from(Ok(Credential { token, source })),
             user,
             ca_bundle: None,
             api_timeout: None,
-            limits: OnceCell::new(),
-            agent: OnceCell::new(),
+            limits: OnceLock::new(),
+            agent: OnceLock::new(),
         }
     }
 
@@ -384,7 +384,7 @@ impl Config {
         };
         let token = "gg_mat_token".to_owned();
         Config {
-            credential: OnceCell::from(Ok(Credential { token, source })),
+            credential: OnceLock::from(Ok(Credential { token, source })),
             ..Config::with_token(api_url, String::new(), UserConfig::default())
         }
     }
@@ -499,11 +499,11 @@ pub fn resolve() -> Result<Config, Error> {
     let (credential_store, credential) = match api_key {
         Some(token) => {
             let source = Source::Explicit;
-            (None, OnceCell::from(Ok(Credential { token, source })))
+            (None, OnceLock::from(Ok(Credential { token, source })))
         }
         None => {
             let store = store.map_err(TokenReadError::from)?;
-            (Some(store), OnceCell::new())
+            (Some(store), OnceLock::new())
         }
     };
     let config = Config {
@@ -515,8 +515,8 @@ pub fn resolve() -> Result<Config, Error> {
         user,
         ca_bundle,
         api_timeout,
-        limits: OnceCell::new(),
-        agent: OnceCell::new(),
+        limits: OnceLock::new(),
+        agent: OnceLock::new(),
     };
     if !config.token_is_in_os_store() {
         config.token()?;
@@ -1075,7 +1075,7 @@ mod tests {
         let config = Config {
             instance: example_instance(),
             credential_store: Some(store),
-            credential: OnceCell::new(),
+            credential: OnceLock::new(),
             ..Config::with_token(String::new(), String::new(), UserConfig::default())
         };
         (dir, config)

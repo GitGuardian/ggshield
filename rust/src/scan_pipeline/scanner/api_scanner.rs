@@ -660,6 +660,7 @@ mod tests {
                 origin: Origin {
                     name: name.to_string(),
                     path: None,
+                    on_disk: false,
                     scan: ReportScan::Command,
                     mode: None,
                 },
@@ -709,6 +710,7 @@ mod tests {
             let origin = Origin {
                 name: name.to_string(),
                 path: None,
+                on_disk: false,
                 scan: ReportScan::Command,
                 mode: None,
             };
@@ -803,6 +805,7 @@ mod tests {
         let origin = Origin {
             name: "config.py".to_string(),
             path: None,
+            on_disk: false,
             scan: ReportScan::Command,
             mode: None,
         };
@@ -880,6 +883,7 @@ mod tests {
         let origin = Origin {
             name: "config.py".to_string(),
             path: None,
+            on_disk: false,
             scan: ReportScan::Command,
             mode: None,
         };

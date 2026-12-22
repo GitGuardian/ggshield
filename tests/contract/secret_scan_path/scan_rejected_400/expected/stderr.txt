@@ -1,3 +1,1 @@
-Error: Scanning failed. Results may be incomplete.
-Error: Add the following file to your ignored_paths:
-Error: - {{work}}/config.env: {'document': ['file is too big']}
+Error: Scanning failed. Results may be incomplete. {{work}}/config.env was not scanned: [{'document': ['file is too big']}]

@@ -1,0 +1,9 @@
+# --instance names the API URL of an instance: it is not turned into the dashboard URL, so the instance is unknown. auth_config.yaml is left unchanged.
+command:
+  [
+    config,
+    unset,
+    default_token_lifetime,
+    --instance,
+    'https://other.example.com/exposed',
+  ]

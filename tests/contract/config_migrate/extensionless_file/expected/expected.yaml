@@ -1,0 +1,9 @@
+exit_code: 0
+stdout: full
+stderr: full
+files:
+  work/.gitguardian: data
+  work/.gitguardian.old: full
+file_modes:
+  work/.gitguardian: '0644'
+  work/.gitguardian.old: '0644'

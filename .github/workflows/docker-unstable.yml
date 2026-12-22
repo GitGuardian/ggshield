@@ -1,0 +1,147 @@
+name: Docker unstable
+
+# Pushes the :unstable image once CI passes on main. Its own workflow, so a
+# push replaced while it waits for the docker-unstable group cancels this run,
+# not the CI run of its commit.
+# Each platform builds on a native runner and pushes by digest; only the last
+# job moves the tags, so it alone needs the docker-unstable group.
+
+on:
+  # Pull requests report the job as skipped: its name is a required check.
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_run:
+    workflows: [CI]
+    branches: [main]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  build_unstable:
+    name: Build Docker image for ${{ matrix.platform }}
+    # Pull requests skip this job, and so the push job that needs it.
+    if: >-
+      github.event_name == 'workflow_run'
+      && github.event.workflow_run.event == 'push'
+      && github.event.workflow_run.conclusion == 'success'
+      && github.event.workflow_run.head_repository.full_name == github.repository
+    strategy:
+      matrix:
+        include:
+          - platform: linux/amd64
+            arch: amd64
+            runner: ubuntu-22.04
+          - platform: linux/arm64
+            arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    environment: unstable
+    permissions:
+      contents: read
+      packages: write
+    # Each cell sets only its own output, so the two combine.
+    outputs:
+      amd64: ${{ steps.digest.outputs.amd64 }}
+      arm64: ${{ steps.digest.outputs.arm64 }}
+    env:
+      # github.sha is the latest commit of main, not the commit CI tested.
+      SHA: ${{ github.event.workflow_run.head_sha }}
+    steps:
+      - name: Login to Docker Hub
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          username: ${{ secrets.DOCKER_USERNAME }}
+          password: ${{ secrets.DOCKER_PASSWORD }}
+
+      - name: Login to GitHub Container Registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.repository_owner }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      # Pushes an untagged image to both registries.
+      - name: Build and push by digest
+        id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          # The default Git context would build github.sha.
+          context: ${{ github.server_url }}/${{ github.repository }}.git#${{ env.SHA }}
+          platforms: ${{ matrix.platform }}
+          tags: |
+            gitguardian/ggshield
+            ghcr.io/gitguardian/ggshield/ggshield
+          outputs: type=image,push-by-digest=true,name-canonical=true,push=true
+          labels: org.opencontainers.image.revision=${{ env.SHA }}
+
+      - name: Export the digest
+        id: digest
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: echo "${{ matrix.arch }}=$DIGEST" >> "$GITHUB_OUTPUT"
+
+  push_docker_images-unstable:
+    name: Push Docker image to Docker Hub and GitHub Packages
+    needs: build_unstable
+    runs-on: ubuntu-22.04
+    environment: unstable
+    # Serializes the tag updates, so the check below holds until this job pushes.
+    concurrency:
+      group: docker-unstable
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      packages: write
+    env:
+      SHA: ${{ github.event.workflow_run.head_sha }}
+      AMD64: ${{ needs.build_unstable.outputs.amd64 }}
+      ARM64: ${{ needs.build_unstable.outputs.arm64 }}
+    steps:
+      - name: Login to Docker Hub
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          username: ${{ secrets.DOCKER_USERNAME }}
+          password: ${{ secrets.DOCKER_PASSWORD }}
+
+      - name: Login to GitHub Container Registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.repository_owner }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Runs finish out of commit order: skip the push when either registry
+      # holds an image from a newer commit. Both count, since a push can land
+      # on Docker Hub and then fail on GHCR.
+      - name: Check that the published images are not newer
+        id: newer
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          push=true
+          for image in gitguardian/ggshield:unstable ghcr.io/gitguardian/ggshield/ggshield:unstable; do
+            published=$(docker buildx imagetools inspect "$image" \
+              --format '{{ index (index .Image "linux/amd64").Config.Labels "org.opencontainers.image.revision" }}')
+            [ -n "$published" ] || continue
+            status=$(gh api "repos/$GITHUB_REPOSITORY/compare/$published...$SHA" --jq .status)
+            if [ "$status" = behind ]; then
+              echo "::notice::Skipping the push: $image comes from $published, which is newer"
+              push=false
+            fi
+          done
+          echo "push=$push" >> "$GITHUB_OUTPUT"
+
+      - name: Publish the multi-platform image
+        if: steps.newer.outputs.push == 'true'
+        run: |
+          if [ -z "$AMD64" ] || [ -z "$ARM64" ]; then
+            echo "::error::Missing a platform digest: amd64='$AMD64' arm64='$ARM64'"
+            exit 1
+          fi
+          for repo in gitguardian/ggshield ghcr.io/gitguardian/ggshield/ggshield; do
+            docker buildx imagetools create --tag "$repo:unstable" "$repo@$AMD64" "$repo@$ARM64"
+          done

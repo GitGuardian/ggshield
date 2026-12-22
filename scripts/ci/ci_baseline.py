@@ -31,6 +31,8 @@ WORKFLOWS = [
     "Performance benchmark",
     "Changelog check",
 ]
+# Read only for the required checks they report on pull requests.
+REPORTING_WORKFLOWS = ["Docker unstable"]
 # The filtered runs listing returns at most this many results per query.
 SEARCH_CAP = 1000
 MATCHED_LAUNCH_WINDOW_S = 30
@@ -212,7 +214,11 @@ def compact_job(job: Dict[str, Any]) -> Dict[str, Any]:
 def collect(
     get: Transport, repo: str, since: datetime, until: datetime, threads: int = 8
 ) -> Dict[str, Any]:
-    runs = [r for r in list_runs(get, repo, since, until) if r["name"] in WORKFLOWS]
+    runs = [
+        r
+        for r in list_runs(get, repo, since, until)
+        if r["name"] in WORKFLOWS + REPORTING_WORKFLOWS
+    ]
     print(f"{len(runs)} workflow runs in scope, fetching jobs", file=sys.stderr)
 
     pulls: Dict[str, Dict[str, Any]] = {}
@@ -451,8 +457,11 @@ def gate_verdict(gate: Optional[Dict[str, Any]]) -> Optional[str]:
 def revisions(snapshot: Dict[str, Any]) -> List[Dict[str, Any]]:
     """Group pull_request runs by (PR, head SHA) and measure each revision."""
     groups: Dict[Tuple[Any, str], List[Dict[str, Any]]] = {}
+    reporting: Dict[str, List[Dict[str, Any]]] = {}
     for run in snapshot["runs"]:
-        if run["event"] == "pull_request":
+        if run["event"] == "pull_request" and run["workflow"] in REPORTING_WORKFLOWS:
+            reporting.setdefault(run["head_sha"], []).append(run)
+        elif run["event"] == "pull_request":
             key = (
                 run["pr"] or f"{run['head_repo']}:{run['head_branch']}",
                 run["head_sha"],
@@ -506,7 +515,7 @@ def revisions(snapshot: Dict[str, Any]) -> List[Dict[str, Any]]:
             "started_at": t0,
             "gate": gate,
             "gate_verdict": gate_verdict(gate),
-            "legacy_verdict": legacy_verdict(runs, required),
+            "legacy_verdict": legacy_verdict(runs + reporting.get(sha, []), required),
             "fork": pull.get("fork"),
             "change_types": pull.get("change_types") or ["unknown"],
             "workflows": sorted(first_runs),
@@ -567,7 +576,9 @@ def revisions(snapshot: Dict[str, Any]) -> List[Dict[str, Any]]:
         rev["first_failure_s"] = min(failures) if failures else None
         if rev["complete"]:
             rev["last_job_s"] = max(seconds(t0, j["completed_at"]) for j in ran)
-            names = {j["name"] for _, j in jobs}
+            names = {j["name"] for _, j in jobs} | {
+                j["name"] for r in reporting.get(sha, []) for j in attempt_one(r)
+            }
             # A required check that never reported blocks the merge: no number, never a faster one.
             if required and required <= names:
                 rev["required_s"] = max(
@@ -637,7 +648,10 @@ def ci_workflow_runs(snapshot: Dict[str, Any]) -> List[Dict[str, Any]]:
     """
     by_head: Dict[str, List[Dict[str, Any]]] = {}
     for run in snapshot["runs"]:
-        if run["event"] == "pull_request":
+        if (
+            run["event"] == "pull_request"
+            and run["workflow"] not in REPORTING_WORKFLOWS
+        ):
             by_head.setdefault(run["head_sha"], []).append(run)
 
     def end(run: Dict[str, Any]) -> str:

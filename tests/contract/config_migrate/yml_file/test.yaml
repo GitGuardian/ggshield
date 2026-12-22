@@ -1,0 +1,2 @@
+# The local config may be named .gitguardian.yml: the new file and the backup keep that name.
+command: [config, migrate]

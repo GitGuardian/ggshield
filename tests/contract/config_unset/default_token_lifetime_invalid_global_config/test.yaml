@@ -1,0 +1,2 @@
+# The global user config is not valid YAML: the command fails, though it only writes auth_config.yaml, and auth_config.yaml is left unchanged.
+command: [config, unset, default_token_lifetime]

@@ -1,0 +1,6 @@
+# A broken symbolic link in a scanned folder is left out without a message.
+command: [secret, scan, path, -r, -y, src]
+setup:
+  - [ln, -s, nowhere.txt, src/broken.txt]
+skip_on_windows: symbolic links in setup are POSIX only
+record_api: false

@@ -1,0 +1,5 @@
+# The local config is a symbolic link: the link is renamed to .old and a regular file takes its place. The target of the link is not migrated. The renamed link itself is not compared: only the message shows it.
+command: [config, migrate]
+setup:
+  - [ln, -s, dotfiles/gitguardian.yaml, .gitguardian.yaml]
+skip_on_windows: symbolic links need privileges on Windows

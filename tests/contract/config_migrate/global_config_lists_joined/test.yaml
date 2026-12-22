@@ -1,0 +1,4 @@
+# Records current behavior that is not intended: the ignored paths and detectors of the global config are written to the local file, next to its own. Python writes them in a random order: PYTHONHASHSEED keeps it stable.
+command: [config, migrate]
+env:
+  PYTHONHASHSEED: '49'

@@ -1,0 +1,2 @@
+# An instance whose account was removed by auth logout (accounts: [null]) is kept as is.
+command: [config, unset, default_token_lifetime]

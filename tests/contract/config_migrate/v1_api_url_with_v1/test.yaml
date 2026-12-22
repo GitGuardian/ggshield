@@ -1,0 +1,2 @@
+# api_url ends with /v1: a warning is printed, and instance is the dashboard URL without it.
+command: [config, migrate]

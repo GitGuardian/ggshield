@@ -1,0 +1,2 @@
+# A .new file left by an interrupted migration is overwritten and then renamed: it is gone after the command.
+command: [config, migrate]

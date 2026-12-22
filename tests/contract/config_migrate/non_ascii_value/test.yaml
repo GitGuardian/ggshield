@@ -1,0 +1,3 @@
+# Characters that are not ASCII keep their value in the new file.
+command: [config, migrate]
+skip_on_windows: Python reads config files in the ANSI code page on Windows

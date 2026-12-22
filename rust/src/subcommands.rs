@@ -7,6 +7,7 @@ pub mod install;
 pub mod machine;
 pub mod quota;
 pub mod secret;
+pub mod token_status;
 
 use std::env::args_os;
 use std::time::Duration;

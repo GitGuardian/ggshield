@@ -6,8 +6,7 @@
 //! MCP — and only the configured server names can settle it.
 //!
 //! `is_mcp_activity_payload()` gates MCP activity on this classification, and
-//! that call is itself unported (see the KNOWN LIMITATION on `scan_payloads` in
-//! ai_hook.rs), so nothing observable depends on it yet.
+//! `mcp.rs` uses the same match to name the server of the call.
 
 use std::path::{Path, PathBuf};
 
@@ -76,14 +75,23 @@ fn server_names(path: &Path) -> Vec<String> {
         .collect()
 }
 
-/// `Vibe._match_mcp_tool_name()`, reduced to the only question asked here: does
-/// any configured server own this tool name? Python's longest-first sort only
-/// decides *which* server matched, so it is left out until
-/// `parse_mcp_activity()` is ported and needs the server's identity.
-fn is_mcp_tool_name(raw_tool_name: &str, names: &[String]) -> bool {
-    names
-        .iter()
-        .any(|name| raw_tool_name.starts_with(&format!("{name}_")))
+/// `Vibe._match_mcp_tool_name()`: the configured server, user or project, whose
+/// name prefixes `raw_tool_name`, the longest first, and the tool name after it.
+pub(super) fn match_mcp_tool_name(raw_tool_name: &str, cwd: &str) -> Option<(String, String)> {
+    let mut names = Vec::new();
+    if let Some(folder) = config_folder() {
+        names.extend(server_names(&folder.join("config.toml")));
+    }
+    if !cwd.is_empty() {
+        names.extend(server_names(
+            &Path::new(cwd).join(".vibe").join("config.toml"),
+        ));
+    }
+    names.sort_by_key(|name| std::cmp::Reverse(name.chars().count()));
+    names.into_iter().find_map(|name| {
+        let tool = raw_tool_name.strip_prefix(&format!("{name}_"))?.to_owned();
+        Some((name, tool))
+    })
 }
 
 /// `Vibe.post_process_payload()`.
@@ -104,19 +112,9 @@ pub fn post_process(payload: &mut Payload) {
         .and_then(Value::as_str)
         .unwrap_or_default();
 
-    let mut names = Vec::new();
-    if let Some(folder) = config_folder() {
-        names.extend(server_names(&folder.join("config.toml")));
-    }
-    if !cwd.is_empty() {
-        names.extend(server_names(
-            &Path::new(cwd).join(".vibe").join("config.toml"),
-        ));
-    }
-
     // Undo the generic "mcp" prefix heuristic unless a configured server really
     // owns the name, so a custom tool called `mcp_*` is not reported as MCP.
-    payload.tool = Some(if is_mcp_tool_name(raw_tool_name, &names) {
+    payload.tool = Some(if match_mcp_tool_name(raw_tool_name, cwd).is_some() {
         Tool::Mcp
     } else {
         Tool::Other
@@ -167,21 +165,38 @@ mod tests {
         assert_eq!(expand_user("~/.vibe", None), PathBuf::from("~/.vibe"));
     }
 
-    /// GIVEN a tool name and a set of configured servers
-    /// WHEN each is matched
-    /// THEN only the `{server}_` prefix counts — a bare server name, a different
-    /// separator, or a server that is merely a substring are all misses.
+    /// GIVEN a project whose Vibe config names `github`, `my` and `my_server`
+    /// WHEN tool names are matched
+    /// THEN only a `{server}_` prefix matches, the longest server first, and the
+    /// rest is the tool.
     #[test]
-    fn only_a_server_prefix_makes_a_tool_an_mcp_tool() {
-        let names = vec!["github".to_string(), "my_server".to_string()];
-        assert!(is_mcp_tool_name("github_create_issue", &names));
-        assert!(is_mcp_tool_name("my_server_do_thing", &names));
+    fn a_configured_server_prefix_names_the_server_and_the_tool() {
+        let (_guard, _home) = with_empty_vibe_home();
+        let project = tempfile::tempdir().expect("tempdir");
+        std::fs::create_dir(project.path().join(".vibe")).expect("mkdir");
+        std::fs::write(
+            project.path().join(".vibe").join("config.toml"),
+            "[[mcp_servers]]\nname = \"github\"\n[[mcp_servers]]\nname = \"my\"\n\
+             [[mcp_servers]]\nname = \"my_server\"\n",
+        )
+        .expect("write");
+        let cwd = project.path().to_str().expect("utf-8 path");
+
+        let matched = |name: &str| match_mcp_tool_name(name, cwd);
+        assert_eq!(
+            matched("github_create_issue"),
+            Some(("github".to_owned(), "create_issue".to_owned()))
+        );
+        assert_eq!(
+            matched("my_server_do_thing"),
+            Some(("my_server".to_owned(), "do_thing".to_owned()))
+        );
         // The separator is required: the bare name is not a tool call.
-        assert!(!is_mcp_tool_name("github", &names));
-        assert!(!is_mcp_tool_name("github-create_issue", &names));
-        assert!(!is_mcp_tool_name("gitlab_create_issue", &names));
-        assert!(!is_mcp_tool_name("mcp_something", &names));
-        assert!(!is_mcp_tool_name("anything", &[]));
+        assert_eq!(matched("github"), None);
+        assert_eq!(matched("github-create_issue"), None);
+        assert_eq!(matched("gitlab_create_issue"), None);
+        assert_eq!(matched("mcp_something"), None);
+        assert_eq!(match_mcp_tool_name("github_create_issue", ""), None);
     }
 
     /// GIVEN a Vibe `config.toml`, and files that are missing, malformed or the

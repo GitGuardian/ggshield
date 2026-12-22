@@ -1,0 +1,11 @@
+# A comment.
+version: 2
+instance: https://dashboard.example.com
+exit_zero: false
+ignore_known_secrets: true
+max-commits-for-hook: 10
+unknown_key: 1
+secret:
+  ignored_detectors:
+  - Generic Password
+  - Generic Password

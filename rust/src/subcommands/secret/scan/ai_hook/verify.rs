@@ -7,22 +7,12 @@
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use serde::Deserialize;
+use serde_json::to_string;
 
+use crate::ai_agent::{PENDING_CHECK_FILENAME, PendingCheck, RECEIPT_FILENAME, VerifyReceipt};
 use crate::subcommands::secret::scan::ai_hook::config;
 use crate::subcommands::secret::scan::ai_hook::payload::{Agent, EventType};
 use crate::subcommands::secret::scan::ai_hook::secure_file;
-
-const PENDING_FILENAME: &str = "ai_hook_verify.json";
-const RECEIPT_FILENAME: &str = "ai_hook_verify_receipt.json";
-
-#[derive(Deserialize)]
-pub struct PendingCheck {
-    code: String,
-    agent: String,
-    events: Vec<String>,
-    expires_at: f64,
-}
 
 fn now() -> f64 {
     SystemTime::now()
@@ -43,7 +33,7 @@ fn event_name(event_type: EventType) -> &'static str {
 
 /// The check doctor is waiting for, if any is still running.
 pub fn pending() -> Option<PendingCheck> {
-    let raw = secure_file::read_if_trusted(&config::cache_dir()?.join(PENDING_FILENAME))?;
+    let raw = secure_file::read_if_trusted(&config::cache_dir()?.join(PENDING_CHECK_FILENAME))?;
     let check: PendingCheck = serde_json::from_str(&raw).ok()?;
     (!check.code.is_empty() && now() < check.expires_at).then_some(check)
 }
@@ -61,14 +51,17 @@ impl PendingCheck {
         let Some(dir) = config::cache_dir() else {
             return;
         };
-        let receipt = serde_json::json!({
-            "code": self.code,
-            "agent": self.agent,
-            "event": event,
-            "time": now() as i64,
-        });
+        let receipt = VerifyReceipt {
+            code: self.code.clone(),
+            agent: self.agent.clone(),
+            event: event.to_owned(),
+            time: now() as i64,
+        };
+        let Ok(receipt) = to_string(&receipt) else {
+            return;
+        };
         if secure_file::create_dir_private(&dir).is_ok() {
-            let _ = secure_file::write_private(&dir.join(RECEIPT_FILENAME), &receipt.to_string());
+            let _ = secure_file::write_private(&dir.join(RECEIPT_FILENAME), &receipt);
         }
     }
 }
@@ -86,7 +79,7 @@ mod tests {
             "events": ["user_prompt"],
             "expires_at": expires_at,
         });
-        secure_file::write_private(&dir.join(PENDING_FILENAME), &pending.to_string())
+        secure_file::write_private(&dir.join(PENDING_CHECK_FILENAME), &pending.to_string())
             .expect("write");
     }
 
@@ -113,6 +106,34 @@ mod tests {
         assert_eq!(receipt["event"], "user_prompt");
         assert!(receipt["time"].is_i64());
         assert!(!receipt.to_string().contains("say"));
+    }
+
+    /// GIVEN the check that doctor leaves for the Grok Build CLI
+    /// WHEN Grok sends the code as a prompt
+    /// THEN the hook takes the payload for that agent and writes the receipt.
+    #[test]
+    fn a_grok_prompt_answers_the_check_of_grok() {
+        let (_guard, dir) = with_cache_dir();
+        let check = PendingCheck {
+            code: "ggshield-check-0011aabb".to_owned(),
+            agent: crate::ai_agent::Agent::Grok.name().to_owned(),
+            events: vec!["user_prompt".to_owned()],
+            expires_at: now() + 60.0,
+        };
+        let prompt = json!({
+            "hookEventName": "user_prompt_submit",
+            "hook_event_name": "UserPromptSubmit",
+            "sessionId": "s",
+            "session_id": "s",
+            "prompt": check.code,
+        });
+        let agent = Agent::detect(&prompt).expect("an agent");
+
+        check.record(agent, EventType::UserPrompt, &check.code);
+
+        let receipt = receipt(dir.path()).expect("receipt");
+        assert_eq!(receipt["agent"], "grok");
+        assert_eq!(receipt["code"], "ggshield-check-0011aabb");
     }
 
     /// GIVEN a pending check for Codex prompts

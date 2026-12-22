@@ -1,0 +1,5 @@
+secret:
+  ignore_known_secrets: true
+  ignored_detectors:
+  - Generic Password
+version: 2

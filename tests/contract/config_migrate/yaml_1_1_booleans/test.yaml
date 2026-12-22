@@ -1,0 +1,2 @@
+# yes and on are booleans, as in YAML 1.1: the new file holds them as booleans, not as text.
+command: [config, migrate]

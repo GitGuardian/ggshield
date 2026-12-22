@@ -1,0 +1,2 @@
+# A top-level --instance that is not a URL is a usage error, even though config unset does not use it. Nothing is written.
+command: [--instance, notaurl, config, unset, instance]

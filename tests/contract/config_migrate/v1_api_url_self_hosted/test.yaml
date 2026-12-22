@@ -1,0 +1,2 @@
+# api_url of a self-hosted instance becomes instance without its /exposed path.
+command: [config, migrate]

@@ -1,0 +1,2 @@
+# Records current behavior that is not intended: the deprecated --allow-self-signed is written to the new file as insecure. A warning names --insecure.
+command: [config, migrate, --allow-self-signed]

@@ -1,0 +1,3 @@
+version: 1
+paths_ignore:
+- données/clés/

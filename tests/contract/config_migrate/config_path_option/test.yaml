@@ -1,0 +1,2 @@
+# --config-path names the file to migrate. The local and the global config are neither read nor written.
+command: [--config-path, '{{work}}/settings/custom.yaml', config, migrate]

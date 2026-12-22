@@ -24,6 +24,13 @@ pub const MAX_FILES_PER_GIT_COMMAND: usize = 100;
 /// The git of the Xcode Command Line Tools, on macOS.
 const MACOS_COMMAND_LINE_TOOLS_GIT: &str = "/Library/Developer/CommandLineTools/usr/bin/git";
 
+/// How long a command that lists the files of a working tree may run. It can take
+/// long in a large repository, so `GitOptions::timeout` does not apply.
+const LIST_FILES_TIMEOUT: Duration = Duration::from_secs(600);
+
+/// The mode of a submodule in the output of `git ls-files --stage`.
+const SUBMODULE_MODE: &[u8] = b"160000";
+
 /// Options that older git rejects, with the first git version that accepts them.
 const OPTION_MIN_VERSIONS: [(&str, (u32, u32)); 2] = [
     ("--end-of-options", (2, 24)),
@@ -123,6 +130,8 @@ pub(super) struct Runner<'git> {
     executable: PathBuf,
     directory: PathBuf,
     config: ConfigFiles,
+    /// How long a command may run before it is killed.
+    timeout: Duration,
 }
 
 /// The git config files that the commands of a `Runner` read.
@@ -204,6 +213,40 @@ impl Repository<'_> {
     pub fn staged_paths(&self) -> Result<Vec<String>, GitError> {
         let output = self.runner.run(["diff", "--name-only", "--staged", "-z"])?;
         Ok(nul_terminated(&output).map(str::to_string).collect())
+    }
+
+    /// The files below the directory of the repository that git tracks or does not
+    /// ignore, those of its submodules included. A tracked file that was deleted is
+    /// listed too.
+    pub fn unignored_files(&self) -> Result<Vec<PathBuf>, GitError> {
+        let directory = &self.runner.directory;
+        let tracked = self
+            .runner
+            .listing_files_in(directory)
+            .run_nul_terminated(&["ls-files", "--recurse-submodules", "-z"])?;
+        let mut files: Vec<PathBuf> = tracked
+            .iter()
+            .map(|path| join_git_path(directory, path))
+            .collect();
+        // Git does not list the untracked files of submodules, so each submodule is
+        // read on its own.
+        let mut directories = vec![directory.clone()];
+        while let Some(directory) = directories.pop() {
+            let runner = self.runner.listing_files_in(&directory);
+            let untracked =
+                runner.run_nul_terminated(&["ls-files", "--others", "--exclude-standard", "-z"])?;
+            files.extend(untracked.iter().map(|path| join_git_path(&directory, path)));
+            let entries = runner.run_nul_terminated(&["ls-files", "--stage", "-z"])?;
+            let submodules = entries
+                .iter()
+                .filter(|entry| entry.starts_with(SUBMODULE_MODE))
+                .filter_map(|entry| entry.splitn(2, |byte| *byte == b'\t').nth(1))
+                .map(|path| join_git_path(&directory, path))
+                // A submodule that is not checked out has no files.
+                .filter(|submodule| submodule.join(".git").exists());
+            directories.extend(submodules);
+        }
+        Ok(files)
     }
 
     /// The SHA of each of `paths` in `tree`. A path that `tree` does not hold
@@ -373,7 +416,20 @@ impl Runner<'_> {
             executable,
             directory,
             config,
+            timeout: git.options.timeout,
         })
+    }
+
+    /// Returns a runner of the same git in `directory`, for commands that list
+    /// files: they may run for `LIST_FILES_TIMEOUT`.
+    fn listing_files_in(&self, directory: &Path) -> Self {
+        Self {
+            git: self.git,
+            executable: self.executable.clone(),
+            directory: directory.to_path_buf(),
+            config: self.config,
+            timeout: LIST_FILES_TIMEOUT,
+        }
     }
 
     /// Runs git with `arguments` in the directory of the runner and returns
@@ -385,6 +441,18 @@ impl Runner<'_> {
         S: AsRef<OsStr>,
     {
         self.output(arguments)?.into_stdout()
+    }
+
+    /// Runs git with `arguments` in the directory of the runner and returns the items
+    /// of its output that each end with a NUL byte, as git printed them.
+    fn run_nul_terminated(&self, arguments: &[&str]) -> Result<Vec<Vec<u8>>, GitError> {
+        let output = self.output(arguments)?.into_stdout_bytes()?;
+        let mut items: Vec<Vec<u8>> = output
+            .split(|byte| *byte == 0)
+            .map(<[u8]>::to_vec)
+            .collect();
+        items.pop();
+        Ok(items)
     }
 
     /// Runs git with `arguments` in the directory of the runner and returns
@@ -405,7 +473,7 @@ impl Runner<'_> {
             .collect::<Vec<_>>()
             .join(" ");
         self.check_version(&arguments)?;
-        debug!(command = %command_line, timeout = ?self.git.options.timeout, "running git");
+        debug!(command = %command_line, timeout = ?self.timeout, "running git");
 
         let mut command = Command::new(&self.executable);
         command.args(["-c", "core.quotePath=false", "-c", "safe.directory=*"]);
@@ -429,11 +497,11 @@ impl Runner<'_> {
         let stderr = read_in_background(child.stderr.take());
         // Checked before the output is joined: a program that git started can
         // keep the pipes open after git is killed.
-        let status = wait(child, self.git.options.timeout).map_err(|error| match error.kind() {
+        let status = wait(child, self.timeout).map_err(|error| match error.kind() {
             ErrorKind::TimedOut => GitError::TimedOut(command_line.clone()),
             _ => GitError::Io(error),
         })?;
-        let stdout = decode(&stdout.join().unwrap_or_default());
+        let stdout = stdout.join().unwrap_or_default();
         let stderr = decode(&stderr.join().unwrap_or_default());
         if !stderr.is_empty() {
             debug!(command = %command_line, %stderr, "git wrote to stderr");
@@ -470,7 +538,7 @@ impl Runner<'_> {
             output
                 .status
                 .success()
-                .then(|| parse_version(&output.stdout))
+                .then(|| parse_version(&decode(&output.stdout)))
                 .flatten()
         });
         match version {
@@ -507,14 +575,20 @@ fn parse_version(output: &str) -> Option<GitVersion> {
 struct GitOutput {
     command_line: String,
     status: ExitStatus,
-    stdout: String,
+    stdout: Vec<u8>,
     stderr: String,
 }
 
 impl GitOutput {
-    /// Returns the output without the trailing whitespace, or the failure of the
-    /// command.
+    /// Returns the output without the trailing whitespace and the bytes that are not
+    /// UTF-8, or the failure of the command.
     fn into_stdout(self) -> Result<String, GitError> {
+        let stdout = self.into_stdout_bytes()?;
+        Ok(decode(&stdout).trim_end().to_string())
+    }
+
+    /// Returns the output as git printed it, or the failure of the command.
+    fn into_stdout_bytes(self) -> Result<Vec<u8>, GitError> {
         if !self.status.success() {
             if self
                 .stderr
@@ -527,7 +601,7 @@ impl GitOutput {
                 status: self.status.code().unwrap_or(-1),
             });
         }
-        Ok(self.stdout.trim_end().to_string())
+        Ok(self.stdout)
     }
 }
 
@@ -671,11 +745,51 @@ fn macos_developer_git_exists() -> bool {
     !developer_directory.is_empty() && Path::new(developer_directory).join("usr/bin/git").exists()
 }
 
+/// Joins `path`, as git prints it, to `directory`. Git separates the components with
+/// `/`, on Windows too.
+fn join_git_path(directory: &Path, path: &[u8]) -> PathBuf {
+    #[cfg(unix)]
+    let path = Path::new(<OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(path));
+    // Git for Windows prints paths in UTF-8.
+    #[cfg(windows)]
+    let path = String::from_utf8_lossy(path);
+    #[cfg(windows)]
+    let path = Path::new(path.as_ref());
+    let mut joined = directory.to_path_buf();
+    joined.extend(path.components());
+    joined
+}
+
 #[cfg(test)]
 mod tests {
     use yare::parameterized;
 
     use super::*;
+
+    /// GIVEN a path that git printed
+    /// WHEN it is joined to a directory
+    /// THEN it has the separator of the platform.
+    #[test]
+    fn a_git_path_gets_the_separator_of_the_platform() {
+        let joined = join_git_path(Path::new("work"), "src/clé.env".as_bytes());
+
+        let separator = std::path::MAIN_SEPARATOR;
+        assert_eq!(
+            joined.to_str(),
+            Some(format!("work{separator}src{separator}clé.env").as_str())
+        );
+    }
+
+    /// GIVEN a path that git printed, with a byte that is not UTF-8
+    /// WHEN it is joined to a directory
+    /// THEN the byte is kept, so that the file is found.
+    #[cfg(unix)]
+    #[test]
+    fn a_git_path_that_is_not_utf8_is_kept() {
+        let joined = join_git_path(Path::new("work"), b"cl\xE9.env");
+
+        assert_eq!(joined.as_os_str().as_encoded_bytes(), b"work/cl\xE9.env");
+    }
 
     /// GIVEN what `git --version` printed
     /// WHEN the version is read from it
@@ -754,6 +868,7 @@ mod tests {
             executable,
             directory: directory.to_path_buf(),
             config: ConfigFiles::Isolated,
+            timeout: git.options.timeout,
         }
     }
 

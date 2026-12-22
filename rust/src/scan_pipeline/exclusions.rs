@@ -2,7 +2,10 @@
 //!
 //! The patterns follow the rules of `gg_fs::glob`, as in the other GitGuardian
 //! clients, so that one configuration excludes the same files in all of them.
+use std::path::Path;
+
 use gg_fs::glob::{PatternError, Patterns};
+use gg_fs::paths::{canonicalize, project_relative};
 
 use crate::error::{Cause, Error};
 
@@ -33,6 +36,23 @@ impl Exclusions {
     /// Whether `path`, with `/` as separator, matches one of the patterns.
     pub fn is_excluded(&self, path: &str) -> bool {
         self.patterns.matches(path)
+    }
+
+    /// Whether the file or directory at `path` matches one of the patterns. It is
+    /// tested relative to `root`, a canonical path, with symbolic links resolved. A
+    /// path outside `root` is tested as an absolute path, and `root` itself is never
+    /// excluded.
+    pub fn is_path_excluded(&self, path: &Path, root: &Path) -> bool {
+        let resolved = canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+        if resolved == root {
+            return false;
+        }
+        let tested = project_relative(&resolved, root);
+        if resolved.is_dir() {
+            self.is_excluded(&format!("{tested}/"))
+        } else {
+            self.is_excluded(&tested)
+        }
     }
 }
 

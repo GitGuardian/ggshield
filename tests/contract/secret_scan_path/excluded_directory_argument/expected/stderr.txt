@@ -1,1 +1,3 @@
-Error: An ignored file or directory cannot be scanned.
+error: An ignored file or directory cannot be scanned: {{work}}/src
+
+Usage: ggshield secret scan path [OPTIONS] <PATHS>...

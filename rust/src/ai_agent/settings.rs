@@ -59,6 +59,17 @@ pub struct InstallationStats {
     pub foreign: Vec<String>,
 }
 
+/// A handler of a JSON settings file that runs ggshield.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GgshieldHandler {
+    /// The event of the handler, such as `PreToolUse`.
+    pub event: String,
+    /// The index of its group in the list of the event.
+    pub group: usize,
+    /// Its index in the handlers of the group.
+    pub index: usize,
+}
+
 /// Why a settings file cannot be used.
 #[derive(Debug, thiserror::Error)]
 pub enum SettingsError {
@@ -209,6 +220,38 @@ impl HookSettings {
             !groups.is_empty()
         });
         changed
+    }
+
+    /// The handlers of a JSON settings file with events, such as `hooks.json` of
+    /// Codex, whose command runs ggshield. A file of another layout has none.
+    pub fn ggshield_handlers(&self) -> Vec<GgshieldHandler> {
+        let Content::Json(config) = &self.content else {
+            return Vec::new();
+        };
+        let Some(Value::Object(events)) = config.get("hooks") else {
+            return Vec::new();
+        };
+        let mut found = Vec::new();
+        for (event, groups) in events {
+            let Value::Array(groups) = groups else {
+                continue;
+            };
+            for (group_index, group) in groups.iter().enumerate() {
+                let Some(Value::Array(handlers)) = group.get("hooks") else {
+                    continue;
+                };
+                for (index, handler) in handlers.iter().enumerate() {
+                    if handler.as_object().is_some_and(holds_ggshield_command) {
+                        found.push(GgshieldHandler {
+                            event: event.clone(),
+                            group: group_index,
+                            index,
+                        });
+                    }
+                }
+            }
+        }
+        found
     }
 
     /// Writes the settings to the file, creating its folder. A new file gets
@@ -1046,6 +1089,10 @@ impl Formatter for AsciiFormatter<'_> {
 
 #[cfg(test)]
 mod tests {
+    use std::fs::write;
+
+    use serde_json::json;
+    use tempfile::tempdir;
     use yare::parameterized;
 
     use super::*;
@@ -1079,5 +1126,41 @@ mod tests {
         let argv: Vec<String> = argv.iter().map(|arg| arg.to_string()).collect();
 
         assert_eq!(windows_command_line(&argv), expected);
+    }
+
+    /// GIVEN a Codex `hooks.json` whose groups hold ggshield handlers after a
+    /// handler of another command, and an event without a ggshield handler
+    /// WHEN its ggshield handlers are listed
+    /// THEN each comes with its event, the index of its group and its own index.
+    #[test]
+    fn ggshield_handlers_come_with_their_indexes() {
+        let folder = tempdir().expect("a temporary folder");
+        let path = folder.path().join("hooks.json");
+        let audit = json!({"type": "command", "command": "/opt/audit.sh"});
+        let ggshield =
+            json!({"type": "command", "command": "/usr/bin/ggshield secret scan ai-hook"});
+        let hooks = json!({"hooks": {
+            "PreToolUse": [{"hooks": [audit]}, {"hooks": [audit, ggshield]}],
+            "UserPromptSubmit": [{"hooks": [ggshield]}],
+            "Stop": [{"hooks": [audit]}],
+        }});
+        write(&path, hooks.to_string()).expect("the file is written");
+
+        let handlers = HookSettings::read(Agent::Codex, &path)
+            .expect("the file is read")
+            .ggshield_handlers();
+
+        let handler = |event: &str, group, index| GgshieldHandler {
+            event: event.to_owned(),
+            group,
+            index,
+        };
+        assert_eq!(
+            handlers,
+            [
+                handler("PreToolUse", 1, 1),
+                handler("UserPromptSubmit", 0, 0)
+            ]
+        );
     }
 }
