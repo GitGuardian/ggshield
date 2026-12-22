@@ -102,10 +102,7 @@ impl<'config> InstanceInfo<'config> {
             .as_deref()
             .filter(|name| !name.is_empty())
             .unwrap_or(&instance.url);
-        let default_token_lifetime = instance
-            .default_token_lifetime
-            .filter(|days| *days != 0)
-            .or(global_lifetime);
+        let default_token_lifetime = instance.default_token_lifetime.or(global_lifetime);
         let Some(account) = &instance.account else {
             return Self {
                 instance_name,
