@@ -14,10 +14,6 @@ sides must produce but whose value is allowed to differ (see `same_request`).
   python3 tests/equivalence.py            # equivalence only
   python3 tests/equivalence.py --bench N  # also time both, N iterations/side
   python3 tests/equivalence.py --list     # the group IDs
-  python3 tests/equivalence.py --shard 0/3 --report r0.json  # one runner's share
-  python3 tests/equivalence.py --aggregate r0.json r1.json r2.json  # the verdict
-
-Shards run on separate hosts: the groups write fixed /tmp paths.
 
 Sixteen matrices:
   agents   6 assistants x their own payload shapes x {clean, secret}
@@ -3269,73 +3265,37 @@ def bench(tmp, iterations):
                 )
 
 
-# Every comparison main() runs, with a stable ID and its cost in seconds (one
-# serial run), used to balance --shard. A group keeps its stateful sequences
-# (cache, debounce, verify) together, and uses fixed /tmp paths, so shards run
-# on separate runners, never side by side on one host.
+# Every comparison main() runs, in order, with a stable ID. The groups write
+# fixed /tmp paths, so never run two harnesses side by side on one host.
 GROUPS = [
-    ("agents", lambda tmp, sha: compare_agents(tmp), 99),
-    ("config", lambda tmp, sha: compare_configs(tmp, sha), 21),
-    ("range", lambda tmp, sha: compare_read_ranges(tmp), 13),
-    ("content", lambda tmp, sha: compare_content(tmp), 6),
-    ("mention", lambda tmp, sha: compare_mentions(tmp), 3),
-    ("valid_elsewhere", lambda tmp, sha: compare_valid_elsewhere(tmp), 1),
-    ("batch", lambda tmp, sha: compare_batches(tmp), 1),
-    ("cache", lambda tmp, sha: compare_verdict_cache(tmp), 8),
-    ("dotenv", lambda tmp, sha: compare_dotenv(tmp), 5),
-    ("machine_identity", lambda tmp, sha: compare_machine_identity(tmp), 3),
-    ("context", lambda tmp, sha: compare_hook_context(tmp), 6),
-    ("probe", lambda tmp, sha: compare_probe(tmp), 2),
-    ("status", lambda tmp, sha: compare_status(tmp), 1),
-    ("exclude", lambda tmp, sha: compare_exclusions(tmp), 4),
-    ("verify", lambda tmp, sha: compare_verify(tmp), 7),
-    ("extra", lambda tmp, sha: extra_cases(tmp), 37),
-    ("on_error", lambda tmp, sha: compare_on_error(tmp), 47),
+    ("agents", lambda tmp, sha: compare_agents(tmp)),
+    ("config", lambda tmp, sha: compare_configs(tmp, sha)),
+    ("range", lambda tmp, sha: compare_read_ranges(tmp)),
+    ("content", lambda tmp, sha: compare_content(tmp)),
+    ("mention", lambda tmp, sha: compare_mentions(tmp)),
+    ("valid_elsewhere", lambda tmp, sha: compare_valid_elsewhere(tmp)),
+    ("batch", lambda tmp, sha: compare_batches(tmp)),
+    ("cache", lambda tmp, sha: compare_verdict_cache(tmp)),
+    ("dotenv", lambda tmp, sha: compare_dotenv(tmp)),
+    ("machine_identity", lambda tmp, sha: compare_machine_identity(tmp)),
+    ("context", lambda tmp, sha: compare_hook_context(tmp)),
+    ("probe", lambda tmp, sha: compare_probe(tmp)),
+    ("status", lambda tmp, sha: compare_status(tmp)),
+    ("exclude", lambda tmp, sha: compare_exclusions(tmp)),
+    ("verify", lambda tmp, sha: compare_verify(tmp)),
+    ("extra", lambda tmp, sha: extra_cases(tmp)),
+    ("on_error", lambda tmp, sha: compare_on_error(tmp)),
     (
         "on_error_unreachable_allow",
         lambda tmp, sha: compare_on_error_unreachable(tmp, "allow"),
-        116,
     ),
     (
         "on_error_unreachable_block",
         lambda tmp, sha: compare_on_error_unreachable(tmp, "block"),
-        116,
     ),
-    ("kiro", lambda tmp, sha: check_kiro(tmp), 1),
-    ("junie", lambda tmp, sha: check_junie(tmp), 1),
+    ("kiro", lambda tmp, sha: check_kiro(tmp)),
+    ("junie", lambda tmp, sha: check_junie(tmp)),
 ]
-
-
-def shard_groups(shard, shards):
-    """The group IDs of one shard: heaviest group to the lightest shard."""
-    loads, buckets = [0] * shards, [[] for _ in range(shards)]
-    for gid, _, cost in sorted(GROUPS, key=lambda g: (-g[2], g[0])):
-        k = min(range(shards), key=lambda i: (loads[i], i))
-        loads[k] += cost
-        buckets[k].append(gid)
-    return buckets[shard]
-
-
-def aggregate(paths):
-    """The failures of every shard report, or None when a group did not run
-    exactly once."""
-    reports = [json.loads(Path(p).read_text()) for p in paths]
-    ran = [gid for report in reports for gid in report["groups"]]
-    problems = [
-        f"group {gid}: ran {ran.count(gid)} times"
-        for gid, _, _ in GROUPS
-        if ran.count(gid) != 1
-    ]
-    problems += [
-        f"unknown group {gid}" for gid in sorted(set(ran) - {g[0] for g in GROUPS})
-    ]
-    for line in problems:
-        print(line)
-    if problems:
-        print(f"\nRESULT: {len(problems)} SHARD ACCOUNTING PROBLEM(S)")
-        return None
-    print(f"{len(GROUPS)} groups from {len(reports)} shard report(s)")
-    return [failure for report in reports for failure in report["failures"]]
 
 
 def judge(failures):
@@ -3526,23 +3486,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--bench", type=int, metavar="N")
     parser.add_argument("--list", action="store_true", help="print the group IDs")
-    parser.add_argument("--shard", metavar="K/N", help="run shard K (0-based) of N")
-    parser.add_argument("--report", help="write the groups run and raw failures here")
-    parser.add_argument("--aggregate", nargs="*", metavar="REPORT")
     args = parser.parse_args()
     if args.list:
-        print("\n".join(gid for gid, _, _ in GROUPS))
+        print("\n".join(gid for gid, _ in GROUPS))
         return 0
-    if args.aggregate is not None:
-        failures = aggregate(args.aggregate)
-        return 1 if failures is None else judge(failures)
-    groups = GROUPS
-    if args.shard:
-        shard, shards = (int(x) for x in args.shard.split("/"))
-        if not 0 <= shard < shards:
-            parser.error("--shard K/N needs 0 <= K < N")
-        wanted = shard_groups(shard, shards)
-        groups = [g for g in GROUPS if g[0] in wanted]
 
     if not RUST.exists():
         sys.exit(f"build it first: cargo build --release ({RUST} missing)")
@@ -3558,19 +3505,12 @@ def main():
     tmp = Path(tempfile.mkdtemp(prefix="ggshield-hook-eq-"))
     try:
         failures = []
-        for gid, compare, _ in groups:
+        for gid, compare in GROUPS:
             started = time.perf_counter()
             failures += compare(tmp, ignore_sha)
             print(f"[group {gid}: {time.perf_counter() - started:.1f}s]")
         if args.bench:
             bench(tmp, args.bench)
-        if args.report:
-            # A shard only records; the aggregate applies the known divergences.
-            Path(args.report).write_text(
-                json.dumps({"groups": [g[0] for g in groups], "failures": failures})
-            )
-            print(f"{len(failures)} raw difference(s): {failures}")
-            return 0
         return judge(failures)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
