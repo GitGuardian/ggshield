@@ -1,0 +1,11 @@
+# --instance before and after the command: the one after the command is used, and only the lifetime of its instance is removed.
+command:
+  [
+    --instance,
+    'https://other.example.com',
+    config,
+    unset,
+    default_token_lifetime,
+    --instance,
+    'https://dashboard.example.com',
+  ]

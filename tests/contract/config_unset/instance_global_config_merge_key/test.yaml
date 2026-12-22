@@ -1,0 +1,2 @@
+# The global user config has YAML merge keys: their settings are kept in the file. Rust prints `Warning: {{home}}/.gitguardian.yaml: Unrecognized key in config: <<`, and Python prints nothing. stderr may hold warnings only.
+command: [config, unset, instance]
