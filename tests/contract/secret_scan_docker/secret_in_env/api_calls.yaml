@@ -102,12 +102,14 @@ calls:
       User-Agent: '*'
       mode: docker
     body: '[{"filename": "Dockerfile or build-args", "document": "{\n  \"architecture\": \"amd64\",\n  \"config\":
-      {\n    \"Env\": [\n      \"GITHUB_CLIENT_SECRET=7dfc7a8b97409e216c35b21e4008938d599def9a\"\n    ]\n  },\n  \"created\":
-      \"2026-01-01T00:00:00Z\",\n  \"history\": [\n    {\n      \"created\": \"2026-01-01T00:00:00Z\",\n      \"created_by\":
-      \"COPY app /app\"\n    },\n    {\n      \"created\": \"2026-01-01T00:00:00Z\",\n      \"created_by\":
-      \"ENV GITHUB_CLIENT_SECRET=7dfc7a8b97409e216c35b21e4008938d599def9a\",\n      \"empty_layer\": true\n    }\n  ],\n  \"os\":
-      \"linux\",\n  \"rootfs\": {\n    \"diff_ids\": [\n      \"sha256:39fbb7c335b7d12f4c96c5ca67479e358fd046e1c76ca847a7427c450ddf0fbf\"\n    ],\n    \"type\":
-      \"layers\"\n  }\n}", "location": null}]'
+      {\n    \"Env\": [\n      \"GITHUB_CLIENT_SECRET=7dfc7a8b97409e216c35b21e4008938d599def9a\"\n    ],\n    \"Cmd\":
+      [\n      \"/app/run\"\n    ]\n  },\n  \"created\": \"2026-01-01T00:00:00Z\",\n  \"history\": [\n    {\n      \"created\":
+      \"2026-01-01T00:00:00Z\",\n      \"created_by\": \"COPY app /app\"\n    },\n    {\n      \"created\":
+      \"2026-01-01T00:00:00Z\",\n      \"created_by\": \"ENV GITHUB_CLIENT_SECRET=7dfc7a8b97409e216c35b21e4008938d599def9a\",\n      \"empty_layer\":
+      true\n    },\n    {\n      \"created\": \"2026-01-01T00:00:00Z\",\n      \"created_by\": \"CMD [\\\"/app/run\\\"]\",\n      \"empty_layer\":
+      true\n    }\n  ],\n  \"os\": \"linux\",\n  \"rootfs\": {\n    \"type\": \"layers\",\n    \"diff_ids\":
+      [\n      \"sha256:39fbb7c335b7d12f4c96c5ca67479e358fd046e1c76ca847a7427c450ddf0fbf\"\n    ]\n  }\n}",
+      "location": null}]'
   response:
     status: 200
     headers:
@@ -123,6 +125,6 @@ calls:
       "no_checker"}, {"type": "Generic High Entropy Secret", "detector_name": "generic_high_entropy_secret",
       "detector_group_name": "generic_high_entropy_secret", "documentation_url": "https://docs.gitguardian.com/secrets-detection/secrets-detection-engine/detectors/generics/generic_high_entropy_secret",
       "policy": "Secrets detection", "matches": [{"type": "apikey", "match": "7dfc7a8b97409e216c35b21e4008938d599def9a",
-      "index_start": 372, "index_end": 411, "line_start": 16, "line_end": 16}], "is_excluded": false,
+      "index_start": 409, "index_end": 448, "line_start": 19, "line_end": 19}], "is_excluded": false,
       "exclude_reason": null, "diff_kind": null, "is_vaulted": false, "known_secret": false, "incident_url":
       "", "validity": "no_checker"}], "excluded_policy_breaks": [], "is_diff": false}]'

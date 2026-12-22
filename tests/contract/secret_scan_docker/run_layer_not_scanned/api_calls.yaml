@@ -104,9 +104,9 @@ calls:
     body: '[{"filename": "Dockerfile or build-args", "document": "{\n  \"architecture\": \"amd64\",\n  \"config\":
       {},\n  \"created\": \"2026-01-01T00:00:00Z\",\n  \"history\": [\n    {\n      \"created\": \"2026-01-01T00:00:00Z\",\n      \"created_by\":
       \"RUN /bin/sh -c make-token > /etc/token.env\"\n    },\n    {\n      \"created\": \"2026-01-01T00:00:00Z\",\n      \"created_by\":
-      \"ADD settings.env /app/\"\n    }\n  ],\n  \"os\": \"linux\",\n  \"rootfs\": {\n    \"diff_ids\":
-      [\n      \"sha256:e6204d1845112708989192c9211f220dce6a8827bc7caf1b28fae10254d7da91\",\n      \"sha256:39fbb7c335b7d12f4c96c5ca67479e358fd046e1c76ca847a7427c450ddf0fbf\"\n    ],\n    \"type\":
-      \"layers\"\n  }\n}", "location": null}]'
+      \"ADD settings.env /app/\"\n    }\n  ],\n  \"os\": \"linux\",\n  \"rootfs\": {\n    \"type\": \"layers\",\n    \"diff_ids\":
+      [\n      \"sha256:e6204d1845112708989192c9211f220dce6a8827bc7caf1b28fae10254d7da91\",\n      \"sha256:39fbb7c335b7d12f4c96c5ca67479e358fd046e1c76ca847a7427c450ddf0fbf\"\n    ]\n  }\n}",
+      "location": null}]'
   response:
     status: 200
     headers:

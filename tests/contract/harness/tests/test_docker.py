@@ -6,6 +6,7 @@ import json
 import subprocess
 import tarfile
 from pathlib import Path
+from uuid import uuid4
 
 import pytest
 
@@ -103,6 +104,38 @@ def test_invalid_image_is_reported(
         docker.pack(folder, _expand)
 
 
+def test_daemon_is_asked_with_the_environment_of_the_sandbox(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """
+    GIVEN a daemon that only answers with the developer's TLS variables
+    WHEN the harness looks for a daemon
+    THEN it asks without them, as the sandbox will, and gives a skip reason
+    """
+    host = "tcp://docker.example.com:2376"
+    monkeypatch.setenv("DOCKER_HOST", host)
+    monkeypatch.setenv("DOCKER_TLS_VERIFY", "1")
+    monkeypatch.setenv("HOME", "/home/developer")
+    monkeypatch.setattr(docker, "real_docker", lambda: "docker")
+    envs = []
+
+    def run_docker(argv, env=None):
+        envs.append(env)
+        answers = "DOCKER_TLS_VERIFY" in env
+        return subprocess.CompletedProcess(argv, 0 if answers else 1, "linux\n", "")
+
+    monkeypatch.setattr(docker, "_run_docker", run_docker)
+
+    # __wrapped__: without the cache of the session
+    found, reason = docker.daemon.__wrapped__()
+
+    assert found is None
+    assert reason == f"no Docker daemon answers at {host} with only DOCKER_HOST set"
+    (env,) = envs
+    assert env["DOCKER_HOST"] == host
+    assert env["HOME"] != "/home/developer"
+
+
 def test_packed_image_is_saved_back_by_docker(tmp_path: Path) -> None:
     """
     GIVEN a packed image
@@ -114,7 +147,7 @@ def test_packed_image_is_saved_back_by_docker(tmp_path: Path) -> None:
         pytest.skip(f"needs Docker: {reason}")
     unique = _write_image(
         tmp_path / "unique",
-        IMAGE_YAML.replace("{{run_id}}", tmp_path.name.lower()),
+        IMAGE_YAML.replace("{{run_id}}", uuid4().hex[:12]),
         {"app/app/conf.env": "A=1\n"},
     )
     tag, archive = docker.pack(unique, _expand)

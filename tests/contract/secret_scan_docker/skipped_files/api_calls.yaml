@@ -108,8 +108,9 @@ calls:
       mode: docker
     body: '[{"filename": "Dockerfile or build-args", "document": "{\n  \"architecture\": \"amd64\",\n  \"config\":
       {},\n  \"created\": \"2026-01-01T00:00:00Z\",\n  \"history\": [\n    {\n      \"created\": \"2026-01-01T00:00:00Z\",\n      \"created_by\":
-      \"COPY . /\"\n    }\n  ],\n  \"os\": \"linux\",\n  \"rootfs\": {\n    \"diff_ids\": [\n      \"sha256:a344f970b35ffba77b70b1e13f57d41e6e608e4d5444023eb9e9caa2e40a34e5\"\n    ],\n    \"type\":
-      \"layers\"\n  }\n}", "location": null}]'
+      \"COPY . /\"\n    }\n  ],\n  \"os\": \"linux\",\n  \"rootfs\": {\n    \"type\": \"layers\",\n    \"diff_ids\":
+      [\n      \"sha256:a344f970b35ffba77b70b1e13f57d41e6e608e4d5444023eb9e9caa2e40a34e5\"\n    ]\n  }\n}",
+      "location": null}]'
   response:
     status: 200
     headers:

@@ -115,7 +115,8 @@ outputs and written files.
 `secret scan docker` runs the real `docker`, so its tests need a daemon that
 runs Linux containers: with `requires_docker: true`, a test is skipped without
 one (the macOS and Windows CI runners). The sandboxed `HOME` hides the docker
-context, so the harness passes the daemon's address in `DOCKER_HOST`.
+context, so the harness passes the daemon's address in `DOCKER_HOST`. A daemon
+that needs more (TLS certificates) counts as missing.
 
 Images are described as text, in `images/<name>/image.yaml` (see
 `harness/docker.py`), with one folder of files per layer, and packed into

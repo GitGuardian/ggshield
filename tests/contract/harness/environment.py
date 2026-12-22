@@ -19,6 +19,11 @@ FAKE_API_KEY = "ggshield-contract-test-fake-key"
 _INHERITED_VARIABLES = ("PATH", "SYSTEMROOT", "COMSPEC", "PATHEXT", "LANG", "LC_ALL")
 
 
+def inherited_env() -> Dict[str, str]:
+    """What a test gets from the developer's environment."""
+    return {k: os.environ[k] for k in _INHERITED_VARIABLES if k in os.environ}
+
+
 def build_env(
     sandbox: Sandbox,
     mock_url: str,
@@ -26,7 +31,7 @@ def build_env(
     browser: Optional[str] = None,
 ) -> Dict[str, str]:
     """A clean environment: nothing from the developer's machine leaks in."""
-    env = {k: os.environ[k] for k in _INHERITED_VARIABLES if k in os.environ}
+    env = inherited_env()
     env.update(
         {
             "HOME": str(sandbox.home),

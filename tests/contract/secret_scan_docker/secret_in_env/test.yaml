@@ -1,5 +1,6 @@
 # A secret in an ENV instruction is in the image config, which is scanned
-# as a whole ("Dockerfile or build-args").
+# as a whole ("Dockerfile or build-args"), in the key order of the image: `Env`
+# before `Cmd`, as Docker writes them, not sorted.
 requires_docker: true
 setup:
   - [docker, load, -q, -i, '{{tmp}}/images/app.tar']

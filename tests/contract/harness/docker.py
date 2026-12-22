@@ -33,11 +33,13 @@ import os
 import shutil
 import subprocess
 import tarfile
+import tempfile
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import yaml
 
+from .environment import inherited_env
 from .files import read_utf8
 
 
@@ -64,8 +66,7 @@ def real_docker() -> Optional[str]:
 @functools.lru_cache(maxsize=None)
 def daemon() -> Tuple[Optional[str], Optional[str]]:
     """(DOCKER_HOST for the sandbox, None) when a daemon runs Linux containers,
-    else (None, why the tests are skipped). Asked once per session, in the
-    developer's environment."""
+    else (None, why the tests are skipped). Asked once per session."""
     docker = real_docker()
     if docker is None:
         return None, "docker is not installed"
@@ -79,11 +80,20 @@ def daemon() -> Tuple[Optional[str], Optional[str]]:
         host = proc.stdout.strip() if proc and proc.returncode == 0 else ""
     if not host:
         return None, "no docker context gives the daemon's address"
-    proc = _run_docker(
-        [docker, "info", "--format", "{{.OSType}}"], {**os.environ, "DOCKER_HOST": host}
-    )
+    # Asked as the sandbox will: a daemon that needs more than DOCKER_HOST (TLS
+    # variables, certificates in ~/.docker) is skipped, instead of failing setup
+    with tempfile.TemporaryDirectory() as home:
+        proc = _run_docker(
+            [docker, "info", "--format", "{{.OSType}}"],
+            {
+                **inherited_env(),
+                "HOME": home,
+                "USERPROFILE": home,
+                "DOCKER_HOST": host,
+            },
+        )
     if proc is None or proc.returncode != 0:
-        return None, f"no Docker daemon answers at {host}"
+        return None, f"no Docker daemon answers at {host} with only DOCKER_HOST set"
     if proc.stdout.strip() != "linux":
         return None, "the Docker daemon does not run Linux containers"
     return host, None
@@ -129,14 +139,16 @@ def pack(folder: Path, expand: Callable[[str], str]) -> Tuple[str, bytes]:
         else:
             entry["empty_layer"] = True
         history.append(entry)
+    # The key order of the images BuildKit makes: ggshield sends the config in the
+    # order of the archive, and the line numbers it prints depend on it
     config = _json(
         {
             "architecture": "amd64",
-            "os": "linux",
-            "created": _CREATED,
             "config": description.get("config") or {},
-            "rootfs": {"type": "layers", "diff_ids": [diff for diff, _ in layers]},
+            "created": _CREATED,
             "history": history,
+            "os": "linux",
+            "rootfs": {"type": "layers", "diff_ids": [diff for diff, _ in layers]},
         }
     )
     config_name = hashlib.sha256(config).hexdigest() + ".json"
@@ -226,7 +238,8 @@ def _archive(files: List[Tuple[str, bytes]]) -> bytes:
 
 
 def _json(value: Any) -> bytes:
-    return json.dumps(value, separators=(",", ":"), sort_keys=True).encode()
+    """Compact JSON, in the order of the keys (for `config`, as in image.yaml)."""
+    return json.dumps(value, separators=(",", ":")).encode()
 
 
 def remove_images(tags: List[str], env: Dict[str, str]) -> None:

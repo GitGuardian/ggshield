@@ -141,9 +141,9 @@ calls:
     body: '[{"filename": "Dockerfile or build-args", "document": "{\n  \"architecture\": \"amd64\",\n  \"config\":
       {},\n  \"created\": \"2026-01-01T00:00:00Z\",\n  \"history\": [\n    {\n      \"created\": \"2026-01-01T00:00:00Z\",\n      \"created_by\":
       \"COPY config.env /app/\"\n    },\n    {\n      \"created\": \"2026-01-01T00:00:00Z\",\n      \"created_by\":
-      \"COPY other.env /srv/\"\n    }\n  ],\n  \"os\": \"linux\",\n  \"rootfs\": {\n    \"diff_ids\":
-      [\n      \"sha256:340e707f4b11658fea506544ac2ed8769bf9fcf0639b99c6e3541151af5ce7c7\",\n      \"sha256:c982f0ba8a04e93498ec223fd17f5efc981ef51edff4e72ebdd969af1d4c77e3\"\n    ],\n    \"type\":
-      \"layers\"\n  }\n}", "location": null}]'
+      \"COPY other.env /srv/\"\n    }\n  ],\n  \"os\": \"linux\",\n  \"rootfs\": {\n    \"type\": \"layers\",\n    \"diff_ids\":
+      [\n      \"sha256:340e707f4b11658fea506544ac2ed8769bf9fcf0639b99c6e3541151af5ce7c7\",\n      \"sha256:c982f0ba8a04e93498ec223fd17f5efc981ef51edff4e72ebdd969af1d4c77e3\"\n    ]\n  }\n}",
+      "location": null}]'
   response:
     status: 200
     headers:
