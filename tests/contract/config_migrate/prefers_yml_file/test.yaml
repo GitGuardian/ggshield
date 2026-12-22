@@ -1,0 +1,2 @@
+# With both .gitguardian.yml and .gitguardian.yaml in the same folder, only .gitguardian.yml is migrated.
+command: [config, migrate]

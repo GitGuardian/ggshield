@@ -1,0 +1,2 @@
+# allow_self_signed in a version 2 file is written as insecure, with a warning.
+command: [config, migrate]

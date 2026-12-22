@@ -1,0 +1,7 @@
+version: 1
+exit_zero: false
+verbose: false
+show_secrets: false
+max_commits_for_hook: 50
+paths_ignore: []
+matches_ignore: []

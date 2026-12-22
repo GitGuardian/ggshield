@@ -1,0 +1,2 @@
+# A key written both with dashes and with underscores: the value of the one with underscores is kept.
+command: [config, migrate]

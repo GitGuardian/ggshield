@@ -1,0 +1,2 @@
+# A file without a version is read as version 1: a warning asks to declare the version, and the file is converted.
+command: [config, migrate]

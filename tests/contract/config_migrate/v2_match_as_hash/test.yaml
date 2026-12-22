@@ -1,0 +1,2 @@
+# Records current behavior that is not intended: a match given as a hash alone, which version 1 accepts, makes the command crash with a traceback (exit code 1) in a version 2 file. The file is left unchanged.
+command: [config, migrate]

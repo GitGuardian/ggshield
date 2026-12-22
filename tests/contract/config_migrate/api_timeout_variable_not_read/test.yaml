@@ -1,0 +1,4 @@
+# GITGUARDIAN_API_TIMEOUT is not checked: config migrate does not use it, so a value that is not a number is not reported.
+command: [config, migrate]
+env:
+  GITGUARDIAN_API_TIMEOUT: abc

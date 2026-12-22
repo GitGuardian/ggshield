@@ -1,0 +1,2 @@
+# --config-path names a file that does not exist: usage error. The local config is left unchanged.
+command: [--config-path, missing.yaml, config, migrate]

@@ -1,0 +1,2 @@
+# A key that ggshield does not know is dropped from a version 1 file without a warning.
+command: [config, migrate]

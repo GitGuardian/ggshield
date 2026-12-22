@@ -1,0 +1,5 @@
+# A read-only config is migrated: the file is replaced, not written to. The new file is writable, and the backup is read-only.
+command: [config, migrate]
+setup:
+  - [chmod, '444', .gitguardian.yaml]
+skip_on_windows: Windows has no POSIX file modes

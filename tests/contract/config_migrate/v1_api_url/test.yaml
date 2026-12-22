@@ -1,0 +1,2 @@
+# api_url of a version 1 file becomes instance: the SaaS API URL is turned into the dashboard URL.
+command: [config, migrate]

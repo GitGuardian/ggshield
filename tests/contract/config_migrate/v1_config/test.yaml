@@ -1,0 +1,2 @@
+# A version 1 file with every key of that format except api_url (see v1_api_url) is written in the version 2 format: the secret settings move under `secret`, allow_self_signed becomes insecure, a match given as a hash alone gets an empty name, and the ignored options are dropped. The previous file is kept as .gitguardian.yaml.old, and no deprecation warning is printed.
+command: [config, migrate]

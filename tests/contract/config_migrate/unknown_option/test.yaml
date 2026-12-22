@@ -1,0 +1,2 @@
+# An option that config migrate does not have: usage error. The config is left unchanged.
+command: [config, migrate, --json]

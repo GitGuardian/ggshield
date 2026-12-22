@@ -1,0 +1,2 @@
+# Records current behavior that is not intended: the settings of the global config are written to the local file. The values of the local file win, and the lists of both files are joined. The global config is left unchanged.
+command: [config, migrate]

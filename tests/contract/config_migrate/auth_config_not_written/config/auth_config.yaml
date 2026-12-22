@@ -1,0 +1,12 @@
+# Keys written with dashes (fabricated token).
+default-token-lifetime: 90
+instances:
+- url: https://dashboard.example.com
+  name: null
+  default-token-lifetime: null
+  accounts:
+  - workspace-id: 1
+    token: contract-test-fake-token
+    type: personal_access_token
+    token-name: contract-test-token
+    expire-at: null

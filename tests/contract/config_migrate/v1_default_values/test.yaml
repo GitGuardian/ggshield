@@ -1,0 +1,2 @@
+# Values equal to the defaults are left out: the new file holds only the version.
+command: [config, migrate]

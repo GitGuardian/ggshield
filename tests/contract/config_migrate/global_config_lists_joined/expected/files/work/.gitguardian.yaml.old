@@ -1,0 +1,5 @@
+version: 1
+paths_ignore:
+- tests/
+banlisted_detectors:
+- Generic High Entropy Secret

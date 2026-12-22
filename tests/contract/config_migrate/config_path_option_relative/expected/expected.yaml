@@ -1,0 +1,9 @@
+exit_code: 0
+stdout: full
+stderr: full
+files:
+  work/settings/custom.yaml: data
+  work/settings/custom.yaml.old: full
+file_modes:
+  work/settings/custom.yaml: '0644'
+  work/settings/custom.yaml.old: '0644'

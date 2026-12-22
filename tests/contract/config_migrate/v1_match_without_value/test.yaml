@@ -1,0 +1,2 @@
+# An entry of matches_ignore without `match` fails the command, and the file is left unchanged.
+command: [config, migrate]

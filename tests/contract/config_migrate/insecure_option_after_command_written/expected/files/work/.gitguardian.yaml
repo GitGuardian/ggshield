@@ -1,0 +1,5 @@
+exit_zero: true
+insecure: true
+secret:
+  show_secrets: true
+version: 2

@@ -1,0 +1,2 @@
+# Keys of a version 2 file written with dashes, nested ones included, are written with underscores, with a warning for each.
+command: [config, migrate]

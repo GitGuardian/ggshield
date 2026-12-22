@@ -1,0 +1,2 @@
+# --debug is not written to the new file. It prints logs on stderr, which Python and Rust format differently: `[D]` and ` DEBUG ThreadId(`.
+command: [config, migrate, --debug]

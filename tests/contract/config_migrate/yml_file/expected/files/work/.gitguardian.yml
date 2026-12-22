@@ -1,0 +1,4 @@
+exit_zero: true
+secret:
+  show_secrets: true
+version: 2

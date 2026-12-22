@@ -1,0 +1,10 @@
+version: 2
+exit_zero: false
+ignore_known_secrets: true
+unknown_key: 1
+secret:
+  show_secrets: false
+  unknown_secret_key: 1
+  ignored_detectors:
+  - Generic Password
+  - Generic Password

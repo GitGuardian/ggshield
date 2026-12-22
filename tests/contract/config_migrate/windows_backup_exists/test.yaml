@@ -1,0 +1,3 @@
+# Records current behavior that is not intended: on Windows, a .old file from an earlier migration makes the command crash with a traceback (exit code 1). The config and the .old file are left unchanged, and the .new file stays. Hand-written: recording does not run on Windows.
+command: [config, migrate]
+only_on_windows: renaming to an existing file fails on Windows only

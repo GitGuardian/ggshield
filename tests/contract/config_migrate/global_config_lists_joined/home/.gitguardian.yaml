@@ -1,0 +1,6 @@
+version: 2
+secret:
+  ignored_paths:
+  - global/
+  ignored_detectors:
+  - Generic Password

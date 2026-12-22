@@ -1,0 +1,2 @@
+# --verbose is not written to the new file.
+command: [config, migrate, --verbose]

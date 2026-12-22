@@ -1,0 +1,3 @@
+# A .old file from an earlier migration is replaced without a warning.
+command: [config, migrate]
+skip_on_windows: renaming to an existing file fails on Windows

@@ -1,0 +1,5 @@
+# Records current behavior that is not intended: the folder of the config is read-only, and the command crashes with a traceback (exit code 1). The config is left unchanged.
+command: [--config-path, settings/custom.yaml, config, migrate]
+setup:
+  - [chmod, '555', settings]
+skip_on_windows: Windows has no POSIX file modes

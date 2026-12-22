@@ -1,0 +1,3 @@
+version: 1
+exit_zero: true
+show_secrets: true

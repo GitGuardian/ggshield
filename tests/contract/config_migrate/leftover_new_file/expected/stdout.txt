@@ -1,0 +1,1 @@
+Configuration file has been migrated. The previous version has been kept as a backup as {{work}}/.gitguardian.yaml.old.

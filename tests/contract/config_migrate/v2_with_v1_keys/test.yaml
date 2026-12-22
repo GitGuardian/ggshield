@@ -1,0 +1,2 @@
+# Version 1 keys in a file that declares version 2, as when `version: 2` is added to an old file: they are not converted but dropped, with a warning for each. Only the backup still has them.
+command: [config, migrate]

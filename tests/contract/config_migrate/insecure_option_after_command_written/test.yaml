@@ -1,0 +1,2 @@
+# Records current behavior that is not intended: --insecure given after the command is written to the new file too.
+command: [config, migrate, --insecure]

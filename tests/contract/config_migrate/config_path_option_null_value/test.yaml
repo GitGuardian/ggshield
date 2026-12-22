@@ -1,0 +1,2 @@
+# Records current behavior that is not intended: a key without a value fails the command when --config-path names the file, unlike in the local config. The file is left unchanged.
+command: [--config-path, '{{work}}/custom.yaml', config, migrate]

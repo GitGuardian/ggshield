@@ -1,0 +1,2 @@
+# Keys of a version 1 file written with dashes are converted like those with underscores, with no warning.
+command: [config, migrate]
