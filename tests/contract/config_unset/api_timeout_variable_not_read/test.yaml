@@ -1,0 +1,4 @@
+# GITGUARDIAN_API_TIMEOUT is not checked: config unset does not use it, so a value that is not a number is not reported.
+command: [config, unset, instance]
+env:
+  GITGUARDIAN_API_TIMEOUT: abc

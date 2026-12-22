@@ -1,0 +1,2 @@
+# Keys of auth_config.yaml written with dashes, as ggshield wrote them before 1.13.0, are read and written back with underscores.
+command: [config, unset, default_token_lifetime]

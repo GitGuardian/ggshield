@@ -1,0 +1,2 @@
+# --all also removes the lifetime of an instance whose account was removed by auth logout, and keeps its null account.
+command: [config, unset, default_token_lifetime, --all]

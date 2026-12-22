@@ -1,0 +1,2 @@
+# An empty --instance is looked up as an instance name, unlike in config set: unknown instance error, and auth_config.yaml is left unchanged.
+command: [config, unset, default_token_lifetime, --instance, '']

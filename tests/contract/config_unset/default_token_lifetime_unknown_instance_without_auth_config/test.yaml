@@ -1,0 +1,9 @@
+# --instance with no auth_config.yaml: error, and no file is created.
+command:
+  [
+    config,
+    unset,
+    default_token_lifetime,
+    --instance,
+    'https://dashboard.example.com',
+  ]

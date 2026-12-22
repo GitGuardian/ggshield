@@ -1,0 +1,7 @@
+exit_code: 0
+stdout: full
+stderr: full
+files:
+  home/.gitguardian: data
+file_modes:
+  home/.gitguardian: '0644'

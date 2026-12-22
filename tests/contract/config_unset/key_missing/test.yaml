@@ -1,0 +1,2 @@
+# No key: usage error that lists the supported keys.
+command: [config, unset]

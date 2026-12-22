@@ -1,0 +1,2 @@
+# config unset takes one key, no value: usage error.
+command: [config, unset, instance, unexpected-value]

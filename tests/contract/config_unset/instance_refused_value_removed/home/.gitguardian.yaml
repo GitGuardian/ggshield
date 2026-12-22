@@ -1,0 +1,3 @@
+version: 2
+instance: http://dashboard.example.com
+exit_zero: true

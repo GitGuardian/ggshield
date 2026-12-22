@@ -1,0 +1,2 @@
+# Records current behavior that is not intended: --instance is ignored for the instance key, where config set refuses it. The instance it names, unknown here, is not looked up: the instance of the global user config is removed, and auth_config.yaml is not written.
+command: [config, unset, instance, --instance, 'https://unknown.example.com']

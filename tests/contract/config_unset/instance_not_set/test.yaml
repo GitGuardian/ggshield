@@ -1,0 +1,2 @@
+# The global user config has no instance: the file is written back without one, and the command succeeds.
+command: [config, unset, instance]

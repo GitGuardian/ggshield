@@ -1,0 +1,7 @@
+# The global user config is a symbolic link, as dotfile managers make it: the target is updated and the link is kept.
+command: [config, unset, instance]
+setup:
+  - [ln, -s, ../dotfiles/gitguardian.yaml, user-home/.gitguardian.yaml]
+skip_on_windows: symbolic links need privileges on Windows
+env:
+  GG_USER_HOME_DIR: '{{work}}/user-home'

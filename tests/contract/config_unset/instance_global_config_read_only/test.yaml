@@ -1,0 +1,7 @@
+# Records current behavior that is not intended: the global user config is read-only, as some dotfile managers make it, and the command crashes with a traceback (exit code 1). The file is left unchanged.
+command: [config, unset, instance]
+setup:
+  - [chmod, '444', user-home/.gitguardian.yaml]
+skip_on_windows: file modes do not make a file read-only on Windows
+env:
+  GG_USER_HOME_DIR: '{{work}}/user-home'

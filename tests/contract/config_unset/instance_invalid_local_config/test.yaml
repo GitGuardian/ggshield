@@ -1,0 +1,2 @@
+# The local config ({{work}}/.gitguardian.yaml) is not valid YAML: the command fails, though it does not write that file, and the global user config is left unchanged.
+command: [config, unset, instance]

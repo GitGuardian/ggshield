@@ -1,0 +1,9 @@
+# Removing the lifetime of an instance whose token is in the keyring keeps the __KEYRING__ placeholder.
+command:
+  [
+    config,
+    unset,
+    default_token_lifetime,
+    --instance,
+    'https://dashboard.example.com',
+  ]

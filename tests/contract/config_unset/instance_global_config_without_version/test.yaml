@@ -1,0 +1,2 @@
+# A global user config without a version is read as the legacy format (version 1), with a warning, and written back in the current format (version 2).
+command: [config, unset, instance]

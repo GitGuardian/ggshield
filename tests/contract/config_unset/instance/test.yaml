@@ -1,0 +1,2 @@
+# Removes the instance from the global user config ({{home}}/.gitguardian.yaml): the other keys are kept. The local config in {{work}} is left unchanged, and auth_config.yaml is not written.
+command: [config, unset, instance]
