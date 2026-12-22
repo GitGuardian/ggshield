@@ -1,0 +1,2 @@
+# A token in the keyring is shown as stored in keyring. The keyring is not read: GGSHIELD_NO_KEYRING, which the harness sets, would make a read fail.
+command: [config, list]

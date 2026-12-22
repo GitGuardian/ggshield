@@ -1,0 +1,2 @@
+# An instance whose only account is null: its account fields are not set, in JSON.
+command: [config, list, --json]

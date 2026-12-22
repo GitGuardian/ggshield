@@ -1,0 +1,2 @@
+# --debug is accepted and writes debug log lines on stderr; the output on stdout is unchanged. Only the level tag of the log lines is checked, as in configuration/debug_option.
+command: [config, list, --debug]

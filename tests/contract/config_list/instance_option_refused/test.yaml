@@ -1,0 +1,2 @@
+# config list has no --instance option, unlike config get and config set: usage error.
+command: [config, list, --instance, 'https://dashboard.example.com']

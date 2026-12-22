@@ -1,0 +1,7 @@
+# An instance with no account.
+default_token_lifetime: null
+instances:
+- url: https://dashboard.example.com
+  name: null
+  default_token_lifetime: null
+  accounts: []

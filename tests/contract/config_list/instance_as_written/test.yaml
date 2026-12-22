@@ -1,0 +1,2 @@
+# The instance is shown as written in the user config, with its trailing slash. An HTTP URL is accepted.
+command: [config, list]

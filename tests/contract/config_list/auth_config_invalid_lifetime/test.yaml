@@ -1,0 +1,2 @@
+# Records current behavior that is not intended: a lifetime that is not a number in auth_config.yaml makes the command crash with a traceback (exit code 1).
+command: [config, list]

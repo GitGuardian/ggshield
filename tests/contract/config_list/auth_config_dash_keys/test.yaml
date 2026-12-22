@@ -1,0 +1,2 @@
+# Keys of auth_config.yaml written with dashes instead of underscores are read.
+command: [config, list]

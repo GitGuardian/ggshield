@@ -1,0 +1,2 @@
+# --check-for-updates and --no-check-for-updates are accepted, before and after the subcommand. The harness marks the update check as done, so no request is sent.
+command: [--check-for-updates, config, list, --no-check-for-updates]

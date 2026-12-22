@@ -1,0 +1,18 @@
+instance: https://dashboard.example.com
+default_token_lifetime: 90
+
+[https://prod.example.com]
+default_token_lifetime: 42
+workspace_id: 1
+url: https://prod.example.com
+token: cont****-****-****-*oken
+token_name: contract-test-token
+expiry: never
+
+[https://other.example.com]
+default_token_lifetime: 90
+workspace_id: 2
+url: https://other.example.com
+token: contr***-****-****-*****-other
+token_name: contract-test-token
+expiry: 2030-06-15T08:30:00Z

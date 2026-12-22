@@ -1,0 +1,2 @@
+# A legacy user config (version 1) with an api_url that ends with /v1: the instance shown is the dashboard URL, and a warning names the /v1 path.
+command: [config, list]

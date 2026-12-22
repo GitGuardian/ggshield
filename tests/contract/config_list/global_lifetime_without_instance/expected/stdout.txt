@@ -1,0 +1,2 @@
+instance: None
+default_token_lifetime: 90

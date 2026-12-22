@@ -1,0 +1,2 @@
+# Records current behavior that is not intended: an empty instance in the user config is shown as an empty string, not as null.
+command: [config, list, --json]

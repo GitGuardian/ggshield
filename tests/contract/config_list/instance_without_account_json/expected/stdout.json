@@ -1,0 +1,17 @@
+{
+  "global_values": {
+    "default_token_lifetime": null,
+    "instance": null
+  },
+  "instances": [
+    {
+      "default_token_lifetime": null,
+      "expiry": "not set",
+      "instance_name": "https://dashboard.example.com",
+      "token": "not set",
+      "token_name": "not set",
+      "url": "https://dashboard.example.com",
+      "workspace_id": "not set"
+    }
+  ]
+}

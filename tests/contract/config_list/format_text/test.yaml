@@ -1,0 +1,2 @@
+# --format text gives the text output.
+command: [config, list, --format, text]

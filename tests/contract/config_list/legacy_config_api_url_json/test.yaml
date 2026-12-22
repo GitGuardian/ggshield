@@ -1,0 +1,2 @@
+# With --json, the warning about the legacy format goes to stderr: stdout stays valid JSON.
+command: [config, list, --json]

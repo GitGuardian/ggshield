@@ -1,0 +1,4 @@
+# GITGUARDIAN_INSTANCE is not read: a value that is not a URL is not reported.
+command: [config, list]
+env:
+  GITGUARDIAN_INSTANCE: not-a-url

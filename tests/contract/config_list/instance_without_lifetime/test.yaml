@@ -1,0 +1,2 @@
+# No global lifetime, and an instance without a lifetime: the lifetime of the instance is shown as None.
+command: [config, list]

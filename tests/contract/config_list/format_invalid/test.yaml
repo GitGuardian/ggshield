@@ -1,0 +1,2 @@
+# --format sarif is not a format of config list: usage error.
+command: [config, list, --format, sarif]

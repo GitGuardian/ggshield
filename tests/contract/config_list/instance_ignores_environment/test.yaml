@@ -1,0 +1,5 @@
+# GITGUARDIAN_INSTANCE and GITGUARDIAN_API_URL are not shown: the instance is the one of the user config.
+command: [config, list]
+env:
+  GITGUARDIAN_INSTANCE: 'https://other.example.com'
+  GITGUARDIAN_API_URL: 'https://api.eu1.gitguardian.com'

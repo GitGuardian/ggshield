@@ -1,0 +1,2 @@
+# config list takes no argument: usage error.
+command: [config, list, unexpected-value]

@@ -1,0 +1,2 @@
+# The top-level --instance is not shown: the instance is the one of the user config.
+command: [--instance, 'https://other.example.com', config, list]

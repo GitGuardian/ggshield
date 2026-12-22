@@ -1,0 +1,3 @@
+version: 2
+instance: https://dashboard.example.com
+unknown_key: 1

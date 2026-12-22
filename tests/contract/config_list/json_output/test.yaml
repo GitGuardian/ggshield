@@ -1,0 +1,2 @@
+# The global values (instance of the user config, global lifetime of auth_config.yaml), then one block per instance of auth_config.yaml, in file order. The token is censored. An instance is named by its URL. An instance without a lifetime shows the global one. GITGUARDIAN_API_KEY, which the harness sets, is not shown. JSON output.
+command: [config, list, --json]

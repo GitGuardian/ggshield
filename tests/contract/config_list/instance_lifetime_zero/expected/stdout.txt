@@ -1,0 +1,10 @@
+instance: None
+default_token_lifetime: 90
+
+[https://dashboard.example.com]
+default_token_lifetime: 90
+workspace_id: 1
+url: https://dashboard.example.com
+token: cont****-****-****-*oken
+token_name: contract-test-token
+expiry: never
