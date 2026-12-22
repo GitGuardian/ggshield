@@ -1,6 +1,6 @@
-# On Windows, Python writes the file in text mode: \n becomes \r\n.
-# Recorded as is, on purpose: a port that writes \n changes this case.
-# Compared as bytes. Hand-written: recording does not run on Windows.
+# On Windows, the file is written as the API sent it: \n stays \n.
+# Python wrote it in text mode, with \r\n. Compared as bytes.
+# Hand-written: recording does not run on Windows.
 command:
   [
     honeytoken,
@@ -12,5 +12,5 @@ command:
     --language,
     ini,
   ]
-only_on_windows: Python writes the file in text mode on Windows
+only_on_windows: the line endings of a written file differ on Windows only
 record_api: false

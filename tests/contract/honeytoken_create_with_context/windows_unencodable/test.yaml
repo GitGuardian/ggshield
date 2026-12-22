@@ -1,9 +1,7 @@
-# On Windows, content the ANSI code page can't encode (→): the success
-# message is printed, then writing fails and an empty file is left (Python
-# fault, recorded on purpose: a port that writes UTF-8 changes this case).
-# Only the failure is checked: exit 1 (Python's traceback) or 128 (a
-# handled error), and the empty file. Hand-written: recording does not run
-# on Windows.
+# On Windows, content the ANSI code page can't encode (→) is written as
+# the API sent it, in UTF-8. Python failed after the success message and
+# left an empty file. Compared as bytes. Hand-written: recording does not
+# run on Windows.
 command:
   [
     honeytoken,
@@ -15,5 +13,5 @@ command:
     --language,
     ini,
   ]
-only_on_windows: Python writes the file in text mode with the ANSI code page on Windows
+only_on_windows: the encoding of a written file differs on Windows only
 record_api: false

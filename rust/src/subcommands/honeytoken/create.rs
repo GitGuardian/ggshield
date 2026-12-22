@@ -4,43 +4,25 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use clap::{ArgAction, ArgMatches, Args, ValueEnum};
+use clap::{ArgAction, ArgMatches, Args};
 use gg_fs::metadata;
 use gitguardian_api::api::v1::honeytoken::CreateHoneytoken;
-use gitguardian_api::error::ApiError;
-use gitguardian_api::http::StatusCode;
 use gitguardian_api::models::honeytoken::Honeytoken;
-use gitguardian_api::models::honeytoken::r#type::HoneytokenType;
-use gitguardian_client::Error as ClientError;
 
-use crate::cli::{CommandInfo, usage_error};
+use crate::cli::CommandInfo;
 use crate::config::Sources;
-use crate::error::{Cause, Error};
+use crate::error::Error;
 use crate::exit_code::{ExitCode, ExitCodePolicy, Failure};
 use crate::output::Output;
 use crate::subcommands::build_config_and_services;
+use crate::subcommands::honeytoken::{
+    TypeArg, creation_error, existing_file_problem, name_or_generated, output_usage_error,
+};
 use crate::telemetry::Telemetry;
-use crate::utils::{FileAccess, has_access, random_string};
-
-/// The characters of the random part of a generated name.
-const NAME_CHARACTERS: &[u8; 62] =
-    b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
-
-/// The number of random characters in a generated name.
-const NAME_RANDOM_LENGTH: usize = 8;
+use crate::utils::{FileAccess, has_access};
 
 /// The line break of the lines added to the `--output` file.
 const LINE_BREAK: &str = if cfg!(windows) { "\r\n" } else { "\n" };
-
-/// What the workspace and the token need when the API refuses the creation.
-const PERMISSIONS_HELP: [&str; 5] = [
-    "ggshield does not have permissions to create honeytokens on your workspace. Make sure \
-     that:",
-    "- the honeytoken module is enabled for your GitGuardian workspace,",
-    "- you have the necessary permissions as a user,",
-    "- the personal access token used by ggshield has the `honeytokens:write` scope.",
-    "To learn more, visit https://docs.gitguardian.com/honeytoken/getting-started.",
-];
 
 /// The options of `ggshield honeytoken create`.
 #[derive(Debug, Args)]
@@ -65,30 +47,6 @@ pub struct CreateArgs {
     help: Option<bool>,
 }
 
-/// The values of `--type`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
-enum TypeArg {
-    #[value(name = "AWS")]
-    Aws,
-}
-
-impl TypeArg {
-    /// The name of the type, as the API writes it.
-    fn as_str(self) -> &'static str {
-        match self {
-            Self::Aws => "AWS",
-        }
-    }
-}
-
-impl From<TypeArg> for HoneytokenType {
-    fn from(honeytoken_type: TypeArg) -> Self {
-        match honeytoken_type {
-            TypeArg::Aws => Self::Aws,
-        }
-    }
-}
-
 /// Runs `ggshield honeytoken create` and returns its exit code.
 pub fn run(
     args: CreateArgs,
@@ -108,13 +66,7 @@ fn run_command(
     if let Some(path) = &args.output {
         check_output_file(path)?;
     }
-    let name = match args.name {
-        Some(name) if !name.is_empty() => name,
-        _ => format!(
-            "ggshield-{}",
-            random_string(NAME_CHARACTERS, NAME_RANDOM_LENGTH)?
-        ),
-    };
+    let name = name_or_generated(args.name)?;
     let telemetry = Telemetry::new(command, &config);
     let client = services.api_client(&config, &telemetry).build()?;
     let request = CreateHoneytoken {
@@ -161,22 +113,13 @@ fn show_token(
 /// may not read or write, or a new file in a folder that is missing or not writable.
 fn check_output_file(path: &Path) -> Result<(), Error> {
     let problem = match metadata(path) {
-        Ok(metadata) if metadata.is_dir() => "is a directory",
-        Ok(_) if !has_access(path, FileAccess::Read) => "is not readable",
-        Ok(_) if !has_access(path, FileAccess::Write) => "is not writable",
-        Ok(_) => return Ok(()),
-        Err(_) => match folder_problem(path) {
-            Some(problem) => problem,
-            None => return Ok(()),
-        },
+        Ok(metadata) => existing_file_problem(path, &metadata),
+        Err(_) => folder_problem(path),
     };
-    Err(usage_error(
-        &["honeytoken", "create"],
-        format!(
-            "Invalid value for '-o' / '--output': File '{}' {problem}.",
-            path.display()
-        ),
-    ))
+    match problem {
+        Some(problem) => Err(output_usage_error("create", path, problem)),
+        None => Ok(()),
+    }
 }
 
 /// Returns what prevents creating the file `path` in its folder, if anything.
@@ -193,28 +136,6 @@ fn folder_problem(path: &Path) -> Option<&'static str> {
         Some("is in a folder that is not writable")
     } else {
         None
-    }
-}
-
-/// Returns the error of a failed creation, with the permissions help for a refusal
-/// that is not about the IP allowlist.
-fn creation_error(error: ClientError) -> Error {
-    match error {
-        ClientError::Api(error @ ApiError::Status { status, .. }) => {
-            let detail = error.detail().unwrap_or_default().into_owned();
-            let refused = status == StatusCode::FORBIDDEN && !detail.contains("allowlist");
-            let mut error = Error::from(Cause::ApiClient(ClientError::Api(ApiError::Status {
-                status,
-                detail,
-            })));
-            if refused {
-                for line in PERMISSIONS_HELP {
-                    error = error.context(line);
-                }
-            }
-            error
-        }
-        error => Cause::ApiClient(error).into(),
     }
 }
 

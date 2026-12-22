@@ -1,0 +1,14 @@
+calls:
+- request:
+    method: POST
+    uri: /v1/honeytokens/with-context
+    headers:
+      Authorization: Token {{api_key}}
+      User-Agent: '*'
+      Content-Type: application/json
+    body: '{"name": "contract-honeytoken", "type": "AWS", "description": null, "project_extensions": "", "filename": null, "language": "python"}'
+  response:
+    status: 200
+    headers:
+      Content-Type: application/json
+    body: '{"content": "import boto3\n\n\nAWS_ACCESS_KEY_ID = \"contract-test-access-key-id\"\nAWS_SECRET_ACCESS_KEY = \"contract-test-secret-access-key\"\n\n\ndef get_client():\n    return boto3.client(\n        \"s3\",\n        aws_access_key_id=AWS_ACCESS_KEY_ID,\n        aws_secret_access_key=AWS_SECRET_ACCESS_KEY,\n    )\n", "filename": "aws_config.py", "language": "python", "suggested_commit_message": "Add AWS configuration", "honeytoken_id": "d45a123f-b15d-4fea-abf6-ff2a8479de5b", "gitguardian_url": "https://gitguardian:8443/workspace/1/honeytokens/d45a123f-b15d-4fea-abf6-ff2a8479de5b"}'

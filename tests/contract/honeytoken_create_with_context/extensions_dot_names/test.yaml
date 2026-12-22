@@ -1,0 +1,9 @@
+# Suffixes as Python 3.14 reads them: `notes.` has the suffix `.`, and
+# `..env` has none, as the dots that start a name are not counted.
+# `notes.` is a link to a.py: Windows refuses a name that ends with a dot.
+command:
+  [honeytoken, create-with-context, --type, AWS, --name, contract-honeytoken]
+setup:
+  - [ln, -s, a.py, notes.]
+skip_on_windows: Windows refuses a file name that ends with a dot
+record_api: false
