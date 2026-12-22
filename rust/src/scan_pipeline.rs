@@ -6,7 +6,8 @@
 //! handlers: the one that shows progress, the one that updates `.cache_ggshield` and
 //! the one that writes the report in the format of the config.
 //! `read_only_output_handlers` returns them for a scan that does not write
-//! `.cache_ggshield`.
+//! `.cache_ggshield`. `gitlab_webui_output_handlers` returns them with the report
+//! for the web UI of GitLab in place of the report in the output format.
 
 #![allow(dead_code, reason = "some items have no user until more commands scan")]
 
@@ -24,7 +25,9 @@ pub use config::{
     AiHookFailurePolicy, DEFAULT_IGNORED_PATHS, IgnoredMatch, OutputFormat, SecretScanConfig,
 };
 pub use exclusions::Exclusions;
-pub use output_handler::{OutputHandler, output_handlers, read_only_output_handlers};
+pub use output_handler::{
+    OutputHandler, gitlab_webui_output_handlers, output_handlers, read_only_output_handlers,
+};
 pub use pipeline::{Pipeline, Summary};
 pub use scan_cache::ScanCache;
 pub use scan_input::{InputItem, ScanInput, SubScan};

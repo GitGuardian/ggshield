@@ -1,0 +1,2 @@
+Error: ggshield could not read the input: invalid literal for int() with base 10: '1_0'
+  GIT_PUSH_OPTION_COUNT must be the number of push options, as git sets it.

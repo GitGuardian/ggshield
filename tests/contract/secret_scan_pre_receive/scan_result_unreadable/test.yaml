@@ -1,7 +1,7 @@
-# The scan result is JSON sent as text/plain: the command says it cannot read
-# it, and rejects the push.
+# The scan result is JSON sent as text/plain. Python checks the content type:
+# it says it cannot read the result, and rejects the push. Rust reads the
+# result, reports the secret, and rejects the push.
 # GITGUARDIAN_TIMEOUT=0: the scan must not depend on the speed of the machine.
-# stdout is blank: Python prints a blank line before the error.
 setup:
   - [git, init, -q]
   - [git, add, notes.txt]

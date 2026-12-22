@@ -1,13 +1,15 @@
 //! The commits of a git repository, as the input of a secret scan, and what the
 //! scans of git content share.
 
+use std::io::{self, ErrorKind, Read, stdin};
 use std::mem::take;
 
 use gg_fs::has_binary_extension;
 use serde::Serialize;
+use tracing::debug;
 
 use crate::config::{Setting, Sources};
-use crate::error::Error;
+use crate::error::{Cause, Error};
 use crate::git::{
     FilePatch, GitError, MAX_FILES_PER_GIT_COMMAND, PatchEntry, PatchFileInfo, Repository,
     parse_patch, simplify_remote_url,
@@ -22,6 +24,47 @@ pub const EMPTY_SHA: &str = "0000000000000000000000000000000000000000";
 
 /// The SHA of the empty tree.
 pub const EMPTY_TREE: &str = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+
+/// Returns the fields of the first line of stdin, where git writes the refs of a
+/// push for a hook, split at whitespace, or `None` without input. Bytes that are
+/// not UTF-8, which git allows in a ref name, are replaced. Fails if the line has
+/// fewer than `count` fields, with `format`, which says what the line must hold, as
+/// the context of the error.
+pub fn hook_input_fields(count: usize, format: &str) -> Result<Option<Vec<String>>, Error> {
+    let mut input = Vec::new();
+    stdin()
+        .read_to_end(&mut input)
+        .map_err(|error| Error::from(Cause::Input(error)))?;
+    first_line_fields(&input, count, format)
+}
+
+/// Returns the fields of the first line of `input`, as `hook_input_fields` does.
+fn first_line_fields(
+    input: &[u8],
+    count: usize,
+    format: &str,
+) -> Result<Option<Vec<String>>, Error> {
+    let input = String::from_utf8_lossy(input);
+    debug!(%input, "hook input");
+    let Some(line) = input.trim().lines().next() else {
+        return Ok(None);
+    };
+    let fields: Vec<String> = line.split_whitespace().map(str::to_owned).collect();
+    if fields.len() < count {
+        let message = format!(
+            "not enough values to unpack (expected {count}, got {})",
+            fields.len()
+        );
+        return Err(invalid_hook_input(message).context(format));
+    }
+    Ok(Some(fields))
+}
+
+/// Returns the error for input from git that a hook cannot read, with `message`
+/// as its detail.
+pub fn invalid_hook_input(message: String) -> Error {
+    Cause::Input(io::Error::new(ErrorKind::InvalidData, message)).into()
+}
 
 /// Returns the commits of `range`, oldest first: at most the newest `max_count`
 /// commits, unless the range starts with a commit without parent.
@@ -184,13 +227,33 @@ impl<'command> CommitRange<'command> {
         machine_hostname: Option<String>,
         sources: &Sources,
     ) -> Result<Self, Error> {
-        Ok(Self {
+        let metadata = RepositoryMetadata::new(mode, repository, machine_hostname, sources)?;
+        Ok(Self::from_metadata(
             repository,
             exclusions,
             commits,
             max_docs_per_commit,
-            metadata: RepositoryMetadata::new(mode, repository, machine_hostname, sources)?,
-        })
+            metadata,
+        ))
+    }
+
+    /// Returns the input of `commits` in `repository`, as `new` does, with
+    /// `metadata` in the scan requests. It serves a scan that runs where `Sources`
+    /// are not available.
+    pub fn from_metadata(
+        repository: &'command Repository<'command>,
+        exclusions: &'command Exclusions,
+        commits: Vec<String>,
+        max_docs_per_commit: usize,
+        metadata: RepositoryMetadata,
+    ) -> Self {
+        Self {
+            repository,
+            exclusions,
+            commits,
+            max_docs_per_commit,
+            metadata,
+        }
     }
 
     /// Returns the input with `ci_mode`, the CI that runs the scan, in the scan
@@ -274,6 +337,32 @@ impl ScanInput for CommitRange<'_> {
 mod tests {
     use super::*;
     use crate::git::FileMode;
+
+    /// GIVEN the stdin of a hook whose ref name is not UTF-8
+    /// WHEN its fields are read
+    /// THEN the commits are returned.
+    #[test]
+    fn a_ref_name_that_is_not_utf8_is_read() {
+        let input = b"0000000000000000000000000000000000000000 059f25fb refs/heads/caf\xe9\n";
+
+        let fields = first_line_fields(input, 3, "format").expect("fields");
+
+        let fields = fields.expect("a line");
+        assert_eq!(fields[0], "0000000000000000000000000000000000000000");
+        assert_eq!(fields[1], "059f25fb");
+    }
+
+    /// GIVEN an empty stdin
+    /// WHEN its fields are read
+    /// THEN there is no line.
+    #[test]
+    fn an_empty_input_has_no_line() {
+        assert!(
+            first_line_fields(b"  \n", 3, "format")
+                .expect("fields")
+                .is_none()
+        );
+    }
 
     /// GIVEN the files of a commit, one of them renamed, with one path more than
     /// one git command takes

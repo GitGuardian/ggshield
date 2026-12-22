@@ -66,6 +66,11 @@ const DEFAULT_PRE_COMMIT_MESSAGE: &str =
 /// for an instance that sets none.
 const DEFAULT_PRE_PUSH_MESSAGE: &str = include_str!("templates/default_pre_push_remediation.in");
 
+/// The message that tells how to remediate a secret found by the pre-receive hook,
+/// for an instance that sets none.
+const DEFAULT_PRE_RECEIVE_MESSAGE: &str =
+    include_str!("templates/default_pre_receive_remediation.in");
+
 impl RemediationMessages {
     /// Returns the message that tells how to remediate a secret found by the
     /// pre-commit hook.
@@ -81,6 +86,14 @@ impl RemediationMessages {
         self.pre_push
             .as_deref()
             .unwrap_or_else(|| DEFAULT_PRE_PUSH_MESSAGE.trim_end_matches('\n'))
+    }
+
+    /// Returns the message that tells how to remediate a secret found by the
+    /// pre-receive hook.
+    pub fn pre_receive(&self) -> &str {
+        self.pre_receive
+            .as_deref()
+            .unwrap_or_else(|| DEFAULT_PRE_RECEIVE_MESSAGE.trim_end_matches('\n'))
     }
 }
 
@@ -127,7 +140,7 @@ struct Entry {
 /// file and the format of the Python ggshield, so that both share their checks.
 ///
 /// Errors are logged only: a failed load is a miss, and a failed store is dropped.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct AuthCheckCache {
     /// The cache file.
     path: PathBuf,

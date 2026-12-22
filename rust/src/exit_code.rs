@@ -112,6 +112,11 @@ impl ExitCodePolicy {
         }
     }
 
+    /// Whether `error` leads to the exit code of an unavailable server.
+    pub fn is_server_unavailable(error: &Error) -> bool {
+        Self::exit_code_of(error) == ExitCode::ServerUnavailable
+    }
+
     /// Returns the exit code that the cause of `error` leads to.
     ///
     /// Several scan failures lead to the exit code of the first one that is not a server

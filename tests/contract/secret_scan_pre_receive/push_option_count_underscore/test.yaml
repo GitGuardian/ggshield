@@ -1,0 +1,17 @@
+# GIT_PUSH_OPTION_COUNT holds an underscore: the command fails.
+# GITGUARDIAN_TIMEOUT=0: the result must not depend on the speed of the machine.
+# Recorded with Rust, which refuses the value and exits with code 128. Python's
+# int() reads it as 10, finds no breakglass option and scans the push.
+setup:
+  - [git, init, -q]
+  - [git, add, notes.txt]
+  - [git, commit, -q, -m, base]
+  - [git, checkout, -q, --detach]
+  - [git, add, config.env]
+  - [git, commit, -q, -m, add config]
+env:
+  GIT_PUSH_OPTION_COUNT: '1_0'
+  GITGUARDIAN_TIMEOUT: '0'
+command: [secret, scan, pre-receive]
+stdin: |
+  6eaad3d9b1268c8baa4ae402594ddd467d48f700 059f25fbc8057f313711cf6cdd42666ffcab77a9 refs/heads/main

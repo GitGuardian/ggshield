@@ -1,0 +1,18 @@
+# The folder of the hook holds a .cache_ggshield that is not valid JSON. The
+# command does not read it: the scan finishes, the push is rejected, and the file
+# is added to .gitignore.
+# GITGUARDIAN_TIMEOUT=0: the result must not depend on the speed of the machine.
+# Recorded with Rust. Python reads the file when the scan starts and fails with a
+# parsing error and exit code 128.
+setup:
+  - [git, init, -q]
+  - [git, add, notes.txt]
+  - [git, commit, -q, -m, base]
+  - [git, checkout, -q, --detach]
+  - [git, add, config.env]
+  - [git, commit, -q, -m, add config]
+env:
+  GITGUARDIAN_TIMEOUT: '0'
+command: [secret, scan, pre-receive]
+stdin: |
+  6eaad3d9b1268c8baa4ae402594ddd467d48f700 059f25fbc8057f313711cf6cdd42666ffcab77a9 refs/heads/main

@@ -1,19 +1,17 @@
 //! `ggshield secret scan pre-push`: scans the commits that a push sends, as a
 //! pre-push hook.
-use std::io::{self, ErrorKind, Read, stdin};
-
 use clap::Args;
 use tracing::debug;
 
 use crate::cli::CommandInfo;
 use crate::config::{Config, Setting, Sources};
-use crate::error::{Cause, Error};
+use crate::error::Error;
 use crate::git::{GitError, Repository};
 use crate::scan_pipeline::{ApiScanner, Exclusions, Pipeline, Scanner, Summary, output_handlers};
 use crate::services::Services;
 use crate::subcommands::git;
 use crate::subcommands::secret::scan::commit_range::{
-    CommitRange, EMPTY_SHA, EMPTY_TREE, commit_list,
+    CommitRange, EMPTY_SHA, EMPTY_TREE, commit_list, hook_input_fields,
 };
 use crate::subcommands::secret::scan::config::{
     CommitHookConfig, FailOnServerErrorArgs, SecretScanArgs,
@@ -34,6 +32,10 @@ following command:
 
     ggshield install -m local -t pre-push -f
 ";
+
+/// What the first line of stdin must hold.
+const INPUT_FORMAT: &str = "The first line of stdin must be `<local ref> <local sha> <remote ref> \
+<remote sha>`, as git writes it for a pre-push hook.";
 
 /// The remote that a hook without arguments pushes to.
 const DEFAULT_REMOTE: &str = "origin";
@@ -80,10 +82,8 @@ pub fn run(
 ) -> Result<Summary, Error> {
     // Read before `SKIP`, so that an invalid setting fails a skipped hook too.
     let git = git(sources)?;
-    let CommitHookConfig {
-        max_commits,
-        max_docs_per_commit,
-    } = CommitHookConfig::new(sources)?;
+    let hook_config = CommitHookConfig::new(sources)?;
+    let max_commits = hook_config.max_commits;
     let mut secret_scan_config = secret_scan_args.into_config(sources, config)?;
     secret_scan_config.fail_on_server_error = fail_on_server_error;
     let exclusions = Exclusions::new(secret_scan_config.ignored_paths.iter().map(String::as_str))?;
@@ -118,7 +118,7 @@ pub fn run(
     };
 
     let (before, range) = scanned_range(ui, &remote, &local, max_commits);
-    let mut commits = commit_list(
+    let commits = commit_list(
         &repository,
         &range,
         usize::try_from(max_commits.saturating_add(1)).ok(),
@@ -127,20 +127,14 @@ pub fn run(
         warn_no_commits(ui, &before, &local);
         return Ok(Summary::default());
     }
-    let count = commits.len();
-    if i64::try_from(count).map_or(true, |count| count > max_commits) {
-        ui.info(format_args!(
-            "Too many commits. Scanning last {max_commits} commits\n"
-        ));
-        commits.drain(..oldest_dropped(count, max_commits));
-    }
+    let commits = hook_config.newest_commits(commits, ui);
     ui.verbose(format_args!("Commits to scan: {}", commits.len()));
 
     let input = CommitRange::new(
         &repository,
         &exclusions,
         commits,
-        max_docs_per_commit,
+        hook_config.max_docs_per_commit,
         "pre_push",
         machine_hostname(sources)?,
         sources,
@@ -203,35 +197,15 @@ fn pushed_refs(
 /// `<local ref> <local sha> <remote ref> <remote sha>`. Without input, there is
 /// nothing to push, and both are `EMPTY_SHA`.
 fn stdin_refs(remote_name: String) -> Result<PushedRefs, Error> {
-    let mut input = String::new();
-    stdin()
-        .read_to_string(&mut input)
-        .map_err(|error| Error::from(Cause::Input(error)))?;
-    debug!(%input, "pre-push input");
-    let Some(line) = input.trim().lines().next() else {
+    let Some(fields) = hook_input_fields(4, INPUT_FORMAT)? else {
         return Ok(PushedRefs {
             local: EMPTY_SHA.to_string(),
             remote: EMPTY_SHA.to_string(),
             remote_name: Some(remote_name),
         });
     };
-    let fields: Vec<&str> = line.split_whitespace().collect();
-    if fields.len() < 4 {
-        let message = format!(
-            "not enough values to unpack (expected 4, got {})",
-            fields.len()
-        );
-        return Err(Error::from(Cause::Input(io::Error::new(
-            ErrorKind::InvalidData,
-            message,
-        )))
-        .context(
-            "The first line of stdin must be `<local ref> <local sha> <remote ref> <remote \
-                 sha>`, as git writes it for a pre-push hook.",
-        ));
-    }
     Ok(PushedRefs {
-        local: fields[1].to_string(),
+        local: fields[1].clone(),
         remote: fields[3..].join(" "),
         remote_name: Some(remote_name),
     })
@@ -274,43 +248,10 @@ fn scanned_range(ui: &Ui, remote: &str, local: &str, max_commits: i64) -> (Strin
     }
 }
 
-/// Returns how many of the oldest of `count` commits are not scanned, as the
-/// Python slice `commits[-max_commits:]` gives it: all but the newest
-/// `max_commits`, none for 0, and `-max_commits` for a negative value.
-fn oldest_dropped(count: usize, max_commits: i64) -> usize {
-    match usize::try_from(max_commits) {
-        Ok(0) => 0,
-        Ok(kept) => count.saturating_sub(kept),
-        Err(_) => {
-            usize::try_from(max_commits.unsigned_abs()).map_or(count, |dropped| dropped.min(count))
-        }
-    }
-}
-
 /// Warns that git listed no commit between `before` and `after`, so the hook
 /// scans nothing.
 fn warn_no_commits(ui: &Ui, before: &str, after: &str) {
     ui.warning(format_args!(
         "Unable to get commit range.\n  before: {before}\n  after: {after}\nSkipping pre-push hook\n"
     ));
-}
-
-#[cfg(test)]
-mod tests {
-    use yare::parameterized;
-
-    use super::*;
-
-    /// GIVEN more commits than `max_commits_for_hook` allows
-    /// WHEN the oldest commits are dropped
-    /// THEN the count follows the Python slice `commits[-max_commits:]`.
-    #[parameterized(
-        newest_kept = { 5, 3, 2 },
-        zero_keeps_all = { 1, 0, 0 },
-        negative_drops_oldest = { 5, -2, 2 },
-        negative_beyond_count = { 1, -3, 1 },
-    )]
-    fn the_oldest_commits_are_dropped(count: usize, max_commits: i64, expected: usize) {
-        assert_eq!(oldest_dropped(count, max_commits), expected);
-    }
 }

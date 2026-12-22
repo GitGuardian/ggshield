@@ -1,0 +1,17 @@
+# GITGUARDIAN_TIMEOUT is infinite: the command says so and uses 4.5 seconds. The
+# scan finishes and the push is rejected.
+# Recorded with Rust. Python crashes with a traceback and exit code 1 when it
+# waits for its scan process.
+setup:
+  - [git, init, -q]
+  - [git, add, notes.txt]
+  - [git, commit, -q, -m, base]
+  - [git, checkout, -q, --detach]
+  - [git, add, config.env]
+  - [git, commit, -q, -m, add config]
+env:
+  GITGUARDIAN_TIMEOUT: inf
+command: [secret, scan, pre-receive]
+skip_on_windows: the scan can take longer than the 4.5 s default on a loaded Windows runner
+stdin: |
+  6eaad3d9b1268c8baa4ae402594ddd467d48f700 059f25fbc8057f313711cf6cdd42666ffcab77a9 refs/heads/main

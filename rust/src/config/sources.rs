@@ -213,6 +213,16 @@ impl Sources {
         Ok(parameter)
     }
 
+    /// Returns the value of the variable `name`, from `.env`, or else from the
+    /// process environment, without parsing it. It reads a variable whose name is
+    /// built at run time, such as `GIT_PUSH_OPTION_<n>`.
+    pub fn variable(&self, name: &str) -> Option<&str> {
+        self.dot_env
+            .as_ref()
+            .and_then(|dot_env| dot_env.get(name))
+            .or_else(|| self.process.get(name))
+    }
+
     pub fn list<T: DeserializeOwned>(
         &self,
         key: &'static str,

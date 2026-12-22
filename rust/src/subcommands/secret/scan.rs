@@ -5,6 +5,7 @@ pub mod config;
 pub mod docset;
 pub mod pre_commit;
 pub mod pre_push;
+pub mod pre_receive;
 
 use clap::{ArgMatches, Args, Subcommand};
 
@@ -18,6 +19,7 @@ use crate::subcommands::secret::scan::config::SecretScanArgs;
 use crate::subcommands::secret::scan::docset::SecretScanDocsetArgs;
 use crate::subcommands::secret::scan::pre_commit::SecretScanPreCommitArgs;
 use crate::subcommands::secret::scan::pre_push::SecretScanPrePushArgs;
+use crate::subcommands::secret::scan::pre_receive::SecretScanPreReceiveArgs;
 use crate::ui::Ui;
 
 /// The hooks of the pre-commit framework that the `SKIP` variable can name to skip
@@ -46,6 +48,7 @@ pub enum SecretScanSubcommand {
     Docset(SecretScanDocsetArgs),
     PreCommit(SecretScanPreCommitArgs),
     PrePush(SecretScanPrePushArgs),
+    PreReceive(SecretScanPreReceiveArgs),
 }
 
 /// Runs a secret scan command and applies the exit code policy of the command to
@@ -66,6 +69,9 @@ pub fn run(
             args.fail_on_server_error.exit_code_policy(&sources)
         }
         SecretScanSubcommand::PrePush(args) => args.fail_on_server_error.exit_code_policy(&sources),
+        SecretScanSubcommand::PreReceive(args) => {
+            args.fail_on_server_error.exit_code_policy(&sources)
+        }
     };
     let policy = match policy {
         Ok(policy) => policy,
@@ -117,6 +123,15 @@ fn run_command(
             fail_on_server_error,
         ),
         SecretScanSubcommand::PrePush(args) => pre_push::run(
+            args,
+            scan_args,
+            sources,
+            config,
+            &services,
+            command_info,
+            fail_on_server_error,
+        ),
+        SecretScanSubcommand::PreReceive(args) => pre_receive::run(
             args,
             scan_args,
             sources,

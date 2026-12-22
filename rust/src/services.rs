@@ -100,6 +100,7 @@ impl Services {
             token: None,
             required_scopes: &[],
             retry_policy: retry_policy(),
+            check_retry_policy: retry_policy(),
             follow_redirects: true,
         }
     }
@@ -168,6 +169,8 @@ pub struct ApiClientBuilder<'a> {
     token: Option<&'a str>,
     required_scopes: &'a [ApiTokenScope],
     retry_policy: RetryPolicy,
+    /// The retry policy of the requests that check the token.
+    check_retry_policy: RetryPolicy,
     follow_redirects: bool,
 }
 
@@ -200,6 +203,20 @@ impl<'a> ApiClientBuilder<'a> {
         self
     }
 
+    /// Retries a request once and at once after a 502, 503 or 504 status or a
+    /// failed connection, the requests that check the token included, for a command
+    /// that has little time to answer.
+    pub fn single_retry(mut self) -> Self {
+        let policy = RetryPolicy::new(1).with_statuses([
+            StatusCode::BAD_GATEWAY,
+            StatusCode::SERVICE_UNAVAILABLE,
+            StatusCode::GATEWAY_TIMEOUT,
+        ]);
+        self.retry_policy = policy.clone();
+        self.check_retry_policy = policy;
+        self
+    }
+
     /// Returns a redirect as a response instead of following it.
     pub fn without_redirects(mut self) -> Self {
         self.follow_redirects = false;
@@ -225,92 +242,31 @@ impl<'a> ApiClientBuilder<'a> {
 
     /// Returns the client after checking its token. Fails if the API rejects the
     /// token, a required scope is missing or the metadata of the instance cannot be
-    /// fetched.
-    ///
-    /// A successful check of the user's token is kept for five minutes, with the
-    /// metadata of the instance. While it is valid, the API is not asked again.
-    /// Otherwise the token and the metadata are requested at the same time.
+    /// fetched. A successful check of the user's token is kept for five minutes,
+    /// with the metadata of the instance.
     pub fn check(self) -> Result<ApiClient, Error> {
+        self.deferred_check()?.run()
+    }
+
+    /// Reads the token and returns the check of the token, to run later, in
+    /// another thread if needed. Fails if no token is available.
+    pub fn deferred_check(self) -> Result<TokenCheck, Error> {
         let (client, token) = self.client()?;
-        let api_url = ApiUrl::from(self.instance.clone());
-        let required_scopes = self.required_scopes;
-
-        let cache_key = CacheKey::new(&[&api_url.to_string(), &token]);
-        let auth_check_cache = self
-            .services
-            .auth_check_cache
-            .as_ref()
-            .filter(|_| self.token.is_none());
-        let cached = auth_check_cache.and_then(|cache| cache.load(&cache_key));
-        let required: Vec<String> = required_scopes.iter().map(ToString::to_string).collect();
-        if let Some(check) = &cached
-            && (required.is_empty()
-                || check
-                    .scopes
-                    .as_ref()
-                    .is_some_and(|scopes| required.iter().all(|scope| scopes.contains(scope))))
-        {
-            return Ok(ApiClient {
-                client: client.with_retry_policy(self.retry_policy),
-                api_url,
-                token,
-                check: check.clone(),
-            });
-        }
-
-        let token_call = WithVersions(RetrieveCurrentApiToken);
-        let (token_response, metadata) = match &cached {
-            Some(_) => (client.send(&token_call), None),
-            None => thread::scope(|scope| {
-                let metadata = scope.spawn(|| client.send(&RetrieveMetadata));
-                let token_response = client.send(&token_call);
-                let metadata = metadata.join().unwrap_or_else(|panic| resume_unwind(panic));
-                (token_response, Some(metadata))
-            }),
-        };
-        let metadata = metadata.transpose().map_err(metadata_failure)?;
-        let (current_token, versions) = token_response?;
-        let current_token = current_token.map_err(|error| {
-            let error = Error::from(ClientError::Api(error));
-            match error.is_unauthorized() {
-                true => error.context("Invalid GitGuardian API key."),
-                false => error,
-            }
-        })?;
-        let missing_scopes: Vec<ApiTokenScope> = required_scopes
-            .iter()
-            .filter(|scope| !current_token.scopes.contains(scope))
-            .cloned()
-            .collect();
-        if !missing_scopes.is_empty() {
-            return Err(Cause::MissingScopes(missing_scopes).into());
-        }
-
-        let instance_check = cached.or_else(|| metadata.as_ref().map(AuthCheck::from));
-        let mut scopes: Vec<String> = current_token
-            .scopes
-            .iter()
-            .map(ToString::to_string)
-            .collect();
-        scopes.sort();
-        let check = AuthCheck {
-            scopes: Some(scopes),
-            secrets_engine_version: versions.secrets_engine_version,
-            ..instance_check.unwrap_or_default()
-        };
-        if let Some(cache) = auth_check_cache {
-            cache.store(&cache_key, &check);
-        }
-
-        Ok(ApiClient {
-            client: client.with_retry_policy(self.retry_policy),
-            api_url,
+        Ok(TokenCheck {
+            client,
             token,
-            check,
+            api_url: ApiUrl::from(self.instance.clone()),
+            required_scopes: self.required_scopes.to_vec(),
+            auth_check_cache: self
+                .services
+                .auth_check_cache
+                .clone()
+                .filter(|_| self.token.is_none()),
+            retry_policy: self.retry_policy,
         })
     }
 
-    /// Returns a client with the default retry policy, and the token it sends. The
+    /// Returns a client with the retry policy of the check, and the token it sends. The
     /// headers of a machine token from the credential store carry its machine ID.
     fn client(&self) -> Result<(Client, String), Error> {
         let (token, telemetry) = match self.token {
@@ -343,8 +299,113 @@ impl<'a> ApiClientBuilder<'a> {
                 self.config.api_timeout.value().duration(),
             )?,
         };
-        let client = Client::with_agent(api_config, agent).with_retry_policy(retry_policy());
+        let client = Client::with_agent(api_config, agent)
+            .with_retry_policy(self.check_retry_policy.clone());
         Ok((client, token))
+    }
+}
+
+/// A check of a token, with the client that sends the check requests. It owns
+/// what it needs, so that it can run in another thread.
+#[must_use]
+pub struct TokenCheck {
+    client: Client,
+    token: String,
+    api_url: ApiUrl,
+    required_scopes: Vec<ApiTokenScope>,
+    /// The cache of the checks. `None` for a token that the command already has.
+    auth_check_cache: Option<AuthCheckCache>,
+    /// The retry policy of the client returned after the check.
+    retry_policy: RetryPolicy,
+}
+
+impl TokenCheck {
+    /// Checks the token and returns the client. Fails if the API rejects the
+    /// token, a required scope is missing or the metadata of the instance cannot be
+    /// fetched.
+    ///
+    /// A successful check of the user's token is kept for five minutes, with the
+    /// metadata of the instance. While it is valid, the API is not asked again.
+    /// Panics if the request for the metadata panics.
+    pub fn run(self) -> Result<ApiClient, Error> {
+        let Self {
+            client,
+            token,
+            api_url,
+            required_scopes,
+            auth_check_cache,
+            retry_policy,
+        } = self;
+
+        let cache_key = CacheKey::new(&[&api_url.to_string(), &token]);
+        let auth_check_cache = auth_check_cache.as_ref();
+        let cached = auth_check_cache.and_then(|cache| cache.load(&cache_key));
+        let required: Vec<String> = required_scopes.iter().map(ToString::to_string).collect();
+        if let Some(check) = &cached
+            && (required.is_empty()
+                || check
+                    .scopes
+                    .as_ref()
+                    .is_some_and(|scopes| required.iter().all(|scope| scopes.contains(scope))))
+        {
+            return Ok(ApiClient {
+                client: client.with_retry_policy(retry_policy),
+                api_url,
+                token,
+                check: check.clone(),
+            });
+        }
+
+        let token_call = WithVersions(RetrieveCurrentApiToken);
+        let (token_response, metadata) = match &cached {
+            Some(_) => (client.send(&token_call), None),
+            None => thread::scope(|scope| {
+                let metadata = scope.spawn(|| client.send(&RetrieveMetadata));
+                let token_response = client.send(&token_call);
+                let metadata = metadata.join().unwrap_or_else(|panic| resume_unwind(panic));
+                (token_response, Some(metadata))
+            }),
+        };
+        let metadata = metadata.transpose().map_err(metadata_failure)?;
+        let (current_token, versions) = token_response?;
+        let current_token = current_token.map_err(|error| {
+            let error = Error::from(ClientError::Api(error));
+            match error.is_unauthorized() {
+                true => error.context("Invalid GitGuardian API key."),
+                false => error,
+            }
+        })?;
+        let missing_scopes: Vec<ApiTokenScope> = required_scopes
+            .iter()
+            .filter(|scope| !current_token.scopes.contains(*scope))
+            .cloned()
+            .collect();
+        if !missing_scopes.is_empty() {
+            return Err(Cause::MissingScopes(missing_scopes).into());
+        }
+
+        let instance_check = cached.or_else(|| metadata.as_ref().map(AuthCheck::from));
+        let mut scopes: Vec<String> = current_token
+            .scopes
+            .iter()
+            .map(ToString::to_string)
+            .collect();
+        scopes.sort();
+        let check = AuthCheck {
+            scopes: Some(scopes),
+            secrets_engine_version: versions.secrets_engine_version,
+            ..instance_check.unwrap_or_default()
+        };
+        if let Some(cache) = auth_check_cache {
+            cache.store(&cache_key, &check);
+        }
+
+        Ok(ApiClient {
+            client: client.with_retry_policy(retry_policy),
+            api_url,
+            token,
+            check,
+        })
     }
 }
 

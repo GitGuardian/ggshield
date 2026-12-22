@@ -14,9 +14,10 @@ remote:    Secret SHA: 00a48f033f342801618d08ab70903e7a44872edb27ef643acce698ddc
 remote:    Secret found in vault: No        
 remote:    Detector documentation: https://docs.gitguardian.com/secrets-detection/secrets-detection-engine/detectors/generics/generic_high_entropy_secret        
 remote: 
-remote:     | @@ -0,0 +1 @@        
-remote:   1 | +GITHUB_CLIENT_SECRET=7dfc7a8**************************99def9a        
-remote:                             |________________apikey________________|        
+remote:  |        
+remote:  |     | @@ -0,0 +1 @@        
+remote:  |   1 | +GITHUB_CLIENT_SECRET=7dfc7a8**************************99def9a        
+remote:  |                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ apikey        
 remote: 
 remote: > How to remediate        
 remote: 

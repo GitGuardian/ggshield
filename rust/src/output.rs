@@ -1,11 +1,12 @@
-//! The result of a command, written to stdout or to a file.
+//! The result of a command, written to stdout, to a file, or to stderr for a
+//! program that reads it there.
 //!
 //! Messages for the person who runs the command are not results. They go to stderr
 //! through [`crate::ui`].
 
 use std::env;
 use std::fs::OpenOptions;
-use std::io::{ErrorKind, Write, stdout};
+use std::io::{ErrorKind, Write, stderr, stdout};
 use std::path::{Path, PathBuf};
 
 use anstream::AutoStream;
@@ -67,6 +68,8 @@ enum Target {
     Replace(PathBuf),
     /// A file that the result is added to.
     Append(PathBuf),
+    /// For a result that a program reads from stderr, such as a git server.
+    Stderr,
 }
 
 impl Output {
@@ -88,9 +91,16 @@ impl Output {
         }
     }
 
-    /// Writes `text`. Colors are left out of a file and of a stdout that is not a
-    /// terminal. Text added to a file is written as given, without a line break
-    /// before it. A stdout closed by its reader is not an error.
+    /// Returns the output to stderr.
+    pub fn stderr() -> Self {
+        Self {
+            target: Target::Stderr,
+        }
+    }
+
+    /// Writes `text`. Colors are left out of a file and of a stdout or stderr that
+    /// is not a terminal. Text added to a file is written as given, without a line
+    /// break before it. A stdout or stderr closed by its reader is not an error.
     pub fn text(&self, text: &str) -> Result<(), Error> {
         match &self.target {
             Target::Replace(path) => {
@@ -108,15 +118,8 @@ impl Output {
                         .context(format!("Could not write to {}.", path.display())));
                 }
             }
-            Target::Stdout => {
-                let mut stdout = AutoStream::auto(stdout());
-                match writeln!(stdout, "{text}").and_then(|()| stdout.flush()) {
-                    Err(error) if error.kind() != ErrorKind::BrokenPipe => {
-                        return Err(Cause::Output(error).into());
-                    }
-                    _ => {}
-                }
-            }
+            Target::Stdout => write_line(AutoStream::auto(stdout()), text)?,
+            Target::Stderr => write_line(AutoStream::auto(stderr()), text)?,
         }
         Ok(())
     }
@@ -125,6 +128,15 @@ impl Output {
     pub fn json(&self, value: &impl Serialize) -> Result<(), Error> {
         let text = serde_json::to_string(value).map_err(|_| Error::from(Cause::Internal))?;
         self.text(&text)
+    }
+}
+
+/// Writes `text` and a newline to `stream`. A stream closed by its reader is not
+/// an error.
+fn write_line(mut stream: impl Write, text: &str) -> Result<(), Error> {
+    match writeln!(stream, "{text}").and_then(|()| stream.flush()) {
+        Err(error) if error.kind() != ErrorKind::BrokenPipe => Err(Cause::Output(error).into()),
+        _ => Ok(()),
     }
 }
 

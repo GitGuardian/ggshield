@@ -444,7 +444,7 @@ fn byte_offset(lines: &[&str], line: usize, column: usize) -> usize {
 }
 
 /// Returns the name of `validity` as the dashboard shows it.
-fn validity_text(validity: &Validity) -> &str {
+pub(super) fn validity_text(validity: &Validity) -> &str {
     match validity {
         Validity::Valid => "Valid",
         Validity::Invalid => "Invalid",

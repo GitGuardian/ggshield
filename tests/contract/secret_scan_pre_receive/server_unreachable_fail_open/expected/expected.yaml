@@ -4,4 +4,5 @@ stdout:
   - \A\s*\Z
 stderr:
   contains:
-  - GitGuardian did not scan the pushed commits. Skipping checks.
+  - GitGuardian did not scan the pushed commits.
+  - Skipping ggshield checks.

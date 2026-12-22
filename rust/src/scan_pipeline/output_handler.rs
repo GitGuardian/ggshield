@@ -1,9 +1,11 @@
+mod gitlab_webui;
 mod json;
 mod last_found_secrets;
 mod progress;
 mod sarif;
 mod text;
 
+use gitlab_webui::GitLabWebUiOutputHandler;
 use json::JsonOutputHandler;
 use last_found_secrets::{LastFoundSecretsOutputHandler, ReadOnlyLastFoundSecretsOutputHandler};
 use progress::ProgressOutputHandler;
@@ -105,6 +107,31 @@ pub fn read_only_output_handlers<'ui, I: ScanInput>(
         (
             ReadOnlyLastFoundSecretsOutputHandler,
             report_output_handler::<I>(secret_config, command_id),
+        ),
+    )
+}
+
+/// Returns the output handlers of a scan of `input` for the web UI of GitLab.
+/// They do not write `.cache_ggshield`: the one that shows progress on `ui`,
+/// the one that adds a `.cache_ggshield` of an earlier scan to `.gitignore`, and
+/// the one that writes the GitLab report line to stderr. The output format and the
+/// output file of `secret_config` are not used. They finish in this order.
+pub fn gitlab_webui_output_handlers<'ui, I: ScanInput>(
+    secret_config: &SecretScanConfig,
+    input: &I,
+    ui: &'ui Ui,
+) -> (
+    ProgressOutputHandler<'ui>,
+    (
+        ReadOnlyLastFoundSecretsOutputHandler,
+        GitLabWebUiOutputHandler,
+    ),
+) {
+    (
+        ProgressOutputHandler::new(ui, input.total()),
+        (
+            ReadOnlyLastFoundSecretsOutputHandler,
+            GitLabWebUiOutputHandler::new(secret_config),
         ),
     )
 }
