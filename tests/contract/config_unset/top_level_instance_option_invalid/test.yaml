@@ -1,2 +1,2 @@
-# A top-level --instance that is not a URL is a usage error, even though config unset does not use it. Nothing is written.
+# A top-level --instance without a scheme is read as a host, and config unset does not use it for the instance key: the instance is removed.
 command: [--instance, notaurl, config, unset, instance]

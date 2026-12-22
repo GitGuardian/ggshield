@@ -1,0 +1,2 @@
+# The secret section of the global user config is a string. Rust says the config is invalid, and exits with code 128. Python crashes with a traceback (exit code 1). The file is left unchanged.
+command: [config, unset, instance]

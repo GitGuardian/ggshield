@@ -1,4 +1,4 @@
-# GITGUARDIAN_API_TIMEOUT is not checked: config unset does not use it, so a value that is not a number is not reported.
+# The settings of every command are checked, even those config unset does not use: an API timeout that is not a number is an invalid setting (exit code 2). The global user config is left unchanged.
 command: [config, unset, instance]
 env:
   GITGUARDIAN_API_TIMEOUT: abc

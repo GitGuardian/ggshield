@@ -301,6 +301,7 @@ mod tests {
         after_auth_login = { &["ggshield", "auth", "login", "--instance", "https://gg.test"] },
         after_auth_logout = { &["ggshield", "auth", "logout", "--instance", "https://gg.test"] },
         after_config_set = { &["ggshield", "config", "set", "default_token_lifetime", "30", "--instance", "https://gg.test"] },
+        after_config_unset = { &["ggshield", "config", "unset", "default_token_lifetime", "--instance", "https://gg.test"] },
         after_machine_enroll = { &["ggshield", "machine", "enroll", "--instance", "https://gg.test"] },
         after_machine_renew = { &["ggshield", "machine", "renew", "--instance", "https://gg.test"] },
         after_secret_scan = { &["ggshield", "secret", "scan", "--instance", "https://gg.test", "docset", "f.jsonl"] },

@@ -1,5 +1,7 @@
-exit_code: 2
+exit_code: 0
 stdout: full
-stderr:
-  contains:
-  - Please provide a valid URL.
+stderr: full
+files:
+  home/.gitguardian.yaml: data
+file_modes:
+  home/.gitguardian.yaml: '0644'

@@ -199,7 +199,7 @@ impl ConfigFile {
     pub fn global_to_write() -> Result<Self, Error> {
         let home = Locations::current().dir(Dir::Home)?;
         match find_config_file(&home) {
-            Some(path) => Self::read(path),
+            Some(path) => Self::read_to_change(path),
             None => Ok(Self::new(home.join(DEFAULT_FILE_NAME))),
         }
     }

@@ -1,2 +1,2 @@
-# --instance names the host of an instance without its scheme: it does not match the URL in auth_config.yaml, so the instance is unknown. auth_config.yaml is left unchanged.
+# --instance names the host of an instance without its scheme: it finds the instance at https://, and the lifetime of that instance is removed.
 command: [config, unset, default_token_lifetime, --instance, other.example.com]

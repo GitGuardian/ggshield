@@ -1,4 +1,4 @@
-# GITGUARDIAN_API_URL is not checked: config unset does not use it, so an API URL that is not HTTPS is not reported.
+# The settings of every command are checked, even those config unset does not use: an API URL that is not HTTPS is an invalid setting (exit code 2). The global user config is left unchanged.
 command: [config, unset, instance]
 env:
   GITGUARDIAN_API_URL: 'http://api.example.com'

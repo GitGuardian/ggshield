@@ -2,6 +2,7 @@
 
 pub mod get;
 pub mod set;
+pub mod unset;
 
 use clap::{ArgMatches, Args, ValueEnum};
 use gg_credential_store::CredentialStore;
@@ -13,8 +14,9 @@ use crate::exit_code::{ExitCode, ExitCodePolicy, Failure};
 use crate::subcommands::build_config_and_services;
 use crate::subcommands::config::get::GetArgs;
 use crate::subcommands::config::set::SetArgs;
+use crate::subcommands::config::unset::UnsetArgs;
 
-/// Config file keys that the config commands ignore, so that they can print and replace an invalid `instance`.
+/// Config file keys that the config commands ignore, so that they can print, replace and remove an invalid `instance`.
 const IGNORED_KEYS: [&str; 1] = ["instance"];
 
 /// The arguments of `ggshield config`. A subcommand is required: `ggshield config`
@@ -41,6 +43,12 @@ pub enum ConfigSubcommand {
     /// - `default_token_lifetime`
     /// - `instance`
     Set(SetArgs),
+    /// Remove the value of the given configuration key.
+    ///
+    /// Supported keys:
+    /// - `default_token_lifetime`
+    /// - `instance`
+    Unset(UnsetArgs),
 }
 
 /// A setting that the config commands read or change.
@@ -77,6 +85,7 @@ fn run_command(command: ConfigCommand, sources: Sources) -> Result<ExitCode, Err
             &services,
         ),
         ConfigSubcommand::Set(args) => set::run(&args, &sources, &services),
+        ConfigSubcommand::Unset(args) => unset::run(&args, &sources, &services),
     }
 }
 
@@ -86,4 +95,19 @@ pub fn find_instance(store: &CredentialStore, name_or_url: &str) -> Result<Dashb
     store
         .find_instance(name_or_url)?
         .ok_or_else(|| Cause::UnknownInstance(name_or_url.to_owned()).into())
+}
+
+/// Writes the lifetime `days` to `auth_config.yaml`, for the instance whose name or URL
+/// is `instance`, or else as the global lifetime. Without `days`, the lifetime is
+/// removed. An instance that is not stored is `Cause::UnknownInstance`.
+pub fn write_default_token_lifetime(
+    store: &CredentialStore,
+    instance: Option<&str>,
+    days: Option<u32>,
+) -> Result<(), Error> {
+    let instance = instance
+        .map(|name_or_url| find_instance(store, name_or_url))
+        .transpose()?;
+    store.set_setting(gg_credential_store::Setting::DefaultTokenLifetime { instance, days })?;
+    Ok(())
 }

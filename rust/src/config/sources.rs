@@ -308,18 +308,22 @@ fn read_config_path(path: PathBuf) -> Result<ConfigFile, Error> {
     })
 }
 
+/// Returns the value of the option `name` on the command line. If it is given at
+/// several levels, the one closest to the command is used.
 fn argument(args: &ArgMatches, name: &str) -> Option<String> {
-    let mut level = args;
-    loop {
-        if level.try_contains_id(name).is_ok()
-            && level.value_source(name) == Some(ValueSource::CommandLine)
+    let mut found = None;
+    let mut level = Some(args);
+    while let Some(args) = level {
+        if args.try_contains_id(name).is_ok()
+            && args.value_source(name) == Some(ValueSource::CommandLine)
+            && let Some(mut values) = args.try_get_raw(name).ok().flatten()
+            && let Some(value) = values.next_back()
         {
-            let mut values = level.try_get_raw(name).ok().flatten()?;
-            let value = values.next_back()?;
-            return Some(value.to_string_lossy().into_owned());
+            found = Some(value.to_string_lossy().into_owned());
         }
-        level = level.subcommand()?.1;
+        level = args.subcommand().map(|(_, args)| args);
     }
+    found
 }
 
 fn parse<T>(text: &str, location: String) -> Result<T, Error>

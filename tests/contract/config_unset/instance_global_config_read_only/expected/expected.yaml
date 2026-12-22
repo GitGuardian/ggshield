@@ -1,5 +1,6 @@
-exit_code: 1
+exit_code: 128
 stdout: full
 stderr:
   contains:
+  - .gitguardian.yaml
   - Permission denied

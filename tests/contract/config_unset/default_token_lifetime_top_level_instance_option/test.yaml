@@ -1,4 +1,4 @@
-# Records current behavior that is not intended: the top-level --instance is ignored, while config set uses it. The global lifetime is removed and the instance lifetimes are left unchanged.
+# The top-level --instance selects the instance, as in config set: only the lifetime of that instance is removed. The global lifetime is left unchanged.
 command:
   [
     --instance,

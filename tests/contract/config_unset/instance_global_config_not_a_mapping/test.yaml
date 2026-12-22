@@ -1,0 +1,2 @@
+# The global user config holds a list and not a mapping: error that names the file, and the file is left unchanged.
+command: [config, unset, instance]
