@@ -1,5 +1,6 @@
 import json
 import os
+import threading
 from pathlib import Path
 from typing import Any, Dict, List
 
@@ -17,6 +18,9 @@ class Cache:
     def __init__(self) -> None:
         self.cache_path = Path(CACHE_PATH)
         self.last_found_secrets: List[IgnoredMatch] = []
+        # The batches of a commit range scan in threads and share this cache
+        self._lock = threading.Lock()
+        self._scan_started = False
         self.purge()
         self.load_cache()
 
@@ -57,40 +61,50 @@ class Cache:
         }
 
     def save(self) -> None:
-        if not self.last_found_secrets:
-            # if there are no found secrets, don't modify the cache file
-            return
-        try:
-            fd = os.open(
-                str(self.cache_path), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600
-            )
-            f = os.fdopen(fd, "w")
-        except OSError:
-            # Hotfix: for the time being we skip cache handling if permission denied
-            return
-        with f:
+        with self._lock:
+            if not self.last_found_secrets:
+                # if there are no found secrets, don't modify the cache file
+                return
             try:
-                json.dump(self.to_dict(), f)
-            except Exception as e:
-                raise UnexpectedError(
-                    f"Failed to save cache in {self.cache_path}:\n{str(e)}"
+                fd = os.open(
+                    str(self.cache_path), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600
                 )
+                f = os.fdopen(fd, "w")
+            except OSError:
+                # Hotfix: for the time being we skip cache handling if permission denied
+                return
+            with f:
+                try:
+                    json.dump(self.to_dict(), f)
+                except Exception as e:
+                    raise UnexpectedError(
+                        f"Failed to save cache in {self.cache_path}:\n{str(e)}"
+                    )
 
     def purge(self) -> None:
         self.last_found_secrets = []
 
+    def start_scan(self) -> None:
+        """Forget the secrets found by an earlier command, once: the scans of one
+        command add to the same list."""
+        with self._lock:
+            if not self._scan_started:
+                self._scan_started = True
+                self.purge()
+
     def add_found_policy_break(
         self, break_type: str, ignore_sha: str, filename: str
     ) -> None:
-        if not any(
-            last_found.match == ignore_sha for last_found in self.last_found_secrets
-        ):
-            self.last_found_secrets.append(
-                IgnoredMatch(
-                    name=f"{break_type} - {filename}",
-                    match=ignore_sha,
+        with self._lock:
+            if not any(
+                last_found.match == ignore_sha for last_found in self.last_found_secrets
+            ):
+                self.last_found_secrets.append(
+                    IgnoredMatch(
+                        name=f"{break_type} - {filename}",
+                        match=ignore_sha,
+                    )
                 )
-            )
 
 
 class ReadOnlyCache(Cache):
