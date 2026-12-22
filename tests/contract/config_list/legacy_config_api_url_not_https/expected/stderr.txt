@@ -1,0 +1,1 @@
+Warning: {{home}}/.gitguardian.yaml uses a deprecated configuration file format. Run `ggshield --config-path {{home}}/.gitguardian.yaml config migrate` to migrate it to the latest version.

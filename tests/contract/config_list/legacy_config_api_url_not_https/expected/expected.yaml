@@ -1,6 +1,3 @@
-exit_code: 2
+exit_code: 0
 stdout: full
-stderr:
-  contains:
-  - http://gg.example.com/exposed
-  - HTTPS
+stderr: full

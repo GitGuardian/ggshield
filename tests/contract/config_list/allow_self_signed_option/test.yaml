@@ -1,2 +1,2 @@
-# --allow-self-signed is accepted and has no effect, with a warning that the option is deprecated.
+# --allow-self-signed is accepted, with the warnings that the option is deprecated and that SSL verification is disabled. The command sends no request.
 command: [config, list, --allow-self-signed]

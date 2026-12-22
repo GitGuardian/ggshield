@@ -1,2 +1,2 @@
-# --check-for-updates and --no-check-for-updates are accepted, before and after the subcommand. The harness marks the update check as done, so no request is sent.
+# --check-for-updates before the subcommand and --no-check-for-updates after it contradict each other: a usage error (exit code 2).
 command: [--check-for-updates, config, list, --no-check-for-updates]

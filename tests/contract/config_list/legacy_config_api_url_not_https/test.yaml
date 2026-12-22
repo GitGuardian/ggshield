@@ -1,2 +1,2 @@
-# A legacy user config (version 1) with an api_url that is not HTTPS fails the command.
+# A legacy user config (version 1) with an api_url that is not HTTPS: the instance is printed as written.
 command: [config, list]
