@@ -72,7 +72,10 @@ def test_every_reproducible_failure_is_caught(run_id, narrowest):
     ]
     assert missed == []
     assert result["gate"] == "failure"
-    assert set(result["red"]) >= {i for r in result["rows"] for i in r["owners"]}
+    decisions = {c["id"]: c for c in result["plan"]["checks"]}
+    for i in {i for r in result["rows"] for i in r["owners"]} - set(result["red"]):
+        # Only a workflow that would not start leaves a recorded failure out of the gate.
+        assert decisions[i]["reason"].endswith("path filter matches no changed file"), i
 
 
 @pytest.mark.parametrize("fault", sorted(replay.FAULTS))
@@ -115,7 +118,7 @@ def test_a_passing_replay_is_green(run_id, narrowest):
 def test_the_narrowest_plan_reuses_checks():
     # Reuse is what the narrowest column tests: without it, it repeats the plan column.
     plan = replay.plan_case(NARROW, narrowest=True)
-    assert sum(c["decision"] == "reuse" for c in plan["checks"]) == 18
+    assert sum(c["decision"] == "reuse" for c in plan["checks"]) == 6
 
 
 def test_a_failure_in_a_reused_check_is_missed():

@@ -5,25 +5,44 @@ on:
     # The default types, plus ready_for_review: draft pull requests skip the
     # jobs, and run them once marked ready.
     types: [opened, synchronize, reopened, ready_for_review]
-    paths-ignore:
-      - '.pre-commit-config.yaml'
-      - '.github/dependabot.yml'
-      - 'changelog.d/**'
-      - 'doc/dev/**'
-      - 'CONTRIBUTING.md'
-      - 'SECURITY.md'
-  push:
-    branches:
-      - '*'
-    tags-ignore:
-      - '*'
-    paths-ignore:
-      - 'doc/**'
+    # Only changes that can alter a package or its tests: what the build bundles
+    # and ships, how it is built and scanned, and the functional tests the
+    # packages run. scripts/ci/plan_checks.py holds the same list.
+    paths:
+      - 'ggshield/**'
+      - 'rust/**'
+      - 'pyproject.toml'
+      - 'uv.lock'
+      - 'hatch_build.py'
       - 'README.md'
+      - 'LICENSE'
+      # The sdist ships the tracked files .gitignore does not exclude.
+      - '.gitignore'
+      - '.grype.yaml'
+      - 'scripts/build-os-packages/**'
+      - 'scripts/chocolatey/**'
+      - 'scripts/download'
+      - 'scripts/sbom/**'
+      - 'scripts/vulnscan/**'
+      - 'tests/*'
+      - 'tests/functional/**'
+      # The functional tests run from the root, which loads its ggshield config.
+      - '.gitguardian.yaml'
+      - 'doc/schemas/**'
+      - '.github/workflows/packages.yml'
+      - '.github/workflows/build_release_assets.yml'
+      - '.github/workflows/scan_packages.yml'
+      - '.github/actions/build-os-packages/**'
+  # main builds once a night, with the Intel macOS cell pull requests skip.
+  # Releases build their own packages from the tag (tag.yml).
+  schedule:
+    - cron: '0 2 * * *'
+  workflow_dispatch:
 
 concurrency:
   group: packages-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # A new push supersedes a pull request run; a nightly run always finishes.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions: {}
 
