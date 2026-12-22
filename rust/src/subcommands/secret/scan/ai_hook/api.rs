@@ -41,6 +41,8 @@ fn detail_suffix(detail: Option<&str>) -> String {
 /// `_API_PATH_MAX_LENGTH` in secret_scanner.py.
 const API_PATH_MAX_LENGTH: usize = 256;
 const MACHINE_ID_HEADER: &str = "GGShield-Machine-Id";
+/// The `exclude_code` of a secret whose detector an admin turned off for AI hooks.
+const AI_HOOK_DETECTOR_DISABLED: &str = "ai_hook_detector_disabled";
 /// How long to wait for the API to answer. `_resolve_timeout()` in
 /// core/client.py: the environment variable wins over the config file. Where
 /// Python refuses an unusable value, the hook ignores it and carries on: it
@@ -162,6 +164,8 @@ struct RawPolicyBreak {
     #[serde(default)]
     is_excluded: bool,
     #[serde(default)]
+    exclude_code: Option<String>,
+    #[serde(default)]
     diff_kind: Option<String>,
     #[serde(flatten)]
     secret: Secret,
@@ -219,8 +223,12 @@ fn is_ignored(pb: &RawPolicyBreak, secret_config: &SecretConfig) -> bool {
 }
 
 /// `Result.from_scan_result()`: drop the ignored breaks — unless `all_secrets`
-/// is set, in which case they are kept and therefore still block.
+/// is set, in which case they are kept and therefore still block. A local option
+/// cannot restore a detector that an admin turned off for AI hooks.
 fn keep(pb: &RawPolicyBreak, secret_config: &SecretConfig) -> bool {
+    if pb.exclude_code.as_deref() == Some(AI_HOOK_DETECTOR_DISABLED) {
+        return false;
+    }
     secret_config.all_secrets || !is_ignored(pb, secret_config)
 }
 
@@ -1232,6 +1240,63 @@ mod tests {
             ..SecretConfig::default()
         };
         assert_eq!(parse_with(AWS, &config)[0].len(), 1);
+    }
+
+    /// GIVEN `all_secrets` and a break the dashboard excluded, with or without a code
+    /// WHEN it is filtered
+    /// THEN only the code of a detector turned off for AI hooks drops it.
+    #[yare::parameterized(
+        detector_off = { r#""exclude_code": "ai_hook_detector_disabled","#, 0 },
+        unknown_code = { r#""exclude_code": "something_new","#, 1 },
+        null_code = { r#""exclude_code": null,"#, 1 },
+        no_code = { "", 1 },
+    )]
+    fn all_secrets_does_not_restore_a_detector_turned_off_for_ai_hooks(
+        exclude_code: &str,
+        kept: usize,
+    ) {
+        let config = SecretConfig {
+            all_secrets: true,
+            ..SecretConfig::default()
+        };
+        let json = format!(
+            r#"[{{"policy_breaks": [{{"policy": "Secrets detection", "type": "AWS Keys",
+                "is_excluded": true, {exclude_code}
+                "matches": [{{"match": "AKIAsomething", "type": "apikey"}}]}}]}}]"#
+        );
+        let result = &split(&json, &config)[0];
+        assert_eq!(
+            (result.secrets.len(), result.filtered_out),
+            (kept, 1 - kept)
+        );
+    }
+
+    /// GIVEN one document with a secret of a detector turned off for AI hooks and
+    /// one of an active detector
+    /// WHEN it is split into secrets, with and without `all_secrets`
+    /// THEN the active one still blocks, alone.
+    #[test]
+    fn an_active_secret_blocks_next_to_one_of_a_detector_turned_off() {
+        let json = r#"[{"policy_breaks": [
+            {"policy": "Secrets detection", "type": "AWS Keys", "is_excluded": true,
+             "exclude_code": "ai_hook_detector_disabled",
+             "matches": [{"match": "AKIAsomething", "type": "apikey"}]},
+            {"policy": "Secrets detection", "type": "Linear API Key",
+             "matches": [{"match": "lin_api_active", "type": "apikey"}]}]}]"#;
+        for all_secrets in [false, true] {
+            let config = SecretConfig {
+                all_secrets,
+                ..SecretConfig::default()
+            };
+            let result = &split(json, &config)[0];
+            let values: Vec<&str> = result
+                .secrets
+                .iter()
+                .map(|s| s.matches[0].value.as_str())
+                .collect();
+            assert_eq!(values, ["lin_api_active"], "all_secrets={all_secrets}");
+            assert_eq!(result.filtered_out, 1);
+        }
     }
 
     /// GIVEN a secrets-detection policy break
