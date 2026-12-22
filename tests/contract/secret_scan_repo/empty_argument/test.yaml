@@ -1,0 +1,10 @@
+# An empty argument is the current folder, as `.` is. A script with an unset variable
+# passes one.
+setup:
+  - [git, init, -q, repo]
+  - [git, -C, repo, add, notes.txt]
+  - [git, -C, repo, commit, -q, -m, base]
+  - [git, -C, repo, add, CHANGELOG.md]
+  - [git, -C, repo, commit, -q, -m, add changelog]
+cwd: repo
+command: [secret, scan, repo, '']

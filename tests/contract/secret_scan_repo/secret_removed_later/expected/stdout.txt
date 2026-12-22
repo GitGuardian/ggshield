@@ -14,9 +14,10 @@ Date: Thu Jan 1 00:00:00 2026 +0000
    Secret found in vault: No
    Detector documentation: https://docs.gitguardian.com/secrets-detection/secrets-detection-engine/detectors/generics/generic_high_entropy_secret
 
-    | @@ -0,0 +1 @@
-  1 | +GITHUB_CLIENT_SECRET=7dfc7a8**************************99def9a
-                            |________________apikey________________|
+ |
+ |     | @@ -0,0 +1 @@
+ |   1 | +GITHUB_CLIENT_SECRET=7dfc7a8**************************99def9a
+ |                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ apikey
 
 commit 27e6a3d0e13751cf8be784a896b76c5196c2127f
 Author: Contract Test <contract-test@example.com>

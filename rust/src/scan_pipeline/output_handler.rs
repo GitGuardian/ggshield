@@ -5,6 +5,8 @@ mod progress;
 mod sarif;
 mod text;
 
+use std::path::Path;
+
 use gitlab_webui::GitLabWebUiOutputHandler;
 use json::JsonOutputHandler;
 pub use last_found_secrets::{LastFoundSecrets, add_earlier_file_to_gitignore};
@@ -67,11 +69,29 @@ impl OutputHandler for ReportOutputHandler {
 }
 
 /// Returns the output handlers of a scan of `input` by the command `command_id`:
-/// the one that shows progress on `ui`, the one that updates `.cache_ggshield`, and
-/// the one that writes the report in the output format of `secret_config`. They
-/// finish in this order, so the progress bar is removed before the report is
-/// written.
+/// the one that shows progress on `ui`, the one that updates the `.cache_ggshield` of
+/// the current directory, and the one that writes the report in the output format of
+/// `secret_config`. They finish in this order, so the progress bar is removed before
+/// the report is written.
 pub fn output_handlers<'ui, I: ScanInput>(
+    secret_config: &SecretScanConfig,
+    command_id: Uuid,
+    input: &I,
+    ui: &'ui Ui,
+) -> (
+    ProgressOutputHandler<'ui>,
+    (LastFoundSecretsOutputHandler, ReportOutputHandler),
+) {
+    output_handlers_in(Path::new(""), secret_config, command_id, input, ui)
+}
+
+/// Returns the output handlers of a scan of `input` by the command `command_id`, in
+/// the order in which they finish: the one that shows progress on `ui`, the one that
+/// writes `.cache_ggshield` in `directory`, and the one that writes the report in the
+/// output format of `secret_config`. An empty `directory` is the current directory.
+/// Only a `.cache_ggshield` of the current directory is added to `.gitignore`.
+pub fn output_handlers_in<'ui, I: ScanInput>(
+    directory: &Path,
     secret_config: &SecretScanConfig,
     command_id: Uuid,
     input: &I,
@@ -83,7 +103,7 @@ pub fn output_handlers<'ui, I: ScanInput>(
     (
         ProgressOutputHandler::new(ui, input.total()),
         (
-            LastFoundSecretsOutputHandler::default(),
+            LastFoundSecretsOutputHandler::new(directory),
             report_output_handler(secret_config, command_id, input),
         ),
     )

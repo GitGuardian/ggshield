@@ -1,3 +1,7 @@
-exit_code: 0
+exit_code: 1
 stdout: full
 stderr: full
+files:
+  work/repo/src/.cache_ggshield: full
+file_modes:
+  work/repo/src/.cache_ggshield: '0600'

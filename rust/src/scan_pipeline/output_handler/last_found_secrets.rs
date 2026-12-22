@@ -12,8 +12,8 @@ use tracing::warn;
 use crate::error::{Cause, Error};
 use crate::scan_pipeline::{IgnoredMatch, IgnoredMatchEntry, OutputHandler, ScanEvent, Summary};
 
-/// The file in the current directory that lists the secrets found by the last scan.
-const LAST_FOUND_SECRETS_PATH: &str = ".cache_ggshield";
+/// The name of the file that lists the secrets found by the last scan.
+const LAST_FOUND_SECRETS_FILE: &str = ".cache_ggshield";
 
 /// The content of `.cache_ggshield`.
 #[derive(Debug, Default, Deserialize)]
@@ -30,10 +30,10 @@ impl LastFoundSecrets {
     /// Reads `.cache_ggshield` in the current directory. A file that is missing, empty
     /// or not a regular file, or that the user may not read, holds no secrets.
     pub fn read() -> Result<Self, Error> {
-        if !Path::new(LAST_FOUND_SECRETS_PATH).is_file() {
+        if !Path::new(LAST_FOUND_SECRETS_FILE).is_file() {
             return Ok(Self::default());
         }
-        let text = match read_to_string(LAST_FOUND_SECRETS_PATH) {
+        let text = match read_to_string(LAST_FOUND_SECRETS_FILE) {
             Ok(text) => text,
             Err(error) if error.kind() == ErrorKind::PermissionDenied => {
                 warn!("the last found secrets could not be read: {error}");
@@ -46,7 +46,7 @@ impl LastFoundSecrets {
         }
         from_str(&text).map_err(|source| {
             Cause::InvalidJson {
-                path: PathBuf::from(LAST_FOUND_SECRETS_PATH),
+                path: PathBuf::from(LAST_FOUND_SECRETS_FILE),
                 source,
             }
             .into()
@@ -57,12 +57,24 @@ impl LastFoundSecrets {
 /// Lists the secrets found by a scan in `.cache_ggshield`, each hash once. A scan
 /// without secrets leaves the file unchanged, and a failed write is logged only.
 ///
-/// A `.cache_ggshield` that an earlier scan wrote is added to `.gitignore`. A file
-/// written for the first time is not.
-#[derive(Default)]
+/// A `.cache_ggshield` that an earlier scan wrote in the current directory is added to
+/// `.gitignore`. A file written for the first time is not.
 pub struct LastFoundSecretsOutputHandler {
+    /// The directory where `.cache_ggshield` is written. Empty for the current directory.
+    directory: PathBuf,
     /// The secrets found so far.
     found_secrets: Vec<IgnoredMatch>,
+}
+
+impl LastFoundSecretsOutputHandler {
+    /// Returns the handler that writes `.cache_ggshield` in `directory`. An empty path
+    /// is the current directory.
+    pub fn new(directory: &Path) -> Self {
+        Self {
+            directory: directory.to_path_buf(),
+            found_secrets: Vec::new(),
+        }
+    }
 }
 
 impl OutputHandler for LastFoundSecretsOutputHandler {
@@ -91,7 +103,8 @@ impl OutputHandler for LastFoundSecretsOutputHandler {
             durable: false,
             ..WriteOptions::private()
         };
-        if let Err(error) = write_with(LAST_FOUND_SECRETS_PATH, content.to_string(), &options) {
+        let path = self.directory.join(LAST_FOUND_SECRETS_FILE);
+        if let Err(error) = write_with(&path, content.to_string(), &options) {
             warn!("the last found secrets could not be saved: {error}");
         }
         Ok(())
@@ -116,7 +129,7 @@ impl OutputHandler for ReadOnlyLastFoundSecretsOutputHandler {
 /// Adds `.cache_ggshield` to `.gitignore` if an earlier scan wrote it. A failed
 /// write is logged only.
 pub fn add_earlier_file_to_gitignore() {
-    if Path::new(LAST_FOUND_SECRETS_PATH).is_file()
+    if Path::new(LAST_FOUND_SECRETS_FILE).is_file()
         && let Err(error) = add_to_gitignore()
     {
         warn!("the last found secrets could not be added to the .gitignore: {error}");
@@ -126,7 +139,7 @@ pub fn add_earlier_file_to_gitignore() {
 /// Adds `.cache_ggshield` to the `.gitignore` of the repository in the current
 /// directory, unless a line of that file is already `.cache_ggshield`.
 fn add_to_gitignore() -> gg_fs::Result<()> {
-    let Ok(file) = absolute(LAST_FOUND_SECRETS_PATH) else {
+    let Ok(file) = absolute(LAST_FOUND_SECRETS_FILE) else {
         return Ok(());
     };
     let Some(root) = file.parent().and_then(project_root) else {
@@ -140,12 +153,12 @@ fn add_to_gitignore() -> gg_fs::Result<()> {
     };
     if content
         .lines()
-        .any(|line| line.trim() == LAST_FOUND_SECRETS_PATH)
+        .any(|line| line.trim() == LAST_FOUND_SECRETS_FILE)
     {
         return Ok(());
     }
     content.push_str(&format!(
-        "\n# Added by ggshield\n{LAST_FOUND_SECRETS_PATH}\n"
+        "\n# Added by ggshield\n{LAST_FOUND_SECRETS_FILE}\n"
     ));
     write_with(&gitignore, content, &WriteOptions::output())
 }
@@ -222,9 +235,9 @@ mod tests {
         let root = tempdir().expect("tempdir");
         create_dir_all(root.path().join(".git")).expect("repository");
         if earlier {
-            write_files(root.path(), &[(LAST_FOUND_SECRETS_PATH, "{}")]);
+            write_files(root.path(), &[(LAST_FOUND_SECRETS_FILE, "{}")]);
         }
-        let mut handler = LastFoundSecretsOutputHandler::default();
+        let mut handler = LastFoundSecretsOutputHandler::new(Path::new(""));
         let scanned = scanned("doc-1", vec![secret("AWS Keys", "a1")]);
         handler
             .on_event(&ScanEvent::Scanned(scanned))
@@ -251,7 +264,7 @@ mod tests {
         let root = tempdir().expect("tempdir");
         create_dir_all(root.path().join(".git")).expect("repository");
         if let Some(content) = earlier {
-            write_files(root.path(), &[(LAST_FOUND_SECRETS_PATH, content)]);
+            write_files(root.path(), &[(LAST_FOUND_SECRETS_FILE, content)]);
         }
         let mut handler = ReadOnlyLastFoundSecretsOutputHandler;
         let scanned = scanned("doc-1", vec![secret("AWS Keys", "a1")]);
@@ -263,7 +276,7 @@ mod tests {
 
         let gitignore = read_file(root.path().join(".gitignore")).ok();
         assert_eq!(gitignore.as_deref(), expected);
-        let last_found_secrets = read_file(root.path().join(LAST_FOUND_SECRETS_PATH)).ok();
+        let last_found_secrets = read_file(root.path().join(LAST_FOUND_SECRETS_FILE)).ok();
         assert_eq!(last_found_secrets.as_deref(), earlier);
     }
 
@@ -283,7 +296,7 @@ mod tests {
         expected: &[(&str, &str)],
     ) {
         let root = tempdir().expect("tempdir");
-        let mut handler = LastFoundSecretsOutputHandler::default();
+        let mut handler = LastFoundSecretsOutputHandler::new(Path::new(""));
         for (detector, document, value) in found {
             let scanned = scanned(document, vec![secret(detector, value)]);
             handler
@@ -293,7 +306,7 @@ mod tests {
 
         in_directory(root.path(), || handler.process_scan(&Summary::default())).expect("finished");
 
-        let content = read_file(root.path().join(LAST_FOUND_SECRETS_PATH)).ok();
+        let content = read_file(root.path().join(LAST_FOUND_SECRETS_FILE)).ok();
         let written: Option<Value> =
             content.map(|content| serde_json::from_str(&content).expect("JSON"));
         let entries: Vec<Value> = expected

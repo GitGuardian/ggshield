@@ -1,6 +1,7 @@
-# Same as absolute_path_with_remote, with a relative path: the scan request does
-# not name the remote. Probably a Python bug: the relative path is read again from
-# inside the repository, where it does not exist.
+# Same as absolute_path_with_remote, with a relative path: the scan request names
+# the remote too. Python does not send it, because it reads the relative path again
+# from inside the repository, where it does not exist.
+# The header value is written by hand: a recording keeps only its presence.
 setup:
   - [git, init, -q, repo]
   - [git, -C, repo, add, notes.txt]
@@ -16,4 +17,5 @@ setup:
       origin,
       'https://user:pass@github.com:443/example-org/example-repo.git',
     ]
+record_api: false
 command: [secret, scan, repo, repo]

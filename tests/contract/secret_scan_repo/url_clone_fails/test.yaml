@@ -1,8 +1,6 @@
 # The URL can't be cloned (insteadOf points to a missing folder): error naming
-# the URL, without any API call. Python crashes with a stack trace, which does not
-# show git's own message: only the URL is compared. The exit code 1 is part of the
-# bug: it is also the code of a found secret, so a CI job that can't reach the
-# repository looks like a leak.
+# the URL, without any API call. The exit code is 128: Python crashes with a stack
+# trace and exits with 1, which is also the code of a found secret.
 env:
   # Index 0 is set by the harness (init.defaultBranch)
   GIT_CONFIG_COUNT: '2'

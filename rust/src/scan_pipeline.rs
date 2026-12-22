@@ -32,7 +32,7 @@ pub use exclusions::Exclusions;
 pub use files::{Files, ListFilesMode};
 pub use output_handler::{
     LastFoundSecrets, OutputHandler, add_earlier_file_to_gitignore, gitlab_webui_output_handlers,
-    output_handlers, read_only_output_handlers,
+    output_handlers, output_handlers_in, read_only_output_handlers,
 };
 pub use pipeline::{Pipeline, Summary};
 pub use scan_cache::ScanCache;

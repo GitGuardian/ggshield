@@ -17,7 +17,7 @@ use tracing::{debug, warn};
 
 use crate::config::{Config, ConfigError, Logging, Setting, Sources};
 use crate::error::Error;
-use crate::git::{Git, GitOptions};
+use crate::git::{Git, GitOptions, hide_url_credentials};
 use crate::log_output::write_log_lines;
 use crate::services::Services;
 use crate::ui::Ui;
@@ -45,7 +45,8 @@ pub fn build_config_and_services(sources: &Sources) -> Result<(Config, Services)
 }
 
 /// Shows `warnings`, starts the log output if `logging` asks for one, and logs the
-/// start of ggshield. Returns the UI at the verbosity of `logging`.
+/// start of ggshield, without the credentials of the URLs in its arguments. Returns
+/// the UI at the verbosity of `logging`.
 pub fn start(logging: &Logging, warnings: Vec<String>) -> Result<Ui, Error> {
     let ui = Ui::new(*logging.verbosity.value());
     for warning in warnings {
@@ -54,8 +55,11 @@ pub fn start(logging: &Logging, warnings: Vec<String>) -> Result<Ui, Error> {
     if let Some(output) = logging.log_output.value() {
         write_log_lines(output, &ui)?;
     }
+    let arguments: Vec<_> = args_os()
+        .map(|argument| hide_url_credentials(&argument.to_string_lossy()))
+        .collect();
     debug!(
-        arguments = ?args_os().collect::<Vec<_>>(),
+        ?arguments,
         version = env!("GGSHIELD_VERSION"),
         "ggshield started"
     );

@@ -16,7 +16,10 @@ use regex::Regex;
 use tracing::debug;
 use wait_timeout::ChildExt;
 
-use crate::git::{CommitInformation, PatchFileInfo, PatchParseError, parse_commit_information};
+use crate::git::{
+    CommitInformation, PatchFileInfo, PatchParseError, hide_url_credentials,
+    parse_commit_information,
+};
 
 /// The largest number of paths that one git command receives.
 pub const MAX_FILES_PER_GIT_COMMAND: usize = 100;
@@ -88,6 +91,10 @@ pub enum GitError {
     DubiousOwnership,
     #[error("Command '{command}' returned non-zero exit status {status}.")]
     Failed { command: String, status: i32 },
+    /// Git could not clone `url`, which is given without its credentials. `message` is
+    /// what git printed.
+    #[error("Could not clone {url}: {message}")]
+    CloneFailed { url: String, message: String },
     #[error("Command \"{0}\" timed out")]
     TimedOut(String),
     #[error("This command needs git {}.{} or newer. Found git {found}.", .required.0, .required.1)]
@@ -174,6 +181,29 @@ impl Git {
             Err(GitError::Failed { .. }) => Err(GitError::NotARepository),
             Err(error) => Err(error),
         }
+    }
+
+    /// Clones all the refs of the repository at `url` into `directory`, an empty
+    /// directory, as a bare repository. A URL that starts with `-` is not read as an
+    /// option. Fails with `GitError::CloneFailed` if git cannot clone it.
+    pub fn clone_mirror(&self, url: &str, directory: &Path) -> Result<(), GitError> {
+        let current_directory = current_dir().map_err(GitError::CurrentDirectory)?;
+        let runner = Runner::new(self, current_directory, ConfigFiles::Isolated)?;
+        let output = runner.output([
+            OsStr::new("clone"),
+            OsStr::new("--quiet"),
+            OsStr::new("--mirror"),
+            OsStr::new("--end-of-options"),
+            OsStr::new(url),
+            directory.as_os_str(),
+        ])?;
+        if !output.status.success() {
+            return Err(GitError::CloneFailed {
+                url: hide_url_credentials(url),
+                message: output.stderr.trim().to_string(),
+            });
+        }
+        Ok(())
     }
 }
 
@@ -340,6 +370,16 @@ impl Repository<'_> {
         Ok(lines(&output.into_stdout()?))
     }
 
+    /// The commits that any ref reaches, oldest first.
+    pub fn all_commits(&self) -> Result<Vec<String>, GitError> {
+        Ok(lines(&self.runner.run([
+            "rev-list",
+            "--reverse",
+            "--all",
+            "--",
+        ])?))
+    }
+
     /// The ancestors of `commit`, `commit` included, that no ref of `remote`
     /// reaches, oldest first in topological order.
     pub fn commits_not_on_remote(
@@ -456,8 +496,9 @@ impl Runner<'_> {
     }
 
     /// Runs git with `arguments` in the directory of the runner and returns
-    /// what it printed, whether it succeeded or not. Fails if git cannot run or
-    /// times out.
+    /// what it printed, whether it succeeded or not. The credentials of URLs are
+    /// hidden in the command line and in the messages of git. Fails if git cannot run
+    /// or times out.
     fn output<I, S>(&self, arguments: I) -> Result<GitOutput, GitError>
     where
         I: IntoIterator<Item = S>,
@@ -472,6 +513,7 @@ impl Runner<'_> {
             .map(|argument| argument.to_string_lossy())
             .collect::<Vec<_>>()
             .join(" ");
+        let command_line = hide_url_credentials(&command_line);
         self.check_version(&arguments)?;
         debug!(command = %command_line, timeout = ?self.timeout, "running git");
 
@@ -503,6 +545,7 @@ impl Runner<'_> {
         })?;
         let stdout = stdout.join().unwrap_or_default();
         let stderr = decode(&stderr.join().unwrap_or_default());
+        let stderr = hide_url_credentials(&stderr);
         if !stderr.is_empty() {
             debug!(command = %command_line, %stderr, "git wrote to stderr");
         }
