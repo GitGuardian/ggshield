@@ -147,12 +147,7 @@ pub fn run(agent: Agent, timeout: u64, output: &Output) -> Result<ExitCode, Erro
     ))?;
 
     let Some(receipt) = files.wait_for_receipt(&check.code, Duration::from_secs(timeout))? else {
-        output.text(&format!(
-            "{fail} No matching hook scan within {}.\n  Most likely:\n  - {name} has not approved \
-             or trusted the ggshield hook\n  - hooks are disabled in this project\n  - {name} runs \
-             elsewhere (a container, over SSH)",
-            duration(timeout)
-        ))?;
+        output.text(&timeout_report(agent, timeout))?;
         return Ok(ExitCode::CheckFailure);
     };
     let ok = styled("✓", PASSED);
@@ -166,6 +161,26 @@ pub fn run(agent: Agent, timeout: u64, output: &Output) -> Result<ExitCode, Erro
         receipt.event
     ))?;
     Ok(ExitCode::Success)
+}
+
+/// Why the hook of `agent` may not have scanned the code within `timeout`
+/// seconds. Grok skips the hook in a folder it does not trust, so its cause comes
+/// with the way to trust one.
+fn timeout_report(agent: Agent, timeout: u64) -> String {
+    let name = agent.display_name();
+    let trust = match agent {
+        Agent::Grok => agent.post_install_warning(),
+        _ => None,
+    }
+    .map(|warning| format!(". {warning}"))
+    .unwrap_or_default();
+    format!(
+        "{} No matching hook scan within {}.\n  Most likely:\n  - {name} has not approved or \
+         trusted the ggshield hook{trust}\n  - hooks are disabled in this project\n  - {name} \
+         runs elsewhere (a container, over SSH)",
+        styled("✗", FAILED),
+        duration(timeout)
+    )
 }
 
 /// The files of a check in the cache directory. They are removed when the check
@@ -186,6 +201,13 @@ impl CheckFiles {
             && read_private(&self.pending).is_some()
     }
 
+    /// The receipt, if it is the one of `code`.
+    fn read_receipt(&self, code: &str) -> Option<VerifyReceipt> {
+        read_private(&self.receipt)
+            .and_then(|text| from_str::<VerifyReceipt>(&text).ok())
+            .filter(|receipt| receipt.code == code)
+    }
+
     /// Waits up to `timeout` for the receipt of `code`. Ctrl-C ends the wait
     /// with `Cause::Aborted`, so that the files are still removed.
     fn wait_for_receipt(
@@ -199,9 +221,7 @@ impl CheckFiles {
             if catcher.interrupted() {
                 return Err(Cause::Aborted.into());
             }
-            let receipt = read_private(&self.receipt)
-                .and_then(|text| from_str::<VerifyReceipt>(&text).ok())
-                .filter(|receipt| receipt.code == code);
+            let receipt = self.read_receipt(code);
             if receipt.is_some() {
                 return Ok(receipt);
             }
@@ -436,6 +456,8 @@ fn list<'reply>(value: &'reply Value, key: &str) -> Result<&'reply Vec<Value>, S
 
 #[cfg(test)]
 mod tests {
+    use anstream::adapter::strip_str;
+    use tempfile::tempdir;
     use yare::parameterized;
 
     use super::*;
@@ -450,6 +472,57 @@ mod tests {
     )]
     fn a_duration_in_minutes_or_seconds(seconds: u64, expected: &str) {
         assert_eq!(duration(seconds), expected);
+    }
+
+    /// GIVEN Grok, which skips the hook in a folder it does not trust, and an
+    /// agent without a trust step of its own
+    /// WHEN no scan came in time
+    /// THEN Grok's cause tells how to trust the folder, and the other's does not.
+    #[parameterized(
+        grok = {
+            Agent::Grok,
+            "✗ No matching hook scan within 5 min.\n  Most likely:\n  - Grok Build CLI has not \
+             approved or trusted the ggshield hook. Grok runs your own hooks only in folders you \
+             trust, so trust each project when Grok asks, or run /hooks-trust in it. Headless \
+             runs (grok -p) trust the folder for these hooks.\n  - hooks are disabled in this \
+             project\n  - Grok Build CLI runs elsewhere (a container, over SSH)"
+        },
+        claude_code = {
+            Agent::ClaudeCode,
+            "✗ No matching hook scan within 5 min.\n  Most likely:\n  - Claude Code has not \
+             approved or trusted the ggshield hook\n  - hooks are disabled in this project\n  - \
+             Claude Code runs elsewhere (a container, over SSH)"
+        },
+    )]
+    fn a_timeout_tells_how_to_trust_the_hook(agent: Agent, expected: &str) {
+        assert_eq!(strip_str(&timeout_report(agent, 300)).to_string(), expected);
+    }
+
+    /// GIVEN a pending check for Grok
+    /// WHEN the receipt of another code is there, then the receipt of its code
+    /// THEN only the second is read.
+    #[test]
+    fn only_the_receipt_of_the_code_is_read() {
+        let folder = tempdir().expect("tempdir");
+        let files = CheckFiles {
+            pending: folder.path().join(PENDING_CHECK_FILENAME),
+            receipt: folder.path().join(RECEIPT_FILENAME),
+        };
+        let receipt = |code: &str| VerifyReceipt {
+            code: code.to_owned(),
+            agent: "grok".to_owned(),
+            event: "user_prompt".to_owned(),
+            time: 0,
+        };
+        let read_back = |receipt: &VerifyReceipt| {
+            let text = to_string(receipt).expect("JSON");
+            write_with(&files.receipt, text, &WriteOptions::private()).expect("the receipt");
+            files.read_receipt("ggshield-check-0011aabb")
+        };
+
+        assert_eq!(read_back(&receipt("ggshield-check-ffffffff")), None);
+        let awaited = receipt("ggshield-check-0011aabb");
+        assert_eq!(read_back(&awaited), Some(awaited));
     }
 
     /// GIVEN an answer of `hooks/list` with ggshield hooks, one turned off, a hook

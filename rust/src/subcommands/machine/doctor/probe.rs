@@ -361,7 +361,76 @@ fn exit_code(status: ExitStatus) -> i32 {
 
 #[cfg(test)]
 mod tests {
+    use std::fs::read_to_string;
+    use std::path::Path;
+
     use super::*;
+    #[cfg(unix)]
+    use crate::ai_agent::HookCommand;
+    use crate::subcommands::machine::doctor::in_home;
+
+    /// The exit code and the output of the probe of Grok in `home`.
+    fn probe_grok(home: &Path) -> (ExitCode, String) {
+        let file = home.join("output");
+        let code = run(Agent::Grok, &Output::from_file_to_append(file.clone())).expect("a probe");
+        (code, read_to_string(file).expect("the output"))
+    }
+
+    /// GIVEN a home without the Grok hook
+    /// WHEN Grok is probed
+    /// THEN the check fails, and names the settings file and the fix.
+    #[test]
+    fn a_missing_grok_hook_fails_the_probe() {
+        let (code, output, settings) = in_home(|home| {
+            let (code, output) = probe_grok(home);
+            (code, output, Agent::Grok.global_settings_path(home))
+        });
+
+        assert_eq!(code, ExitCode::CheckFailure);
+        let expected = format!(
+            "✗ No ggshield hook in Grok Build CLI's settings ({}).\n      ↳ fix: run `ggshield \
+             machine setup`",
+            settings.display()
+        );
+        assert!(output.ends_with(&expected), "{output}");
+    }
+
+    /// GIVEN the Grok hook in the settings, with a stand-in for ggshield that
+    /// reports its steps only for a prompt event of Grok
+    /// WHEN Grok is probed
+    /// THEN the installed command gets that event, and the check passes.
+    #[cfg(unix)]
+    #[test]
+    fn the_probe_runs_the_installed_grok_hook() {
+        const HOOK: &str = r#"#!/bin/sh
+case "$(cat)" in *'"hookEventName":"user_prompt_submit"'*) ;; *) exit 3 ;; esac
+for step in started token scanned; do
+    echo "ggshield-probe: {\"id\": \"$GGSHIELD_AI_HOOK_PROBE\", \"step\": \"$step\"}" >&2
+done
+"#;
+        let (code, output) = in_home(|home| {
+            let ggshield = home.join("ggshield");
+            // Written by a child: a script that this process holds open for
+            // writing can leak into a fork of another test, and then cannot run.
+            let written = Command::new("/bin/sh")
+                .args(["-c", r#"printf %s "$2" > "$1" && chmod +x "$1""#, "sh"])
+                .arg(&ggshield)
+                .arg(HOOK)
+                .status()
+                .expect("sh runs");
+            assert!(written.success());
+            Agent::Grok
+                .install_global_hooks(home, &HookCommand::new(&ggshield))
+                .expect("the install succeeds");
+            probe_grok(home)
+        });
+
+        assert_eq!(code, ExitCode::Success, "{output}");
+        assert!(
+            output.contains("✓ GitGuardian API reached and scanned the test event"),
+            "{output}"
+        );
+    }
 
     /// GIVEN stderr with the steps of two probes, a line that is not a report and
     /// a report that is not JSON

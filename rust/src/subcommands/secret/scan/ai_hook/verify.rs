@@ -108,6 +108,34 @@ mod tests {
         assert!(!receipt.to_string().contains("say"));
     }
 
+    /// GIVEN the check that doctor leaves for the Grok Build CLI
+    /// WHEN Grok sends the code as a prompt
+    /// THEN the hook takes the payload for that agent and writes the receipt.
+    #[test]
+    fn a_grok_prompt_answers_the_check_of_grok() {
+        let (_guard, dir) = with_cache_dir();
+        let check = PendingCheck {
+            code: "ggshield-check-0011aabb".to_owned(),
+            agent: crate::ai_agent::Agent::Grok.name().to_owned(),
+            events: vec!["user_prompt".to_owned()],
+            expires_at: now() + 60.0,
+        };
+        let prompt = json!({
+            "hookEventName": "user_prompt_submit",
+            "hook_event_name": "UserPromptSubmit",
+            "sessionId": "s",
+            "session_id": "s",
+            "prompt": check.code,
+        });
+        let agent = Agent::detect(&prompt).expect("an agent");
+
+        check.record(agent, EventType::UserPrompt, &check.code);
+
+        let receipt = receipt(dir.path()).expect("receipt");
+        assert_eq!(receipt["agent"], "grok");
+        assert_eq!(receipt["code"], "ggshield-check-0011aabb");
+    }
+
     /// GIVEN a pending check for Codex prompts
     /// WHEN another agent, another event, or a document without the code is scanned
     /// THEN no receipt is written.
