@@ -1,0 +1,2 @@
+# A cache with an empty list of secrets: no secret is added, and the local config is written back.
+command: [secret, ignore, --last-found]

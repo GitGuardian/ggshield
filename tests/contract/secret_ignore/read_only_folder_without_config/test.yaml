@@ -1,0 +1,13 @@
+# Records current behavior that is not intended: no local config, and the current folder is read-only, so the config cannot be created. The command crashes with a traceback (exit code 1).
+command:
+  [
+    secret,
+    ignore,
+    db081e924305a4349f649e6a7451c8aa87d31b2b3871759be4c8d8a5a490ee4d,
+    --name,
+    test key,
+  ]
+setup:
+  - [chmod, '555', src]
+cwd: src
+skip_on_windows: chmod sets POSIX permissions

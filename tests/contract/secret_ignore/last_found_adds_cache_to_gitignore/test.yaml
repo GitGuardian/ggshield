@@ -1,0 +1,4 @@
+# In a git repository, a .cache_ggshield that .gitignore does not list is added to .gitignore at the root.
+command: [secret, ignore, --last-found]
+setup:
+  - [git, init, --quiet]

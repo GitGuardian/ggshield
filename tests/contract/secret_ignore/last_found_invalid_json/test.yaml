@@ -1,0 +1,2 @@
+# The cache is not valid JSON: error that names the cache, and no file is written.
+command: [secret, ignore, --last-found]

@@ -1,0 +1,11 @@
+# An instance with a logged-in account, as auth login writes it (fabricated token).
+default_token_lifetime: 90
+instances:
+- url: https://dashboard.example.com
+  default_token_lifetime: 42
+  accounts:
+  - workspace_id: 1
+    token: contract-test-fake-token
+    type: PAT
+    token_name: contract-test-token
+    expire_at: '2030-06-15T08:30:00+00:00'

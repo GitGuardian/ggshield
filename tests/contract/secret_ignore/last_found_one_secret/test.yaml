@@ -1,0 +1,2 @@
+# One secret in the cache: the message uses the singular.
+command: [secret, ignore, --last-found]

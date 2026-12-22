@@ -1,0 +1,7 @@
+secret:
+  ignored_matches:
+  - match: 6958c568d14de60403824b90edc48f6788d721862e064ebb2796d3669b936ee1
+    name: custom key
+  - match: db081e924305a4349f649e6a7451c8aa87d31b2b3871759be4c8d8a5a490ee4d
+    name: test key
+version: 2

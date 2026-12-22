@@ -1,0 +1,9 @@
+# A local config without a version is read in the legacy format (version 1) and written back in the current format, with two warnings: the version is missing, and the format is deprecated.
+command:
+  [
+    secret,
+    ignore,
+    db081e924305a4349f649e6a7451c8aa87d31b2b3871759be4c8d8a5a490ee4d,
+    --name,
+    test key,
+  ]

@@ -1,0 +1,2 @@
+# An empty .cache_ggshield is read as a cache without secrets.
+command: [secret, ignore, --last-found]

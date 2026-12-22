@@ -1,0 +1,5 @@
+# Run from a subdirectory of a git repository, --last-found does not read the cache at the root: no secret is added.
+command: [secret, ignore, --last-found]
+setup:
+  - [git, init, --quiet]
+cwd: src

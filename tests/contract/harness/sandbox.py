@@ -37,6 +37,9 @@ from .files import decode_text, write_utf8
 
 TRACKED_FOLDERS = ("work", "home", "config", "data")
 
+# The file of logged-in instances, in the config folder
+AUTH_CONFIG = "auth_config.yaml"
+
 # File content and permission bits (e.g. 0o600)
 FileState = Tuple[bytes, int]
 
@@ -100,7 +103,10 @@ class Sandbox:
 
         Copied files get the modes git stores (0644, or 0755 when executable),
         not the ones of the checkout, which depend on the umask of whoever
-        cloned the repo: a file the command rewrites keeps its mode."""
+        cloned the repo: a file the command rewrites keeps its mode.
+        config/auth_config.yaml is written as ggshield writes it, with mode
+        0600 and the line endings of the platform (CRLF on Windows): a command
+        that writes it back unchanged does not change it."""
         for name, destination in self.tracked().items():
             source = test_folder / name
             if not source.is_dir():
@@ -109,9 +115,15 @@ class Sandbox:
             for path in destination.rglob("*"):
                 if not path.is_file():
                     continue
+                is_auth_config = path == self.config / AUTH_CONFIG
                 if CHECKS_PERMISSIONS:
                     executable = path.stat().st_mode & stat.S_IXUSR
-                    path.chmod(0o755 if executable else 0o644)
+                    if is_auth_config:
+                        path.chmod(0o600)
+                    else:
+                        path.chmod(0o755 if executable else 0o644)
+                if is_auth_config:
+                    _use_native_line_endings(path)
                 data = path.read_bytes()
                 if b"{{" not in data:
                     continue
@@ -225,6 +237,15 @@ def _is_tracked(relative: str) -> bool:
         return True
     inside = parts[parts.index(".git") + 1 :]
     return bool(inside) and inside[0] in _GIT_TRACKED
+
+
+def _use_native_line_endings(path: Path) -> None:
+    """Rewrite a text file with the line endings Python writes in text mode on
+    this platform. Fixtures are stored with LF."""
+    data = path.read_bytes()
+    native = data.replace(b"\r\n", b"\n").replace(b"\n", os.linesep.encode())
+    if native != data:
+        path.write_bytes(native)
 
 
 def changes(

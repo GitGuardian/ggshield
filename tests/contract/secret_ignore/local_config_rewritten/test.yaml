@@ -1,0 +1,9 @@
+# Records current behavior that is not intended: the local config is written back from its settings, so comments, blank lines and the key order are lost, and a setting at its default value is removed. The file is compared as text.
+command:
+  [
+    secret,
+    ignore,
+    db081e924305a4349f649e6a7451c8aa87d31b2b3871759be4c8d8a5a490ee4d,
+    --name,
+    test key,
+  ]

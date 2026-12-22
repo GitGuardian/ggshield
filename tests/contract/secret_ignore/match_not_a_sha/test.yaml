@@ -1,0 +1,2 @@
+# SECRET_SHA is not checked: any value, such as the secret itself, is written as the match.
+command: [secret, ignore, contract-test-plaintext-value, --name, plain value]

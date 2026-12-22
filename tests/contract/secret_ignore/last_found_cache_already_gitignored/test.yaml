@@ -1,0 +1,4 @@
+# In a git repository, a .cache_ggshield that .gitignore already lists: .gitignore is left unchanged.
+command: [secret, ignore, --last-found]
+setup:
+  - [git, init, --quiet]

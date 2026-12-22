@@ -1,0 +1,2 @@
+# --last-found adds the secrets of .cache_ggshield in the current folder, with the names the scan gave them. No local config: .gitguardian.yaml is created. The cache is left unchanged.
+command: [secret, ignore, --last-found]

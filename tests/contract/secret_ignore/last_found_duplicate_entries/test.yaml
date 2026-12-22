@@ -1,0 +1,2 @@
+# The same SHA twice in the cache is added once. The message counts both entries.
+command: [secret, ignore, --last-found]

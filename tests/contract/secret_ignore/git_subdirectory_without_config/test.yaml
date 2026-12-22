@@ -1,0 +1,12 @@
+# Records current behavior that is not intended: in a git repository without local config, run from a subdirectory, the command creates .gitguardian.yaml in the subdirectory, where scans do not read it.
+command:
+  [
+    secret,
+    ignore,
+    db081e924305a4349f649e6a7451c8aa87d31b2b3871759be4c8d8a5a490ee4d,
+    --name,
+    test key,
+  ]
+setup:
+  - [git, init, --quiet]
+cwd: src

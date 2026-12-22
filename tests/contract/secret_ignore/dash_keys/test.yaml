@@ -1,0 +1,9 @@
+# Keys written with dashes are read, written back with underscores, and named in a warning.
+command:
+  [
+    secret,
+    ignore,
+    db081e924305a4349f649e6a7451c8aa87d31b2b3871759be4c8d8a5a490ee4d,
+    --name,
+    test key,
+  ]

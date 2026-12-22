@@ -1,0 +1,9 @@
+# The local config is not valid YAML: error, and the file is left unchanged.
+command:
+  [
+    secret,
+    ignore,
+    db081e924305a4349f649e6a7451c8aa87d31b2b3871759be4c8d8a5a490ee4d,
+    --name,
+    test key,
+  ]

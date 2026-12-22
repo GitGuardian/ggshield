@@ -1,0 +1,2 @@
+# Secrets of the cache that are already ignored are not added again: a named entry keeps its name, an entry with an empty name gets the name from the cache. The message counts every secret of the cache.
+command: [secret, ignore, --last-found]

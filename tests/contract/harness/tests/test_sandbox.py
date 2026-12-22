@@ -134,6 +134,59 @@ def test_seeded_files_get_git_modes_whatever_the_checkout(tmp_path: Path) -> Non
     assert (sandbox.home / "hook.sh").stat().st_mode & 0o777 == 0o755
 
 
+@posix_only
+def test_seeded_auth_config_gets_the_mode_ggshield_writes(tmp_path: Path) -> None:
+    """
+    GIVEN an auth_config.yaml in the config input folder, and a file of the same
+      name in another input folder
+    WHEN they are copied into a sandbox, and the first is written back unchanged
+      with mode 0600, as ggshield saves it
+    THEN the auth_config.yaml of config/ gets 0600, the other one 0644, and the
+      unchanged write is not reported
+    """
+    test_folder = tmp_path / "test"
+    for folder in ("config", "work"):
+        (test_folder / folder).mkdir(parents=True)
+        (test_folder / folder / "auth_config.yaml").write_text("instances: []\n")
+
+    sandbox = Sandbox.create(tmp_path / "sandbox")
+    sandbox.seed(test_folder, lambda text: text)
+    before = sandbox.snapshot()
+    auth_config = sandbox.config / "auth_config.yaml"
+    auth_config.write_text("instances: []\n")
+    auth_config.chmod(0o600)
+
+    assert auth_config.stat().st_mode & 0o777 == 0o600
+    assert (sandbox.work / "auth_config.yaml").stat().st_mode & 0o777 == 0o644
+    assert changes(before, sandbox.snapshot()) == ({}, [])
+
+
+@pytest.mark.parametrize("linesep", ["\n", "\r\n"])
+def test_seeded_auth_config_gets_the_line_endings_ggshield_writes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, linesep: str
+) -> None:
+    """
+    GIVEN an auth_config.yaml with LF line endings in the config input folder,
+      and a file of the same name in another input folder
+    WHEN they are copied into a sandbox on a platform whose line separator is
+      LF or CRLF
+    THEN the auth_config.yaml of config/ gets the line endings of the platform,
+      and the other one is copied as is
+    """
+    monkeypatch.setattr(os, "linesep", linesep)
+    test_folder = tmp_path / "test"
+    for folder in ("config", "work"):
+        (test_folder / folder).mkdir(parents=True)
+        (test_folder / folder / "auth_config.yaml").write_bytes(b"a: 1\nb: 2\n")
+
+    sandbox = Sandbox.create(tmp_path / "sandbox")
+    sandbox.seed(test_folder, lambda text: text)
+
+    expected = f"a: 1{linesep}b: 2{linesep}".encode()
+    assert (sandbox.config / "auth_config.yaml").read_bytes() == expected
+    assert (sandbox.work / "auth_config.yaml").read_bytes() == b"a: 1\nb: 2\n"
+
+
 def test_only_config_and_hooks_are_tracked_in_git_folder(tmp_path: Path) -> None:
     """
     GIVEN a repository in the sandbox

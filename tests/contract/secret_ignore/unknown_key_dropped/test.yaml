@@ -1,0 +1,9 @@
+# Records current behavior that is not intended: an unknown key of the local config is named in a warning and removed from the file.
+command:
+  [
+    secret,
+    ignore,
+    db081e924305a4349f649e6a7451c8aa87d31b2b3871759be4c8d8a5a490ee4d,
+    --name,
+    test key,
+  ]

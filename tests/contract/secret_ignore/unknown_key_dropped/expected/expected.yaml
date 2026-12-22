@@ -1,0 +1,9 @@
+exit_code: 0
+stdout: full
+stderr:
+  contains:
+  - unknown_setting
+files:
+  work/.gitguardian.yaml: data
+file_modes:
+  work/.gitguardian.yaml: '0644'

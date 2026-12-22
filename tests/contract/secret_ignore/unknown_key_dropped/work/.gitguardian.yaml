@@ -1,0 +1,3 @@
+version: 2
+exit_zero: true
+unknown_setting: kept by hand

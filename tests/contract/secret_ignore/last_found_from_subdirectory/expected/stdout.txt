@@ -1,0 +1,1 @@
+Added 2 secrets to the secret.ignored_matches section of {{work}}/.gitguardian.yaml.

@@ -1,0 +1,12 @@
+# In a git repository, the local config is looked up at the root of the repository: run from a subdirectory, the command updates the config at the root.
+command:
+  [
+    secret,
+    ignore,
+    db081e924305a4349f649e6a7451c8aa87d31b2b3871759be4c8d8a5a490ee4d,
+    --name,
+    test key,
+  ]
+setup:
+  - [git, init, --quiet]
+cwd: src

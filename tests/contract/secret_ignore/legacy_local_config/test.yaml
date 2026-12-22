@@ -1,0 +1,9 @@
+# A local config in the legacy format (version 1) is written back in the current format (version 2), its plain-string matches with an empty name, and a warning names the legacy format.
+command:
+  [
+    secret,
+    ignore,
+    db081e924305a4349f649e6a7451c8aa87d31b2b3871759be4c8d8a5a490ee4d,
+    --name,
+    test key,
+  ]

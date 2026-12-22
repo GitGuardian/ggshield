@@ -1,0 +1,9 @@
+# Records current behavior that is not intended: a global ignored match that an earlier save copied into the local config is read twice and written twice.
+command:
+  [
+    secret,
+    ignore,
+    db081e924305a4349f649e6a7451c8aa87d31b2b3871759be4c8d8a5a490ee4d,
+    --name,
+    test key,
+  ]
