@@ -1,0 +1,19 @@
+# An absolute path. The repository has a remote: the scan request names it.
+# The header value is written by hand: a recording keeps only its presence.
+setup:
+  - [git, init, -q, repo]
+  - [git, -C, repo, add, notes.txt]
+  - [git, -C, repo, commit, -q, -m, base]
+  - [git, -C, repo, add, config.env]
+  - [git, -C, repo, commit, -q, -m, add config]
+  - [
+      git,
+      -C,
+      repo,
+      remote,
+      add,
+      origin,
+      'https://user:pass@github.com:443/example-org/example-repo.git',
+    ]
+command: [secret, scan, repo, '{{work}}/repo']
+record_api: false

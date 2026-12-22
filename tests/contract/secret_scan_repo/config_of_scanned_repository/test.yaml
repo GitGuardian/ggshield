@@ -1,0 +1,9 @@
+# The config file of the scanned repository does not apply when the command runs
+# from another folder: its ignored_paths is not read and the secret is found.
+setup:
+  - [git, init, -q, repo]
+  - [git, -C, repo, add, notes.txt]
+  - [git, -C, repo, commit, -q, -m, base]
+  - [git, -C, repo, add, config.env]
+  - [git, -C, repo, commit, -q, -m, add config]
+command: [secret, scan, repo, repo]

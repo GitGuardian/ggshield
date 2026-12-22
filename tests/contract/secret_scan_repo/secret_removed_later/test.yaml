@@ -1,0 +1,11 @@
+# A later commit deletes the file with the secret: the secret is still in the
+# history, so it is found.
+setup:
+  - [git, init, -q, repo]
+  - [git, -C, repo, add, notes.txt]
+  - [git, -C, repo, commit, -q, -m, base]
+  - [git, -C, repo, add, config.env]
+  - [git, -C, repo, commit, -q, -m, add config]
+  - [git, -C, repo, rm, -q, config.env]
+  - [git, -C, repo, commit, -q, -m, remove config]
+command: [secret, scan, repo, repo]

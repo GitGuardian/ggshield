@@ -1,0 +1,2 @@
+# --help shows the argument and the options of the command.
+command: [secret, scan, repo, --help]

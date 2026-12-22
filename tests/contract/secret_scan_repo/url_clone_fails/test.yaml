@@ -1,0 +1,8 @@
+# The URL can't be cloned (insteadOf points to a missing folder): error naming
+# the URL, without any API call. Python crashes with a stack trace, which does not
+# show git's own message: only the URL is compared.
+env:
+  GIT_CONFIG_COUNT: '2'
+  GIT_CONFIG_KEY_1: 'url.{{tmp}}/missing.git.insteadOf'
+  GIT_CONFIG_VALUE_1: 'https://github.com/example-org/example-repo.git'
+command: [secret, scan, repo, 'https://github.com/example-org/example-repo.git']

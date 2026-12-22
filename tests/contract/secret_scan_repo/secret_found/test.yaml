@@ -1,0 +1,9 @@
+# The path of a repository: all its commits are scanned, from the first one.
+# The local cache is written in the scanned repository, not in the current folder.
+setup:
+  - [git, init, -q, repo]
+  - [git, -C, repo, add, notes.txt]
+  - [git, -C, repo, commit, -q, -m, base]
+  - [git, -C, repo, add, config.env]
+  - [git, -C, repo, commit, -q, -m, add config]
+command: [secret, scan, repo, repo]

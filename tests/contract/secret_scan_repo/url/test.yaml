@@ -1,0 +1,22 @@
+# A URL: the repository is cloned, and the secret on a branch other than the
+# default one is found. Git reads the URL from a local repository (insteadOf). The
+# temporary folder is {{work}}: the clone would show in the written files if it
+# was not deleted. Only the presence of the repository URL header is checked: git applies
+# insteadOf there too, so it names the local repository.
+setup:
+  - [git, init, -q, repo]
+  - [git, -C, repo, add, notes.txt]
+  - [git, -C, repo, commit, -q, -m, base]
+  - [git, -C, repo, checkout, -q, -b, feature]
+  - [git, -C, repo, add, config.env]
+  - [git, -C, repo, commit, -q, -m, add config]
+  - [git, -C, repo, checkout, -q, main]
+  - [git, clone, -q, --mirror, repo, '{{tmp}}/remote.git']
+env:
+  GIT_CONFIG_COUNT: '2'
+  GIT_CONFIG_KEY_1: 'url.{{tmp}}/remote.git.insteadOf'
+  GIT_CONFIG_VALUE_1: 'https://github.com/example-org/example-repo.git'
+  TMPDIR: '{{work}}'
+  TEMP: '{{work}}'
+  TMP: '{{work}}'
+command: [secret, scan, repo, 'https://github.com/example-org/example-repo.git']

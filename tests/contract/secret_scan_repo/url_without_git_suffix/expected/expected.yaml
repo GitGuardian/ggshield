@@ -1,0 +1,8 @@
+exit_code: 2
+stdout:
+  matches:
+  - \A\s*\Z
+stderr:
+  contains:
+  - Did you mean
+  - https://github.com/example-org/example-repo.git

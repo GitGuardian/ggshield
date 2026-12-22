@@ -1,0 +1,2 @@
+# No repository: usage error naming the argument.
+command: [secret, scan, repo]

@@ -1,0 +1,9 @@
+# The path of a bare repository, such as one on a git server.
+setup:
+  - [git, init, -q, repo]
+  - [git, -C, repo, add, notes.txt]
+  - [git, -C, repo, commit, -q, -m, base]
+  - [git, -C, repo, add, config.env]
+  - [git, -C, repo, commit, -q, -m, add config]
+  - [git, clone, -q, --bare, repo, '{{tmp}}/bare.git']
+command: [secret, scan, repo, '{{tmp}}/bare.git']
