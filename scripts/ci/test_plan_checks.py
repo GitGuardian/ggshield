@@ -84,12 +84,13 @@ NARROW_CASES = [
         set(),
         BATS,
     ),
+    # packages.yml runs only on what can change a package or its functional tests.
     (
         "unit tests",
         ["tests/unit/core/test_x.py"],
-        ALWAYS | BUILD,
-        SMOKE,
-        NOT_PY,
+        ALWAYS - PACKAGES | BUILD,
+        set(),
+        NOT_PY | PACKAGES,
     ),
     (
         "functional tests",
@@ -101,16 +102,16 @@ NARROW_CASES = [
     (
         "contract fixtures",
         ["tests/contract/config_get/basic/expected/stdout"],
-        ALWAYS | CONTRACT,
-        BUILD - CONTRACT | SMOKE,
-        NOT_PY,
+        ALWAYS - PACKAGES | CONTRACT,
+        BUILD - CONTRACT,
+        NOT_PY | PACKAGES,
     ),
     (
         "install scripts",
         ["scripts/install/install.sh"],
-        ALWAYS | BATS,
-        BUILD | SMOKE,
-        RUST | WHEELS,
+        ALWAYS - PACKAGES | BATS,
+        BUILD,
+        RUST | WHEELS | PACKAGES,
     ),
     (
         "JSON schemas",
@@ -142,9 +143,9 @@ NARROW_CASES = [
     (
         "deleted unit test",
         [Change("D", "tests/unit/test_gone.py")],
-        ALWAYS | BUILD,
-        SMOKE,
-        NOT_PY,
+        ALWAYS - PACKAGES | BUILD,
+        set(),
+        NOT_PY | PACKAGES,
     ),
 ]
 
@@ -168,18 +169,25 @@ FULL_CASES = [
     ("Cargo.lock", ["rust/Cargo.lock"], BATS),
     ("uv.lock", ["uv.lock"], NOT_PY),
     ("version", ["ggshield/__init__.py"], WHEELS | BATS),
-    ("workflow", [".github/workflows/ci.yml"], NOT_PY),
-    ("planner", ["scripts/ci/plan_checks.py"], NOT_PY),
+    ("workflow", [".github/workflows/ci.yml"], NOT_PY | PACKAGES),
+    ("packages workflow", [".github/workflows/build_release_assets.yml"], NOT_PY),
+    ("packages action", [".github/actions/build-os-packages/action.yml"], NOT_PY),
+    ("planner", ["scripts/ci/plan_checks.py"], NOT_PY | PACKAGES),
     ("toolchain", ["rust/rust-toolchain.toml"], BATS),
     ("shared fixture", ["tests/conftest.py"], NOT_PY),
     ("build script", ["scripts/build-os-packages/build-os-packages"], NOT_PY),
-    ("wheel smoke test", ["scripts/smoke-test-wheel"], RUST | BATS),
-    ("unknown file", ["something-new.txt"], NOT_PY),
+    ("wheel smoke test", ["scripts/smoke-test-wheel"], RUST | BATS | PACKAGES),
+    ("sbom script", ["scripts/sbom/generate_sbom.py"], NOT_PY),
+    ("unknown file", ["something-new.txt"], NOT_PY | PACKAGES),
+    # Unclassified, and shipped in the Linux packages.
+    ("license", ["LICENSE"], NOT_PY),
+    ("sdist file list", [".gitignore"], NOT_PY),
+    ("functional tests config", [".gitguardian.yaml"], NOT_PY),
     ("docs plus dependency", ["doc/a.md", "pyproject.toml"], RUST | BATS),
     (
         "rename out of a sensitive path",
         [Change("R", "doc/ci.md", ".github/workflows/rust.yml")],
-        WHEELS | BATS,
+        WHEELS | BATS | PACKAGES,
     ),
     ("deleted lock file", [Change("D", "rust/Cargo.lock")], BATS),
 ]
@@ -274,7 +282,7 @@ def test_evidence(overrides, reason):
     ids = SMOKE | {"ci/lint"}
     result = pc.plan(
         same_repo(),
-        [Change("M", "tests/unit/test_x.py")],
+        [Change("M", "tests/functional/test_x.py")],
         evidence=evidence_for(ids, **overrides),
         digest_of=lambda check: "d1",
     )
@@ -299,7 +307,7 @@ def test_reused_dependency_runs_when_its_dependent_runs():
     )
     result = pc.plan(
         same_repo(),
-        [Change("M", "doc/a.md")],
+        [Change("M", "README.md")],
         evidence=evidence_for(builds),
         digest_of=lambda c: "d1",
     )
@@ -312,7 +320,9 @@ def test_reused_dependency_runs_when_its_dependent_runs():
 
 def test_savings_report_runner_minutes():
     durations = {i: 10.0 for i in SMOKE}
-    result = pc.plan(same_repo(), [Change("M", "tests/unit/a.py")], durations=durations)
+    result = pc.plan(
+        same_repo(), [Change("M", "tests/functional/a.py")], durations=durations
+    )
     candidates = by_decision(result)["candidate"]
     assert result["savings"] == {
         "checks": len(candidates),

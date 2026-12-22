@@ -281,12 +281,12 @@ with `uv run pytest scripts/ci -p no:cacheprovider`.
 
 ## ci/cache_prune.py
 
-Used by `cache-prune.yml` after each push run of CI, Rust and Packages on main. Deletes the
-Actions cache entries of main that no run restores again: the older generations of the Rust
-(`cargo-debug`, `cargo-release`), `pre-commit` and `grype-db` families, once main has saved the
-current key of the same group. A group without its current key is left alone, so a failed or
-running save never loses the previous generation. It reads one ref only, and never touches pull
-request entries or other families.
+Used by `cache-prune.yml` after each push run of CI and Rust on main, and after each nightly
+Packages run. Deletes the Actions cache entries of main that no run restores again: the older
+generations of the Rust (`cargo-debug`, `cargo-release`), `pre-commit` and `grype-db` families,
+once main has saved the current key of the same group. A group without its current key is left
+alone, so a failed or running save never loses the previous generation. It reads one ref only,
+and never touches pull request entries or other families.
 
 ```
 GITHUB_TOKEN=... python3 scripts/ci/cache_prune.py --repo GitGuardian/ggshield --dry-run \

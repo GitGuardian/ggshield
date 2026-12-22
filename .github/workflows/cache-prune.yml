@@ -1,7 +1,7 @@
 name: Cache prune
 
 # Deletes main's older cache generations once main saved the current key (scripts/ci/cache_prune.py).
-# Runs from the default branch after main push runs only: no pull request code gets actions: write.
+# Runs from the default branch after main push and nightly runs only: no pull request code gets actions: write.
 
 on:
   workflow_run:
@@ -19,7 +19,8 @@ permissions: {}
 jobs:
   prune:
     name: Prune old cache generations
-    if: github.event.workflow_run.event == 'push'
+    # Packages runs on main nightly only, when it saves the day's grype-db key.
+    if: github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'schedule'
     runs-on: ubuntu-22.04
     timeout-minutes: 5
     permissions:
