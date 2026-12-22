@@ -21,11 +21,12 @@ use crate::scan_pipeline::{
 use crate::services::{Services, TokenCheck};
 use crate::subcommands::git;
 use crate::subcommands::secret::scan::commit_range::{
-    CommitRange, EMPTY_SHA, RepositoryMetadata, commit_list, hook_input_fields, invalid_hook_input,
+    CommitRange, EMPTY_SHA, commit_list, hook_input_fields, invalid_hook_input,
 };
 use crate::subcommands::secret::scan::config::{
     CommitHookConfig, FailOnServerErrorArgs, SecretScanArgs,
 };
+use crate::subcommands::secret::scan::repository_metadata::RepositoryMetadata;
 use crate::telemetry::{ScanOptions, Telemetry};
 use crate::ui::Ui;
 

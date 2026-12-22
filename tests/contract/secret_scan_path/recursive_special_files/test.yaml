@@ -1,0 +1,8 @@
+# A FIFO and a link to a device in a scanned folder are left out and not
+# opened: reading either would never end.
+command: [secret, scan, path, -r, -y, src]
+setup:
+  - [mkfifo, src/pipe]
+  - [ln, -s, /dev/zero, src/zero]
+skip_on_windows: symbolic links and FIFOs are POSIX only
+record_api: false

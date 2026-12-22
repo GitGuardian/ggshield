@@ -1,0 +1,7 @@
+# A folder that can't be read in a scanned folder is left out without a
+# message.
+command: [secret, scan, path, -r, -y, src]
+setup:
+  - [chmod, '000', src/locked]
+skip_on_windows: POSIX permissions
+record_api: false

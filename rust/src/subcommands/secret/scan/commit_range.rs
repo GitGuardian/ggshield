@@ -5,18 +5,18 @@ use std::io::{self, ErrorKind, Read, stdin};
 use std::mem::take;
 
 use gg_fs::has_binary_extension;
-use serde::Serialize;
 use tracing::debug;
 
-use crate::config::{Setting, Sources};
+use crate::config::Sources;
 use crate::error::{Cause, Error};
 use crate::git::{
     FilePatch, GitError, MAX_FILES_PER_GIT_COMMAND, PatchEntry, PatchFileInfo, Repository,
-    parse_patch, simplify_remote_url,
+    parse_patch,
 };
 use crate::scan_pipeline::{
     Exclusions, InputItem, Origin, ReportScan, ScanInput, Scannable, SkipReason, Skipped, SubScan,
 };
+use crate::subcommands::secret::scan::repository_metadata::RepositoryMetadata;
 
 /// The SHA that git hooks give in place of a commit that does not exist, such as
 /// the remote commit of a new branch.
@@ -121,6 +121,7 @@ pub fn patch_items(
     let origin = |path: &str| Origin {
         name: format!("commit://{revision}/{path}"),
         path: Some(path.to_string()),
+        on_disk: false,
         scan: scan.clone(),
         mode: files
             .iter()
@@ -154,63 +155,6 @@ pub struct CommitRange<'command> {
     /// The number of files that one `git show` reads at most.
     max_docs_per_commit: usize,
     metadata: RepositoryMetadata,
-}
-
-/// What a scan of git content reports: the scan mode and where the content comes
-/// from.
-#[derive(Clone, Serialize)]
-pub struct RepositoryMetadata {
-    /// The scan mode, such as `pre_commit`.
-    #[serde(rename = "mode")]
-    mode: &'static str,
-    #[serde(rename = "GGShield-Repository-URL")]
-    repository_url: Option<String>,
-    #[serde(rename = "GGShield-Machine-Hostname")]
-    machine_hostname: Option<String>,
-    /// The CI that runs the scan, such as `GITLAB`.
-    #[serde(rename = "GGShield-Ci-Mode")]
-    ci_mode: Option<&'static str>,
-}
-
-impl RepositoryMetadata {
-    /// Returns the metadata of a scan in `mode` of content of `repository`, with
-    /// its repository URL as `sources` give it and `machine_hostname`.
-    pub fn new(
-        mode: &'static str,
-        repository: &Repository<'_>,
-        machine_hostname: Option<String>,
-        sources: &Sources,
-    ) -> Result<Self, Error> {
-        Ok(Self {
-            mode,
-            repository_url: repository_url(repository, sources)?,
-            machine_hostname,
-            ci_mode: None,
-        })
-    }
-}
-
-/// Returns the remote URL of `repository` without its scheme, credentials, port
-/// and `.git` suffix. Without a remote, or if `git remote` fails, the URL of
-/// `GITGUARDIAN_GIT_REMOTE_FALLBACK_URL`, if it is set.
-///
-/// `None` is a repository without a URL. The error is a git failure other than a
-/// failed command, such as a timeout.
-fn repository_url(repository: &Repository, sources: &Sources) -> Result<Option<String>, Error> {
-    let remote_url = match repository.remote_url() {
-        Ok(url) => url,
-        Err(GitError::Failed { .. } | GitError::Io(_)) => None,
-        Err(error) => return Err(error.into()),
-    };
-    if let Some(url) = remote_url {
-        return Ok(Some(simplify_remote_url(&url)));
-    }
-    let fallback_url = sources
-        .setting::<String, _>(Setting::new().variable("GITGUARDIAN_GIT_REMOTE_FALLBACK_URL"))?;
-    Ok(fallback_url
-        .value()
-        .filter(|url| !url.is_empty())
-        .map(|url| simplify_remote_url(url)))
 }
 
 impl<'command> CommitRange<'command> {
@@ -259,7 +203,7 @@ impl<'command> CommitRange<'command> {
     /// Returns the input with `ci_mode`, the CI that runs the scan, in the scan
     /// requests.
     pub fn with_ci_mode(mut self, ci_mode: &'static str) -> Self {
-        self.metadata.ci_mode = Some(ci_mode);
+        self.metadata = self.metadata.with_ci_mode(ci_mode);
         self
     }
 

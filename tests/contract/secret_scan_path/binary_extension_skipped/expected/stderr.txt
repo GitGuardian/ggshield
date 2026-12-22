@@ -4,5 +4,4 @@ Ignored binary files
 Files to scan
 -------------
 - {{work}}/src/config.env
-Starting scan
--------------
+Scanned {{work}}/src/config.env

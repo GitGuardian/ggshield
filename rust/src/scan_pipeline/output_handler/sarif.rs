@@ -30,9 +30,9 @@ impl SarifOutputHandler {
 
     /// Adds a result for each secret of `scanned`.
     fn on_scanned(&mut self, scanned: &Scanned) {
-        let uri = &scanned.origin.name;
+        let uri = scanned.origin.url_or_name();
         self.results
-            .extend(scanned.secrets.iter().map(|secret| result(uri, secret)));
+            .extend(scanned.secrets.iter().map(|secret| result(&uri, secret)));
     }
 }
 

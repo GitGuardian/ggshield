@@ -220,14 +220,14 @@ mod unix {
 
         let out = run(
             &bundle.path().join("ggshield"),
-            &["secret", "scan", "path", "--json", "some file.txt"],
+            &["secret", "scan", "archive", "--json", "some file.zip"],
             "payload on stdin\n",
         );
 
         assert_eq!(out.code, 0);
         assert_eq!(
             out.stdout,
-            "argv:secret\nargv:scan\nargv:path\nargv:--json\nargv:some file.txt\n\
+            "argv:secret\nargv:scan\nargv:archive\nargv:--json\nargv:some file.zip\n\
              stdin:payload on stdin\n"
         );
         assert_eq!(out.stderr, "on-stderr\n");

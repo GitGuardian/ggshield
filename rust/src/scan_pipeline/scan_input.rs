@@ -19,6 +19,12 @@ pub trait ScanInput {
     /// Returns the metadata of the input.
     fn metadata(&self) -> Self::Metadata;
 
+    /// Returns the id of the scan in the JSON report, or `None` for the id of the
+    /// command.
+    fn report_id(&self) -> Option<String> {
+        None
+    }
+
     /// Returns the number of steps of the progress bar, if the input knows it
     /// without reading its content: its sub-scans if its scannables belong to
     /// sub-scans, or else its scannables.

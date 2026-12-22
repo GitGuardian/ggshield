@@ -1,1 +1,2 @@
-Error: The GitGuardian server returned an error (HTTP 500: Internal server error).
+Error: some content could not be scanned:
+  GitGuardian did not scan the content: HTTP 500: Internal server error

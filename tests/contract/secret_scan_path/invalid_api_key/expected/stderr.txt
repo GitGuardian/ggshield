@@ -1,1 +1,2 @@
-Error: Invalid GitGuardian API key.
+Error: ggshield could not authenticate to GitGuardian
+  Invalid GitGuardian API key.

@@ -1,6 +1,16 @@
+use std::borrow::Cow;
 use std::fmt;
+use std::io::ErrorKind;
+use std::path::{Path, PathBuf};
+
+use gg_fs::{Cause as FileCause, ReadOptions, read_with};
 
 use crate::git::FileMode;
+use crate::scan_pipeline::decode::decode;
+
+/// The largest size of a text in another encoding, in bytes, for one byte of the
+/// same text in UTF-8: an ASCII character takes four bytes in UTF-32.
+const MAX_ENCODING_RATIO: usize = 4;
 
 /// Where a scannable comes from.
 pub struct Origin {
@@ -9,10 +19,26 @@ pub struct Origin {
     pub name: String,
     /// The path that the JSON report shows as the file name, if it is not the name.
     pub path: Option<String>,
+    /// Whether the name is the absolute path of a file on disk. The SARIF report then
+    /// shows its `file://` URL in place of the name. Messages about skipped content
+    /// show it too, except those for rejected documents and for files that git
+    /// considers binary.
+    pub on_disk: bool,
     /// The scan of the report that the scannable belongs to.
     pub scan: ReportScan,
     /// What a commit did to the file, for a file of a commit.
     pub mode: Option<FileMode>,
+}
+
+impl Origin {
+    /// Returns the `file://` URL of a file on disk, or the name of another scannable.
+    pub fn url_or_name(&self) -> Cow<'_, str> {
+        if self.on_disk {
+            Cow::Owned(file_url(&self.name))
+        } else {
+            Cow::Borrowed(&self.name)
+        }
+    }
 }
 
 /// The scan of a report that a scannable belongs to.
@@ -78,6 +104,7 @@ pub struct Scannable {
 enum Source {
     Text(String),
     Patch(String),
+    File(PathBuf),
 }
 
 /// What the content of a document is.
@@ -113,33 +140,88 @@ impl Scannable {
         }
     }
 
+    /// Returns the scannable of the file at `path`, from `origin`. The file is read
+    /// when the scanner asks for its content.
+    pub fn file(origin: Origin, path: PathBuf) -> Self {
+        Self {
+            origin,
+            source: Source::File(path),
+        }
+    }
+
     /// Returns the content, or why the scannable is skipped: content over
-    /// `maximum_size` bytes, or empty content.
+    /// `maximum_size` bytes of UTF-8, empty content, or a file that cannot be read
+    /// or is not text.
     pub fn read(self, maximum_size: usize) -> Result<Document, Skipped> {
-        let (content, kind) = match self.source {
-            Source::Text(content) => (content, ContentKind::File),
-            Source::Patch(hunks) => (hunks, ContentKind::Patch),
+        let content = match self.source {
+            Source::Text(content) => Ok((content, ContentKind::File)),
+            Source::Patch(hunks) => Ok((hunks, ContentKind::Patch)),
+            Source::File(path) => {
+                read_file(&path, maximum_size).map(|content| (content, ContentKind::File))
+            }
         };
-        if content.len() > maximum_size {
-            return Err(Skipped {
-                origin: self.origin,
-                reason: SkipReason::TooLarge {
-                    limit: maximum_size,
-                },
-            });
-        }
-        if content.is_empty() {
-            return Err(Skipped {
-                origin: self.origin,
-                reason: SkipReason::Empty,
-            });
-        }
-        Ok(Document {
+        let reason = match content {
+            Err(reason) => reason,
+            Ok((content, _)) if content.len() > maximum_size => SkipReason::TooLarge {
+                limit: maximum_size,
+            },
+            Ok((content, _)) if content.is_empty() => SkipReason::Empty,
+            Ok((content, kind)) => {
+                return Ok(Document {
+                    origin: self.origin,
+                    content,
+                    kind,
+                });
+            }
+        };
+        Err(Skipped {
             origin: self.origin,
-            content,
-            kind,
+            reason,
         })
     }
+}
+
+/// Returns the `file://` URL of `path`, an absolute path.
+fn file_url(path: &str) -> String {
+    let path = if cfg!(windows) {
+        path.replace('\\', "/")
+    } else {
+        path.to_string()
+    };
+    let mut url = String::from("file://");
+    // A Windows path starts with its drive.
+    if !path.starts_with('/') {
+        url.push('/');
+    }
+    // `Url::from_file_path` encodes fewer characters than Python, which would change
+    // the URLs of the SARIF report.
+    for byte in path.bytes() {
+        if byte.is_ascii_alphanumeric() || b"_.-~/:".contains(&byte) {
+            url.push(char::from(byte));
+        } else {
+            url.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    url
+}
+
+/// Returns the text of the file at `path`, or why it is skipped. A file over
+/// `MAX_ENCODING_RATIO` times `maximum_size` bytes is not read.
+fn read_file(path: &Path, maximum_size: usize) -> Result<String, SkipReason> {
+    let options = ReadOptions {
+        cap: maximum_size.saturating_mul(MAX_ENCODING_RATIO) as u64,
+        ..ReadOptions::default()
+    };
+    let bytes = read_with(path, &options).map_err(|error| match error.cause() {
+        FileCause::TooLarge { .. } => SkipReason::TooLarge {
+            limit: maximum_size,
+        },
+        _ if error.kind() == ErrorKind::NotFound => {
+            SkipReason::Unreadable("file not found".to_string())
+        }
+        cause => SkipReason::Unreadable(cause.to_string()),
+    })?;
+    decode(&bytes).ok_or_else(|| SkipReason::Unreadable("can't detect encoding".to_string()))
 }
 
 #[cfg(test)]
@@ -152,6 +234,7 @@ mod tests {
         Origin {
             name: "config.py".to_string(),
             path: None,
+            on_disk: false,
             scan: ReportScan::Command,
             mode: None,
         }
@@ -162,6 +245,29 @@ mod tests {
             .read(maximum_size)
             .map(|document| document.content)
             .map_err(|skipped| skipped.reason)
+    }
+
+    /// GIVEN the path of a file on Windows
+    /// WHEN its URL is built
+    /// THEN it has three slashes before the drive and `/` as the separator.
+    #[cfg(windows)]
+    #[test]
+    fn the_url_of_a_windows_file_starts_with_its_drive() {
+        assert_eq!(
+            file_url(r"C:\work dir\a.env"),
+            "file:///C:/work%20dir/a.env"
+        );
+    }
+
+    /// GIVEN a file on disk whose path has special characters
+    /// WHEN its URL is built
+    /// THEN the characters that Python encodes are encoded.
+    #[test]
+    fn the_url_of_a_file_is_encoded_as_in_python() {
+        assert_eq!(
+            file_url("/(g)/[id]/+p@x,y=1&é~.txt"),
+            "file:///%28g%29/%5Bid%5D/%2Bp%40x%2Cy%3D1%26%C3%A9~.txt"
+        );
     }
 
     /// GIVEN a text and a size limit

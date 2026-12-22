@@ -7,7 +7,6 @@ use model::{
     JsonCommitInfo, JsonError, JsonIgnoreReason, JsonIncident, JsonOccurrence, JsonPosition,
     JsonReport, JsonResult, JsonScan, JsonVault,
 };
-use uuid::Uuid;
 
 use crate::error::Error;
 use crate::git::{Author, FileMode};
@@ -25,7 +24,7 @@ const COMMIT_SCAN_TYPE: &str = "commit";
 pub struct JsonOutputHandler {
     output: Output,
     show_secrets: bool,
-    command_id: Uuid,
+    scan_id: String,
     scan_type: &'static str,
     /// The results of each scan of the report, in the order of its first scannable,
     /// or of its start for a commit.
@@ -38,16 +37,12 @@ pub struct JsonOutputHandler {
 
 impl JsonOutputHandler {
     /// Returns the handler of the output destination of `secret_config`, for a scan
-    /// of type `scan_type` by the command `command_id`.
-    pub fn new(
-        secret_config: &SecretScanConfig,
-        command_id: Uuid,
-        scan_type: &'static str,
-    ) -> Self {
+    /// of type `scan_type` that the report names `scan_id`.
+    pub fn new(secret_config: &SecretScanConfig, scan_id: String, scan_type: &'static str) -> Self {
         Self {
             output: Output::new(secret_config.output.clone()),
             show_secrets: secret_config.show_secrets,
-            command_id,
+            scan_id,
             scan_type,
             results: IndexMap::new(),
             commit_authors: HashMap::new(),
@@ -206,7 +201,7 @@ impl OutputHandler for JsonOutputHandler {
                 }
             }
         }
-        let mut scan = JsonScan::new(self.command_id.to_string(), self.scan_type, command_results);
+        let mut scan = JsonScan::new(self.scan_id, self.scan_type, command_results);
         if command_results.is_empty() {
             scan.results = None;
         }
@@ -333,7 +328,7 @@ mod tests {
         let handler = JsonOutputHandler {
             output: Output::new(Some(path.clone())),
             show_secrets: false,
-            command_id: Uuid::nil(),
+            scan_id: String::new(),
             scan_type: "docset",
             results: IndexMap::from([(sub_scan.clone(), Vec::new())]),
             commit_authors: HashMap::new(),

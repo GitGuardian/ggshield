@@ -1,0 +1,10 @@
+# A file that can't be read, given as an argument. Nothing is scanned, so the
+# command must fail. The harness reads every file of the sandbox folders, so the
+# file is in {{tmp}}, behind a link.
+command: [secret, scan, path, src/locked.txt]
+setup:
+  - [git, config, --file, '{{tmp}}/locked.txt', user.name, contract-user]
+  - [chmod, '000', '{{tmp}}/locked.txt']
+  - [ln, -s, '{{tmp}}/locked.txt', src/locked.txt]
+skip_on_windows: POSIX permissions
+record_api: false

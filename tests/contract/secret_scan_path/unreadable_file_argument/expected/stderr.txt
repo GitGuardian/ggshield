@@ -1,0 +1,2 @@
+Error: ggshield could not read the input: Permission denied (os error 13)
+  {{tmp}}/locked.txt

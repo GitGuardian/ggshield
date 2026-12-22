@@ -1,1 +1,1 @@
-Error: Token is missing the required scope incidents:read to perform this operation.
+Error: the GitGuardian token is missing the required scopes: incidents:read
