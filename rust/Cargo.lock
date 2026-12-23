@@ -871,7 +871,7 @@ dependencies = [
  "encoding_rs",
  "flate2",
  "form_urlencoded",
- "getrandom 0.2.17",
+ "getrandom 0.4.3",
  "gg_credential_store",
  "gg_fs",
  "gg_machine_info",
