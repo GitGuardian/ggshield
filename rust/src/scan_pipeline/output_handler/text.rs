@@ -172,7 +172,7 @@ impl OutputHandler for TextOutputHandler {
                 });
             }
             ScanEvent::Scanned(scanned) => self.on_scanned(scanned),
-            ScanEvent::Skipped(_) | ScanEvent::Error { .. } => {}
+            ScanEvent::Skipped(_) | ScanEvent::Error { .. } | ScanEvent::Layer(_) => {}
         }
         Ok(())
     }

@@ -154,7 +154,7 @@ impl OutputHandler for JsonOutputHandler {
                     self.results.entry(origin.scan.clone()).or_default();
                 }
             }
-            ScanEvent::Skipped(_) => {}
+            ScanEvent::Skipped(_) | ScanEvent::Layer(_) => {}
         }
         Ok(())
     }

@@ -67,6 +67,11 @@ impl Ui {
         }
     }
 
+    /// Prints `text`, on one line, as a heading.
+    pub fn heading(&self, text: &str) {
+        self.info(underlined(text));
+    }
+
     /// Prints `message` if `-v` was given.
     pub fn verbose(&self, message: impl Display) {
         if self.verbosity >= LevelFilter::DEBUG {
@@ -157,4 +162,9 @@ impl Write for LogWriter {
     fn flush(&mut self) -> IoResult<()> {
         stderr().flush()
     }
+}
+
+/// Returns `text`, on one line, with a line of dashes under it.
+pub fn underlined(text: &str) -> String {
+    format!("{text}\n{}", "-".repeat(text.chars().count()))
 }

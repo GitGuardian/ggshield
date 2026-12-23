@@ -1,5 +1,4 @@
 
-
 > Dockerfile or build-args: 1 secret detected
 
 >> Secret detected: Generic High Entropy Secret
@@ -11,17 +10,19 @@
    Secret found in vault: No
    Detector documentation: https://docs.gitguardian.com/secrets-detection/secrets-detection-engine/detectors/generics/generic_high_entropy_secret
 
- 3 |   "config": {
- 4 |     "Env": [
- 5 |       "GITHUB_CLIENT_SECRET=7dfc7a8**************************99def9a"
-                                 |________________apikey________________|
- 6 |     ],
- 7 |     "Cmd": [
+   |
+ 3 | ...
+ 4 | ...
+ 5 | ...CRET=7dfc7a8**************************99def9a"
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ apikey
+ 6 | ...
+ 7 | ...
 ...
-17 |     {
-18 |       "created": "2026-01-01T00:00:00Z",
-19 | …_by": "ENV GITHUB_CLIENT_SECRET=7dfc7a8**************************99def9a",
-                                      |________________apikey________________|
-20 |       "empty_layer": true
-21 |     },
+17 | ...
+18 | ...01-01T00:00:00Z",
+19 | ...V GITHUB_CLIENT_SECRET=7dfc7a8**************************99def9a",
+   |                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ apikey
+20 | ...ue
+21 | ...
+   |
 

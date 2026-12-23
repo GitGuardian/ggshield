@@ -2,7 +2,7 @@ use serde::Serialize;
 
 use crate::error::Error;
 use crate::git::Author;
-use crate::scan_pipeline::{Scannable, Skipped};
+use crate::scan_pipeline::{Origin, Scannable, Skipped};
 
 /// The content a command scans.
 ///
@@ -32,7 +32,7 @@ pub trait ScanInput {
 
     /// Returns the scannables of the input, and the content it cannot provide. An
     /// input whose scannables belong to sub-scans announces each sub-scan before
-    /// its scannables. An error ends the scan.
+    /// its scannables. An error ends the scan, while an [`InputItem::Failed`] does not.
     fn scannables(self) -> impl Iterator<Item = Result<InputItem, Error>>;
 }
 
@@ -42,8 +42,29 @@ pub enum InputItem {
     Scannable(Scannable),
     /// Content the input cannot provide.
     Skipped(Skipped),
+    /// Content that should have been scanned and that the input failed to read. The scan
+    /// goes on, and counts it as a scan failure.
+    Failed {
+        /// Where the content comes from.
+        origin: Origin,
+        /// Why the content cannot be read.
+        error: Error,
+    },
     /// The start of a sub-scan. The scannables of the sub-scan follow it.
     SubScan(SubScan),
+    /// The start of a layer of a Docker image. The scannables of the layer follow it,
+    /// and are sent in requests of their own.
+    Layer(Layer),
+}
+
+/// A layer of a Docker image. The reports do not show it.
+#[derive(Debug, Clone)]
+pub struct Layer {
+    /// The digest of the uncompressed layer, such as `sha256:340e…`.
+    pub id: String,
+    /// Whether an earlier scan found the layer without secrets. No scannable follows
+    /// such a layer.
+    pub already_scanned: bool,
 }
 
 /// A scan within the command scan, such as the scan of one commit, as the reports

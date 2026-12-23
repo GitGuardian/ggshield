@@ -3,7 +3,11 @@ pub mod ci;
 pub mod commit_range;
 pub mod commits;
 pub mod config;
+pub mod docker;
+mod docker_cli;
+mod docker_image;
 pub mod docset;
+mod layer_cache;
 pub mod path;
 pub mod pre_commit;
 pub mod pre_push;
@@ -22,6 +26,7 @@ use crate::subcommands::build_config_and_services;
 use crate::subcommands::secret::scan::ci::SecretScanCiArgs;
 use crate::subcommands::secret::scan::commit_range::SecretScanCommitRangeArgs;
 use crate::subcommands::secret::scan::config::SecretScanArgs;
+use crate::subcommands::secret::scan::docker::SecretScanDockerArgs;
 use crate::subcommands::secret::scan::docset::SecretScanDocsetArgs;
 use crate::subcommands::secret::scan::path::SecretScanPathArgs;
 use crate::subcommands::secret::scan::pre_commit::SecretScanPreCommitArgs;
@@ -49,6 +54,7 @@ pub struct SecretScanCommand {
 pub enum SecretScanSubcommand {
     Ci(SecretScanCiArgs),
     CommitRange(SecretScanCommitRangeArgs),
+    Docker(SecretScanDockerArgs),
     /// Scan docset JSONL files.
     ///
     /// The JSONL files must be formatted using the ["Docset" format][1].
@@ -76,6 +82,7 @@ pub fn run(
     let policy = match &command.command {
         SecretScanSubcommand::Ci(args) => args.fail_on_server_error.exit_code_policy(&sources),
         SecretScanSubcommand::CommitRange(_)
+        | SecretScanSubcommand::Docker(_)
         | SecretScanSubcommand::Docset(_)
         | SecretScanSubcommand::Path(_)
         | SecretScanSubcommand::Repo(_) => ExitCodePolicy::new(&sources),
@@ -126,6 +133,9 @@ fn run_command(
         ),
         SecretScanSubcommand::CommitRange(args) => {
             commit_range::run(args, scan_args, sources, config, &services, command_info)
+        }
+        SecretScanSubcommand::Docker(args) => {
+            docker::run(args, scan_args, sources, config, &services, command_info)
         }
         SecretScanSubcommand::Docset(args) => {
             docset::run(args, scan_args, sources, config, &services, command_info)

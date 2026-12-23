@@ -1,6 +1,7 @@
 use std::borrow::Cow;
 use std::fmt;
-use std::io::ErrorKind;
+use std::fs::File;
+use std::io::{self, ErrorKind, Read, Seek, SeekFrom, Take};
 use std::path::{Path, PathBuf};
 
 use gg_fs::{Cause as FileCause, ReadOptions, read_with};
@@ -69,6 +70,9 @@ pub enum SkipReason {
     Empty,
     /// The content cannot be read, for the given reason.
     Unreadable(String),
+    /// The rest of an archive cannot be read, for the given reason. Its files are
+    /// unknown, so the origin names the archive.
+    Damaged(String),
     /// The document is over the `limit` bytes of a request.
     OverPayloadLimit { limit: usize },
     /// The API rejected the request of the document, with the message of the
@@ -85,6 +89,9 @@ impl fmt::Display for SkipReason {
             Self::TooLarge { limit } => write!(f, "content is over {limit} bytes"),
             Self::Empty => Ok(()),
             Self::Unreadable(reason) => f.write_str(reason),
+            Self::Damaged(reason) => {
+                write!(f, "it is damaged, and only a part was scanned ({reason})")
+            }
             Self::OverPayloadLimit { limit } => {
                 write!(f, "encoded content is over the {limit} bytes payload limit")
             }
@@ -105,6 +112,35 @@ enum Source {
     Text(String),
     Patch(String),
     File(PathBuf),
+    FileSection(FileSection),
+}
+
+/// A part of a file, such as a file in a tar archive.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileSection {
+    /// The file that holds the section.
+    pub path: PathBuf,
+    /// Where the section starts, in bytes.
+    pub offset: u64,
+    /// The size of the section, in bytes.
+    pub size: u64,
+}
+
+impl FileSection {
+    /// Opens the file for reading the section only. Positions in the reader start at the
+    /// section.
+    pub fn open(&self) -> io::Result<Take<File>> {
+        let mut file = File::open(&self.path)?;
+        file.seek(SeekFrom::Start(self.offset))?;
+        Ok(file.take(self.size))
+    }
+
+    /// Reads the section.
+    pub fn read(&self) -> io::Result<Vec<u8>> {
+        let mut bytes = Vec::new();
+        self.open()?.read_to_end(&mut bytes)?;
+        Ok(bytes)
+    }
 }
 
 /// What the content of a document is.
@@ -149,6 +185,15 @@ impl Scannable {
         }
     }
 
+    /// Returns the scannable of `section`, from `origin`. The section is read when the
+    /// scanner asks for its content, before it asks the input for its next item.
+    pub fn file_section(origin: Origin, section: FileSection) -> Self {
+        Self {
+            origin,
+            source: Source::FileSection(section),
+        }
+    }
+
     /// Returns the content, or why the scannable is skipped: content over
     /// `maximum_size` bytes of UTF-8, empty content, or a file that cannot be read
     /// or is not text.
@@ -159,6 +204,8 @@ impl Scannable {
             Source::File(path) => {
                 read_file(&path, maximum_size).map(|content| (content, ContentKind::File))
             }
+            Source::FileSection(section) => read_file_section(&section, maximum_size)
+                .map(|content| (content, ContentKind::File)),
         };
         let reason = match content {
             Err(reason) => reason,
@@ -209,7 +256,7 @@ fn file_url(path: &str) -> String {
 /// `MAX_ENCODING_RATIO` times `maximum_size` bytes is not read.
 fn read_file(path: &Path, maximum_size: usize) -> Result<String, SkipReason> {
     let options = ReadOptions {
-        cap: maximum_size.saturating_mul(MAX_ENCODING_RATIO) as u64,
+        cap: maximum_encoded_size(maximum_size),
         ..ReadOptions::default()
     };
     let bytes = read_with(path, &options).map_err(|error| match error.cause() {
@@ -221,7 +268,39 @@ fn read_file(path: &Path, maximum_size: usize) -> Result<String, SkipReason> {
         }
         cause => SkipReason::Unreadable(cause.to_string()),
     })?;
-    decode(&bytes).ok_or_else(|| SkipReason::Unreadable("can't detect encoding".to_string()))
+    decode_file(&bytes)
+}
+
+/// Returns the text of `section`, or why it is skipped. A section over
+/// `MAX_ENCODING_RATIO` times `maximum_size` bytes is not read.
+fn read_file_section(section: &FileSection, maximum_size: usize) -> Result<String, SkipReason> {
+    check_encoded_size(section.size, maximum_size)?;
+    let bytes = section
+        .read()
+        .map_err(|error| SkipReason::Unreadable(error.to_string()))?;
+    decode_file(&bytes)
+}
+
+/// Fails if a file of `size` bytes is too large to be read, because its text cannot be
+/// within `maximum_size` bytes of UTF-8.
+pub fn check_encoded_size(size: u64, maximum_size: usize) -> Result<(), SkipReason> {
+    if size > maximum_encoded_size(maximum_size) {
+        return Err(SkipReason::TooLarge {
+            limit: maximum_size,
+        });
+    }
+    Ok(())
+}
+
+/// Returns the largest size in bytes of a file whose text can be within `maximum_size`
+/// bytes of UTF-8.
+fn maximum_encoded_size(maximum_size: usize) -> u64 {
+    maximum_size.saturating_mul(MAX_ENCODING_RATIO) as u64
+}
+
+/// Returns the text of a file from its content, or that it is not text.
+fn decode_file(bytes: &[u8]) -> Result<String, SkipReason> {
+    decode(bytes).ok_or_else(|| SkipReason::Unreadable("can't detect encoding".to_string()))
 }
 
 #[cfg(test)]

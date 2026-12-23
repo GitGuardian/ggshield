@@ -17,7 +17,5 @@ pub use crate::ai_agent::hook_checks::{
     VerifyReceipt,
 };
 pub use crate::ai_agent::hook_command::{HookCommand, hook_command};
-pub use crate::ai_agent::settings::{
-    AgentSettingsError, HookSettings, InstallationStats, to_ascii_json,
-};
+pub use crate::ai_agent::settings::{AgentSettingsError, HookSettings, InstallationStats};
 pub use crate::ai_agent::status::{HookStatus, mark_configured, read_status};

@@ -1,3 +1,2 @@
 Saving docker image...
-Error: [Errno 2] No such file or directory: 'docker'
-Re-run the command with --verbose to get a stack trace.
+Error: the operation failed: docker is not installed, or not in the PATH
