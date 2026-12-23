@@ -1,0 +1,6 @@
+tag: ggshield-contract/archive-run-layer-not-scanned:v1
+history:
+  - created_by: RUN /bin/sh -c make-token > /etc/token.env
+    layer: run
+  - created_by: ADD settings.env /app/ # buildkit
+    layer: add

@@ -1,0 +1,9 @@
+exit_code: 1
+stdout: full
+stderr: full
+files:
+  cache/docker/0.0.0-test.json: data
+  work/.cache_ggshield: full
+file_modes:
+  cache/docker/0.0.0-test.json: '0644'
+  work/.cache_ggshield: '0600'

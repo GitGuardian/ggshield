@@ -1,0 +1,2 @@
+# No archive: a usage error.
+command: [secret, scan, docker-archive]

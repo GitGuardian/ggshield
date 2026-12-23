@@ -1,0 +1,8 @@
+tag: ggshield-contract/archive-secret-in-env:v1
+config:
+  Env:
+    - GITHUB_CLIENT_SECRET=7dfc7a8b97409e216c35b21e4008938d599def9a
+history:
+  - created_by: COPY app /app # buildkit
+    layer: app
+  - created_by: ENV GITHUB_CLIENT_SECRET=7dfc7a8b97409e216c35b21e4008938d599def9a

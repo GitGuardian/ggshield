@@ -1,5 +1,6 @@
 """Tests of the Docker images a test describes as text (no ggshield involved)."""
 
+import gzip
 import hashlib
 import io
 import json
@@ -81,6 +82,67 @@ def test_packing_gives_the_same_bytes_every_time(tmp_path: Path) -> None:
     assert docker.pack(first, _expand) == docker.pack(second, _expand)
 
 
+def test_gzipped_layer_keeps_its_id(tmp_path: Path) -> None:
+    """
+    GIVEN the same image with a plain and a gzipped layer
+    WHEN both are packed
+    THEN the layer is stored gzipped, and its ID does not change
+    """
+    files = {"app/app/conf.env": "A=1\n"}
+    plain = _write_image(tmp_path / "plain", IMAGE_YAML, files)
+    gzipped = _write_image(
+        tmp_path / "gzipped",
+        IMAGE_YAML.replace("layer: app", "layer: app\n    gzip: true"),
+        files,
+    )
+
+    contents = []
+    for folder in (plain, gzipped):
+        _, archive = docker.pack(folder, _expand)
+        with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
+            manifest = json.load(tar.extractfile("manifest.json"))[0]
+            config = tar.extractfile(manifest["Config"]).read()
+            contents.append((config, tar.extractfile(manifest["Layers"][0]).read()))
+
+    (plain_config, plain_layer), (gzipped_config, gzipped_layer) = contents
+    assert gzip.decompress(gzipped_layer) == plain_layer
+    assert gzipped_config == plain_config
+
+
+def test_whole_archive_is_gzipped(tmp_path: Path) -> None:
+    """
+    GIVEN an image with `gzip: true` at the top
+    WHEN it is packed
+    THEN the archive is the plain one, gzipped
+    """
+    files = {"app/app/conf.env": "A=1\n"}
+    plain = _write_image(tmp_path / "plain", IMAGE_YAML, files)
+    gzipped = _write_image(tmp_path / "gzipped", IMAGE_YAML + "gzip: true\n", files)
+
+    _, plain_archive = docker.pack(plain, _expand)
+    _, gzipped_archive = docker.pack(gzipped, _expand)
+
+    assert gzip.decompress(gzipped_archive) == plain_archive
+
+
+def test_manifest_is_left_out(tmp_path: Path) -> None:
+    """
+    GIVEN an image with `manifest: false`
+    WHEN it is packed
+    THEN the archive holds the config and the layer only
+    """
+    folder = _write_image(
+        tmp_path / "app", IMAGE_YAML + "manifest: false\n", {"app/conf.env": "A=1\n"}
+    )
+
+    _, archive = docker.pack(folder, _expand)
+
+    with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
+        names = tar.getnames()
+    assert len(names) == 2
+    assert "manifest.json" not in names
+
+
 @pytest.mark.parametrize(
     ("image_yaml", "message"),
     [
@@ -91,6 +153,14 @@ def test_packing_gives_the_same_bytes_every_time(tmp_path: Path) -> None:
             "history step 0: `layer` must name a folder",
         ),
         ("tag: app:v1\nhistory: [{run: x}]", "history step 0: unknown keys ['run']"),
+        (
+            "tag: app:v1\nhistory: [{gzip: true}]",
+            "history step 0: `gzip` needs a `layer`",
+        ),
+        (
+            "tag: app:v1\nmanifest: 1\nhistory: [{layer: app}]",
+            "`manifest` must be true or false",
+        ),
     ],
 )
 def test_invalid_image_is_reported(

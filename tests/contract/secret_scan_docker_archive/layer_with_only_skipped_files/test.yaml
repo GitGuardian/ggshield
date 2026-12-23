@@ -1,0 +1,4 @@
+# The only file of the layer is excluded: no heading is printed for the layer,
+# and only the image config is sent.
+command:
+  [secret, scan, docker-archive, --exclude, 'app/**', '{{tmp}}/images/app.tar']

@@ -1,0 +1,3 @@
+# A secret in a file a COPY layer adds is found, under the layer's ID. The
+# archive is read directly: docker is not needed.
+command: [secret, scan, docker-archive, '{{tmp}}/images/app.tar']

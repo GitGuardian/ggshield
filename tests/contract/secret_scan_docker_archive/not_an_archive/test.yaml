@@ -1,0 +1,4 @@
+# The file is not a tar archive.
+# The message is not compared: it is the one of Python's tarfile, which lists the
+# compressions its version supports.
+command: [secret, scan, docker-archive, notes.txt]

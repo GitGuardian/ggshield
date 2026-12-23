@@ -1,0 +1,5 @@
+tag: ggshield-contract/archive-gzipped-archive:v1
+history:
+  - created_by: COPY app /app # buildkit
+    layer: app
+gzip: true

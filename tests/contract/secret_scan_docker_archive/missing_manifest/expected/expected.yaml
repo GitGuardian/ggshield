@@ -1,0 +1,6 @@
+exit_code: 128
+stdout: full
+stderr:
+  contains:
+  - 'Error: '
+  - manifest.json

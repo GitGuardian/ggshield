@@ -1,0 +1,3 @@
+# A secret found in a layer, as JSON: the id is the absolute path of the
+# archive, even when the argument is a relative path.
+command: [secret, scan, docker-archive, --json, ../images/app.tar]

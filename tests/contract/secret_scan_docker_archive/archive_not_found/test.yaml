@@ -1,0 +1,2 @@
+# The archive does not exist: a usage error.
+command: [secret, scan, docker-archive, missing.tar]

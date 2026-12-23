@@ -1,0 +1,4 @@
+Usage: ggshield secret scan docker-archive [OPTIONS] ARCHIVE
+Try 'ggshield secret scan docker-archive --help' for help.
+
+Error: Invalid value for 'ARCHIVE': Path 'missing.tar' does not exist.

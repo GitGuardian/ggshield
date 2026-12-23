@@ -1,0 +1,3 @@
+# The whole archive is gzipped (`docker save app | gzip`): it is scanned as a
+# plain one.
+command: [secret, scan, docker-archive, '{{tmp}}/images/app.tar']
