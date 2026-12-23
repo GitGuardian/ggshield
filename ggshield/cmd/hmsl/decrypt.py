@@ -67,9 +67,9 @@ def load_mapping(mapping_file: TextIO) -> Dict[str, str]:
         if line == "":
             # Skip empty lines
             continue
-        hash, separator, name = line.partition(":")
+        hash, _, name = line.partition(":")
         # The hash must be hex: make_hint() calls bytes.fromhex() on it
-        if not separator or not _is_hex(hash):
+        if not _is_hex(hash):
             raise ParseError(
                 f"Invalid line {line_number} in mapping file {mapping_file.name}:"
                 " expected `<hash>:<name>`."
