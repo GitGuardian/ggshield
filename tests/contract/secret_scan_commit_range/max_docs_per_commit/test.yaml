@@ -1,0 +1,14 @@
+# GG_MAX_DOCS_PER_COMMIT=1 with one commit of two files: git reads the files one by
+# one, and both go in one scan request.
+# api_calls.yaml is hand-written: it joins the two scan requests of
+# commit_over_batch_size, without the newline at the end of each patch.
+setup:
+  - [git, init, -q]
+  - [git, add, notes.txt]
+  - [git, commit, -q, -m, base]
+  - [git, add, config.env, CHANGELOG.md]
+  - [git, commit, -q, -m, add files]
+env:
+  GG_MAX_DOCS_PER_COMMIT: '1'
+record_api: false
+command: [secret, scan, commit-range, HEAD~1..HEAD]

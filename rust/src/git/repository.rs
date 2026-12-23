@@ -330,19 +330,28 @@ impl Repository<'_> {
     }
 
     /// The patch of `files` in `commit`, in the format that `parse_patch` reads.
-    /// A renamed or copied file is passed with its old path too, so that git shows
-    /// the change and not a new file. `files` holds at most
-    /// `MAX_FILES_PER_GIT_COMMAND` paths, the old paths included. The caller splits
-    /// longer lists.
+    /// Their paths are read from the root of the repository, whatever the directory
+    /// git runs in, and name one file each, whatever their characters. A renamed or
+    /// copied file is passed with its old path too, so that git shows the change and
+    /// not a new file. `files` holds at most `MAX_FILES_PER_GIT_COMMAND` paths, the
+    /// old paths included. The caller splits longer lists.
     pub fn commit_patch(&self, commit: &str, files: &[PatchFileInfo]) -> Result<String, GitError> {
-        let mut arguments = vec!["show", commit, "--raw", "-z", "--patch", "--"];
-        for file in files {
-            if let Some(old_path) = &file.old_path {
-                arguments.push(old_path);
-            }
-            arguments.push(&file.path);
-        }
-        self.runner.run(&arguments)
+        // `GIT_LITERAL_PATHSPECS` would turn off the prefix of the paths.
+        let options = [
+            "--no-literal-pathspecs",
+            "show",
+            commit,
+            "--raw",
+            "-z",
+            "--patch",
+            "--",
+        ];
+        let paths = files
+            .iter()
+            .flat_map(|file| file.old_path.iter().chain([&file.path]))
+            .map(|path| format!(":(top,literal){path}"));
+        self.runner
+            .run(options.map(String::from).into_iter().chain(paths))
     }
 
     /// The commits of `revisions`, oldest first, as `git rev-list` lists them.

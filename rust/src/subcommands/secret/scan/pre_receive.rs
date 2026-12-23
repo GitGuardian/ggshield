@@ -20,7 +20,7 @@ use crate::scan_pipeline::{
 };
 use crate::services::{Services, TokenCheck};
 use crate::subcommands::git;
-use crate::subcommands::secret::scan::commit_range::{
+use crate::subcommands::secret::scan::commits::{
     CommitRange, EMPTY_SHA, commit_list, hook_input_fields, invalid_hook_input,
 };
 use crate::subcommands::secret::scan::config::{

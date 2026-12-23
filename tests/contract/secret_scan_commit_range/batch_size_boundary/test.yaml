@@ -1,9 +1,8 @@
 # The instance accepts 2 documents per scan, and the range has two commits of
-# one file each: Python sends one scan request per commit, though both fit in
-# one. Probably an off-by-one: commits are grouped while the batch stays under
-# the maximum, not up to it (see END-2185).
+# one file each: Rust sends both files in one scan request. Python sends one
+# request per commit, because it keeps a request below the maximum.
 # api_calls.yaml is hand-written: the maximum_documents_per_scan of the
-# metadata answer is set to 2.
+# metadata answer is set to 2, and one request holds both documents.
 setup:
   - [git, init, -q]
   - [git, add, notes.txt]

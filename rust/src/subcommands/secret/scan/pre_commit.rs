@@ -14,7 +14,7 @@ use crate::scan_pipeline::{
 };
 use crate::services::Services;
 use crate::subcommands;
-use crate::subcommands::secret::scan::commit_range::patch_items;
+use crate::subcommands::secret::scan::commits::patch_items;
 use crate::subcommands::secret::scan::config::{FailOnServerErrorArgs, SecretScanArgs};
 use crate::subcommands::secret::scan::hook_skip_requested;
 use crate::subcommands::secret::scan::repository_metadata::RepositoryMetadata;

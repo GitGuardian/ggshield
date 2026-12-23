@@ -1,0 +1,44 @@
+# A merge commit whose resolution differs from both parents and adds a secret:
+# the resolution is scanned as one patch. HEAD^! is the merge commit alone.
+# The versions of app.env are written to the index, because setup runs no editor.
+# api_calls.yaml is hand-written: the scan answer is the one of secret_found.
+setup:
+  - [git, init, -q]
+  - [git, hash-object, -w, base.env, ours.env, theirs.env, resolved.env]
+  - [
+      git,
+      update-index,
+      --add,
+      --cacheinfo,
+      '100644,476db7cc25da3736999ed7a0098a9f00425a4c46,app.env',
+    ]
+  - [git, commit, -q, -m, base]
+  - [git, checkout, -q, -b, feature]
+  - [
+      git,
+      update-index,
+      --add,
+      --cacheinfo,
+      '100644,32e13d8a359b911bd7fbcc6855117b67d300ba44,app.env',
+    ]
+  - [git, commit, -q, -m, change feature]
+  - [git, checkout, -q, -f, main]
+  - [
+      git,
+      update-index,
+      --add,
+      --cacheinfo,
+      '100644,458216462ee46962b455376a20206656e46ba45c,app.env',
+    ]
+  - [git, commit, -q, -m, change main]
+  - [git, merge, -q, --no-ff, --no-commit, -s, ours, feature]
+  - [
+      git,
+      update-index,
+      --add,
+      --cacheinfo,
+      '100644,763237c953719239ad3911f1f4dd4169a0a71e85,app.env',
+    ]
+  - [git, commit, -q, -m, merge feature]
+record_api: false
+command: [secret, scan, commit-range, 'HEAD^!']
