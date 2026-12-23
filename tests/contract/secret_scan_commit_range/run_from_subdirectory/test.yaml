@@ -1,7 +1,7 @@
 # Run from a subfolder of the repository, the commit adding src/app/config.env.
-# Python sends nothing and finds no secret: probably a bug. It lists the files
-# of the commit from the root, then gives these paths to git show, which reads
-# them from the subfolder (see END-2184).
+# The secret is found, as from the root. Python sends nothing and misses it,
+# because `git show` reads paths relative to the root from the subfolder. The
+# API calls are adapted by hand.
 setup:
   - [git, init, -q]
   - [git, add, notes.txt]
@@ -9,4 +9,5 @@ setup:
   - [git, add, src/app/config.env]
   - [git, commit, -q, -m, add config]
 cwd: src
+record_api: false
 command: [secret, scan, commit-range, HEAD~1..HEAD]
