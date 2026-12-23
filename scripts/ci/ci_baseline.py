@@ -40,6 +40,19 @@ RETRIES = 5
 FAILURES = ("failure", "timed_out")
 # The commit status of the candidate gate (ci_gate.py), in shadow mode
 GATE_CONTEXT = "CI passed"
+# The required checks the gate replaces. Branch protection requires the gate itself, so the
+# report compares the gate with this fixed set, and snapshots of any day time the same checks.
+LEGACY_CHECKS = (
+    "Lint package",
+    "Build and Test (windows-2022, 3.9)",
+    "Test GitHub action for `secret scan`",
+    "check-changelog",
+    "Build and Test (ubuntu-22.04, 3.9)",
+    "Build and Test (ubuntu-22.04, 3.10)",
+    "Build and Test (ubuntu-22.04, 3.11)",
+    "Build and Test (ubuntu-22.04, 3.12)",
+    "Push Docker image to Docker Hub and GitHub Packages",
+)
 PLANNER = "scripts/ci/plan_checks.py"
 MONITOR = ".github/workflows/ci-monitor.yml"
 # A rise above this fraction over the baseline window is a regression
@@ -170,22 +183,38 @@ def list_runs(
     get: Transport, repo: str, since: datetime, until: datetime
 ) -> List[Dict[str, Any]]:
     """Runs created in [since, until), one query per day so no query hits the search cap."""
-    runs = []
+    runs: Dict[int, Dict[str, Any]] = {}
     start = since
     while start < until:
         end = min(start + timedelta(days=1), until)
-        created = f"{format_time(start)}..{format_time(end - timedelta(seconds=1))}"
-        url = f"/repos/{repo}/actions/runs?per_page=100&created={created}"
-        first, next_url = get(url)
-        if first["total_count"] >= SEARCH_CAP:
-            raise SystemExit(
-                f"{first['total_count']} runs for {created}: over the API cap, use a shorter window"
-            )
-        runs += first["workflow_runs"]
-        if next_url:
-            runs += paginate(get, next_url, "workflow_runs")
+        # A page can repeat a run when runs created meanwhile shift the listing
+        runs.update((run["id"], run) for run in runs_created(get, repo, start, end))
         start = end
-    return runs
+    return list(runs.values())
+
+
+def runs_created(
+    get: Transport, repo: str, start: datetime, end: datetime
+) -> Iterator[Dict[str, Any]]:
+    """Runs created in [start, end), halving the window while a query hits the search cap."""
+    created = f"{format_time(start)}..{format_time(end - timedelta(seconds=1))}"
+    first, next_url = get(f"/repos/{repo}/actions/runs?per_page=100&created={created}")
+    if first["total_count"] >= SEARCH_CAP:
+        half = timedelta(seconds=(end - start).total_seconds() // 2)
+        if not half:
+            raise SystemExit(
+                f"{first['total_count']} runs for {created}: over the API cap in one second"
+            )
+        print(
+            f"{first['total_count']} runs for {created}: over the API cap, splitting",
+            file=sys.stderr,
+        )
+        yield from runs_created(get, repo, start, start + half)
+        yield from runs_created(get, repo, start + half, end)
+        return
+    yield from first["workflow_runs"]
+    if next_url:
+        yield from paginate(get, next_url, "workflow_runs")
 
 
 def compact_job(job: Dict[str, Any]) -> Dict[str, Any]:
@@ -581,8 +610,14 @@ def revisions(snapshot: Dict[str, Any]) -> List[Dict[str, Any]]:
             }
             # A required check that never reported blocks the merge: no number, never a faster one.
             if required and required <= names:
+                # None when every required job was skipped
                 rev["required_s"] = max(
-                    seconds(t0, j["completed_at"]) for j in ran if j["name"] in required
+                    (
+                        seconds(t0, j["completed_at"])
+                        for j in ran
+                        if j["name"] in required
+                    ),
+                    default=None,
                 )
             if gate and rev["gate_verdict"]:
                 rev["gate_s"] = seconds(t0, gate["decided_at"])
@@ -1074,7 +1109,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         "window before, exit 1 on a regression",
     )
     reg.add_argument(
-        "snapshot", nargs="+", help="snapshots covering both windows, merged"
+        "snapshot", nargs="*", help="snapshots covering both windows, merged"
     )
     for flag, what in (
         ("--reference-since", "start of the pooled reference, which ends at --since"),
@@ -1120,7 +1155,12 @@ def main(argv: Optional[List[str]] = None) -> int:
     for path in args.snapshot:
         with open(path) as fp:
             snapshots.append(json.load(fp))
+    if not snapshots:
+        # A failed collection fails its own step; this one only says there is nothing to compare
+        print("Regressions: insufficient data, no snapshot")
+        return 0
     snapshot = merge(snapshots)
+    snapshot["required_checks"] = list(LEGACY_CHECKS)
     if args.command == "regressions":
         # Whole revisions, built before the cut: a revision's runs can span the boundary.
         revs = revisions(snapshot)

@@ -205,13 +205,56 @@ def test_list_runs_queries_one_day_at_a_time_and_follows_pages():
     assert calls == [day1, "page2", day2]
 
 
-def test_list_runs_fails_closed_at_the_search_cap():
+def test_list_runs_splits_a_window_over_the_search_cap():
     """
-    GIVEN a day with as many runs as the API returns for one query
+    GIVEN a day with more runs than one query returns, whose first half is still over the cap
+    WHEN listing runs
+    THEN the window is halved until each query is under the cap, and each run is kept once
+    """
+
+    def url(start: str, end: str) -> str:
+        return f"/repos/o/r/actions/runs?per_page=100&created=2026-12-22T{start}Z..2026-12-22T{end}Z"
+
+    def page(
+        total: int, ids: List[int], next_url: Optional[str] = None
+    ) -> Dict[str, Any]:
+        runs = [{"id": i} for i in ids]
+        return {"data": {"total_count": total, "workflow_runs": runs}, "next": next_url}
+
+    day = url("00:00:00", "23:59:59")
+    am = url("00:00:00", "11:59:59")
+    early, late = url("00:00:00", "05:59:59"), url("06:00:00", "11:59:59")
+    pm = url("12:00:00", "23:59:59")
+    get, calls = replay(
+        {
+            day: page(1116, [9]),
+            am: page(1001, [9]),
+            early: page(3, [1, 2], "page2"),
+            # A run created meanwhile shifts the listing: run 2 comes again
+            "page2": page(3, [2, 3]),
+            late: page(1, [4]),
+            pm: page(1, [5]),
+        }
+    )
+
+    runs = ci_baseline.list_runs(
+        get,
+        "o/r",
+        ci_baseline.parse_bound("2026-12-22"),
+        ci_baseline.parse_bound("2026-12-23"),
+    )
+
+    assert [r["id"] for r in runs] == [1, 2, 3, 4, 5]
+    assert calls == [day, am, early, "page2", late, pm]
+
+
+def test_list_runs_fails_closed_when_one_second_is_over_the_search_cap():
+    """
+    GIVEN a window that cannot be split and has as many runs as the API returns for one query
     WHEN listing runs
     THEN the collector stops instead of silently dropping runs
     """
-    url = "/repos/o/r/actions/runs?per_page=100&created=2026-12-16T00:00:00Z..2026-12-16T23:59:59Z"
+    url = "/repos/o/r/actions/runs?per_page=100&created=2026-12-16T00:00:00Z..2026-12-16T00:00:00Z"
     get, _ = replay(
         {url: {"data": {"total_count": 1000, "workflow_runs": []}, "next": None}}
     )
@@ -220,8 +263,8 @@ def test_list_runs_fails_closed_at_the_search_cap():
         ci_baseline.list_runs(
             get,
             "o/r",
-            ci_baseline.parse_bound("2026-12-16"),
-            ci_baseline.parse_bound("2026-12-17"),
+            ci_baseline.parse_bound("2026-12-16T00:00:00Z"),
+            ci_baseline.parse_bound("2026-12-16T00:00:01Z"),
         )
 
 
@@ -279,6 +322,26 @@ def test_a_required_check_from_a_reporting_workflow_counts_as_reported():
     assert rev["required_s"] == 100
     assert rev["legacy_verdict"] == "success"
     assert ci_baseline.matched_sample([rev]) == [rev]
+
+
+def test_a_reporting_workflow_as_the_only_legacy_required_check_has_no_time():
+    """
+    GIVEN the gate and the skipped Docker unstable job as the only required checks
+    WHEN measuring the revision
+    THEN it is measured without a required checks time, instead of failing
+    """
+    runs = six_workflows("a") + [
+        run(
+            "Docker unstable", "a", 0, [job("Push Docker image", 0, None, 0, "skipped")]
+        )
+    ]
+    (rev,) = ci_baseline.revisions(
+        snapshot(runs, required=("Push Docker image", ci_baseline.GATE_CONTEXT))
+    )
+
+    assert rev["complete"]
+    assert rev["required_s"] is None
+    assert rev["legacy_verdict"] == "success"
 
 
 def test_missing_results_are_never_counted_as_faster():
@@ -1027,10 +1090,20 @@ def test_plan_changes_are_the_merge_times_in_utc(tmp_path: Path):
     assert ci_baseline.plan_changes(str(tmp_path), "main") == ["2026-12-18T08:50:35Z"]
 
 
+def legacy_runs(sha: str, failing: str = "") -> List[Dict[str, Any]]:
+    """The six workflows with every legacy required check, the Docker push skipped as on PRs."""
+    *ci_checks, docker = ci_baseline.LEGACY_CHECKS
+    ci_jobs = [
+        job(name, 0, 5, 100, "failure" if name == failing else "success")
+        for name in ci_checks
+    ]
+    return six_workflows(sha, ci_jobs=ci_jobs) + [
+        run("Docker unstable", sha, 0, [job(docker, 0, None, 0, "skipped")])
+    ]
+
+
 def test_report_fails_on_a_false_green(tmp_path: Path):
-    snap = snapshot(
-        six_workflows("a", ci_jobs=[job("Lint package", 0, 5, 100, "failure")])
-    )
+    snap = snapshot(legacy_runs("a", failing="Lint package"))
     snap["gate"] = {"a": gate_status("success")}
     path = tmp_path / "snap.json"
     path.write_text(json.dumps(snap))
@@ -1039,6 +1112,32 @@ def test_report_fails_on_a_false_green(tmp_path: Path):
     assert ci_baseline.main(["report", str(path), "--fail-on-false-green", at(0)]) == 1
     # A miss reported on an earlier day fails that day's run only
     assert ci_baseline.main(["report", str(path), "--fail-on-false-green", at(1)]) == 0
+
+
+def test_a_false_green_is_found_once_the_gate_is_the_required_check(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+):
+    """
+    GIVEN a snapshot collected when branch protection requires only the gate and the Docker push
+    WHEN a legacy check is red on a revision the gate passed
+    THEN the report still flags it, and times the legacy checks as before the switch
+    """
+    snap = snapshot(
+        legacy_runs("a", failing="Lint package") + legacy_runs("b"),
+        required=(
+            ci_baseline.GATE_CONTEXT,
+            "Push Docker image to Docker Hub and GitHub Packages",
+        ),
+    )
+    snap["gate"] = {"a": gate_status("success"), "b": gate_status("success")}
+    path = tmp_path / "snap.json"
+    path.write_text(json.dumps(snap))
+
+    assert ci_baseline.main(["report", str(path), "--fail-on-false-green", at(0)]) == 1
+    assert "gate green, legacy red 1 (target 0)" in capsys.readouterr().out
+    revs = tmp_path / "revs.json"
+    ci_baseline.main(["report", str(path), "--json", str(revs)])
+    assert [r["required_s"] for r in json.loads(revs.read_text())] == [100, 100]
 
 
 def test_snapshots_come_only_from_the_monitor_runs_on_main():
@@ -1282,3 +1381,18 @@ def test_a_revision_belongs_to_the_window_it_started_in(tmp_path: Path):
         runs += six_workflows(f"s0-{i}", t, [job("Lint package", t, t + 5, t + 300)])
 
     assert run_regressions(tmp_path, runs, 40000) == 0
+
+
+def test_regressions_cli_without_a_snapshot_reports_insufficient_data(
+    capsys: pytest.CaptureFixture[str],
+):
+    """
+    GIVEN no snapshot, as when the day's collection failed
+    WHEN comparing windows
+    THEN the comparison says so plainly and does not fail on its own
+    """
+    args = ["regressions", "--reference-since", "2026-11-22", "--baseline-since"]
+    args += ["2026-12-08", "--since", "2026-12-15", "--until", "2026-12-22"]
+
+    assert ci_baseline.main(args) == 0
+    assert capsys.readouterr().out == "Regressions: insufficient data, no snapshot\n"
