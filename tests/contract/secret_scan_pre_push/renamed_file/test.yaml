@@ -1,0 +1,14 @@
+# A pushed commit renames app.env to service.env and adds a secret to it. The
+# JSON report gives the new path, with the mode of a rename.
+setup:
+- [git, init, -q]
+- [git, add, notes.txt, app.env]
+- [git, commit, -q, -m, base]
+- [git, update-ref, refs/remotes/origin/main, HEAD]
+- [git, mv, app.env, service.env]
+- [git, apply, --cached, secret.patch]
+- [git, commit, -q, -m, rename]
+command: [secret, scan, pre-push, --json, origin, 'https://example.com/repo.git']
+stdin: 'refs/heads/main 85b5df02cf86fdd672f77c4f0f1e1dad546ae73a refs/heads/main 82ee58479cf4a9f72a5812e2b0d70adaa15515da
+
+  '

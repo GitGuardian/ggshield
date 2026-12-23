@@ -1,0 +1,7 @@
+diff --git a/settings.env b/settings.env
+index 3d588df..c2c3bac 100644
+--- a/settings.env
++++ b/settings.env
+@@ -1 +1 @@
+-APP=demo
++APP=feature

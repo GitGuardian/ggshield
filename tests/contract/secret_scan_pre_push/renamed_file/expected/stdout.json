@@ -1,0 +1,54 @@
+{
+  "id": "{{command_id}}",
+  "scans": [
+    {
+      "entities_with_incidents": [
+        {
+          "filename": "service.env",
+          "incidents": [
+            {
+              "detector_documentation": "https://docs.gitguardian.com/secrets-detection/secrets-detection-engine/detectors/generics/generic_high_entropy_secret",
+              "ignore_reason": null,
+              "ignore_sha": "00a48f033f342801618d08ab70903e7a44872edb27ef643acce698ddc6b7d4fe",
+              "incident_url": "",
+              "known_secret": false,
+              "occurrences": [
+                {
+                  "index_end": 62,
+                  "index_start": 22,
+                  "line_end": 11,
+                  "line_start": 11,
+                  "match": "7dfc7a8**************************99def9a",
+                  "post_line_end": 11,
+                  "post_line_start": 11,
+                  "type": "apikey"
+                }
+              ],
+              "policy": "Secrets detection",
+              "secret_vaulted": false,
+              "total_occurrences": 1,
+              "type": "Generic High Entropy Secret",
+              "validity": "no_checker"
+            }
+          ],
+          "mode": "RENAME",
+          "total_incidents": 1,
+          "total_occurrences": 1
+        }
+      ],
+      "extra_info": {
+        "author": "Contract Test",
+        "date": "Thu Jan 1 00:00:00 2026 +0000",
+        "email": "contract-test@example.com"
+      },
+      "id": "85b5df02cf86fdd672f77c4f0f1e1dad546ae73a",
+      "total_incidents": 1,
+      "total_occurrences": 1,
+      "type": "commit"
+    }
+  ],
+  "secrets_engine_version": "0.0.0-test",
+  "total_incidents": 1,
+  "total_occurrences": 1,
+  "type": "commit-range"
+}

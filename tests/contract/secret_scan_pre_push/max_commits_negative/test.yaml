@@ -1,0 +1,19 @@
+# GITGUARDIAN_MAX_COMMITS_FOR_HOOK=-2 with three new commits: the two oldest are
+# dropped, so only the last one is scanned and the secret of the first one is not
+# found.
+setup:
+- [git, init, -q]
+- [git, add, notes.txt]
+- [git, commit, -q, -m, base]
+- [git, update-ref, refs/remotes/origin/main, HEAD]
+- [git, add, config.env]
+- [git, commit, -q, -m, add config]
+- [git, add, CHANGELOG.md]
+- [git, commit, -q, -m, add changelog]
+- [git, add, extra.txt]
+- [git, commit, -q, -m, add extra]
+env: {GITGUARDIAN_MAX_COMMITS_FOR_HOOK: '-2'}
+command: [secret, scan, pre-push, origin, 'https://example.com/repo.git']
+stdin: 'refs/heads/main bae92a4a439934e7684ad236d25985e120cd75b7 refs/heads/main 6eaad3d9b1268c8baa4ae402594ddd467d48f700
+
+  '

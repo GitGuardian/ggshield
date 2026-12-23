@@ -1,0 +1,14 @@
+# An empty commit (git commit --allow-empty) comes before the commit with a
+# secret. No document is sent for it.
+setup:
+- [git, init, -q]
+- [git, add, notes.txt]
+- [git, commit, -q, -m, base]
+- [git, update-ref, refs/remotes/origin/main, HEAD]
+- [git, commit, -q, --allow-empty, -m, empty]
+- [git, add, config.env]
+- [git, commit, -q, -m, add config]
+command: [secret, scan, pre-push, --json, origin, 'https://example.com/repo.git']
+stdin: 'refs/heads/main 1caab1dba6096fa6ff252c828128922636f80c75 refs/heads/main 6eaad3d9b1268c8baa4ae402594ddd467d48f700
+
+  '

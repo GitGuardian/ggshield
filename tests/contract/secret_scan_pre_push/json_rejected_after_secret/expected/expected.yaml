@@ -1,0 +1,11 @@
+exit_code: 1
+stdout: full
+stderr:
+  contains:
+  - Results may be incomplete
+  - CHANGELOG.md
+  - file is too big
+files:
+  work/.cache_ggshield: data
+file_modes:
+  work/.cache_ggshield: '0600'

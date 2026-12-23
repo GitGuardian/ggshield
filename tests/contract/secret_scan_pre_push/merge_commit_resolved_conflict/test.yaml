@@ -1,0 +1,23 @@
+# Both branches changed settings.env, and the merge commit resolves it with a
+# secret that is in neither parent. git show gives a combined diff for the merge,
+# which is scanned as a single patch, and the secret is reported.
+setup:
+- [git, init, -q]
+- [git, add, notes.txt, settings.env]
+- [git, commit, -q, -m, base]
+- [git, update-ref, refs/remotes/origin/main, HEAD]
+- [git, checkout, -q, -b, feature]
+- [git, apply, --cached, feature.patch]
+- [git, commit, -q, -m, feature]
+- [git, reset, -q, --hard]
+- [git, checkout, -q, main]
+- [git, apply, --cached, main.patch]
+- [git, commit, -q, -m, main]
+- [git, reset, -q, --hard]
+- [git, merge, -q, -s, ours, --no-commit, feature]
+- [git, apply, --cached, merge.patch]
+- [git, commit, -q, -m, merge feature]
+command: [secret, scan, pre-push, origin, 'https://example.com/repo.git']
+stdin: 'refs/heads/main 0a128d16b2e0d17cca1ec4d4fb3af730e7608042 refs/heads/main acce6811c95822b52a9882742dab6bbaa4eef4ea
+
+  '
