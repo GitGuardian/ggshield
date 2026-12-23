@@ -191,7 +191,10 @@ Then, per planned check:
 - `reuse`: permitted with the evidence run of the plan; fails without one.
 
 A failed job outside the plan also fails the gate. A draft is never green. A `skip-changelog`
-change newer than the latest `Changelog check` run is pending until that run repeats. The gate
+change newer than the latest `Changelog check` run is pending until that run repeats. When the
+newest `Changelog check` run was cancelled, the gate judges the newest run that was not cancelled.
+It fails and asks to re-run the cancelled run when someone changed `skip-changelog` and the judged
+run failed or the label is off the pull request now. The gate
 ignores the `ci:full` label, which starts no path-filtered workflow, and plans no dispatcher job
 when the `GGSHIELD_CI_DISPATCHER` variable is `source`. Past 3,000 changed files, where GitHub stops
 reading the diff, a path-filtered workflow that did not start is permitted only when no changed
