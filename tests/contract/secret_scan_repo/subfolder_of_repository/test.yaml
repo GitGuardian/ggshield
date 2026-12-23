@@ -1,8 +1,9 @@
-# The path of a subfolder of a repository: nothing is scanned, so the secret is
-# missed. Python bug, same as run_from_subdirectory of commit-range (END-2184):
-# `git show` reads paths relative to the root from the subfolder.
+# The path of a subfolder of a repository: the whole repository is scanned and the
+# secret is found. Python scans nothing and misses it, because `git show` reads paths
+# relative to the root from the subfolder. The API calls are adapted by hand.
 setup:
   - [git, init, -q, repo]
   - [git, -C, repo, add, src/config.env]
   - [git, -C, repo, commit, -q, -m, add config]
+record_api: false
 command: [secret, scan, repo, repo/src]

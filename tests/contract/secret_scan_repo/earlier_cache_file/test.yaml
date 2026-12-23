@@ -1,0 +1,9 @@
+# The scanned repository holds the `.cache_ggshield` of an earlier scan. It is not
+# added to the `.gitignore` of that repository, which is not in the current folder.
+setup:
+  - [git, init, -q, repo]
+  - [git, -C, repo, add, notes.txt]
+  - [git, -C, repo, commit, -q, -m, base]
+  - [git, -C, repo, add, CHANGELOG.md]
+  - [git, -C, repo, commit, -q, -m, add changelog]
+command: [secret, scan, repo, repo]

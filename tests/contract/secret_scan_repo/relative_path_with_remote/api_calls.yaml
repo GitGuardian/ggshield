@@ -71,7 +71,7 @@ calls:
       GGShield-Machine-Username: '*'
       GGShield-OS-Name: '*'
       GGShield-OS-Version: '*'
-      GGShield-Repository-URL: null
+      GGShield-Repository-URL: github.com/example-org/example-repo
       GGShield-Version: '*'
       User-Agent: '*'
       mode: repo
