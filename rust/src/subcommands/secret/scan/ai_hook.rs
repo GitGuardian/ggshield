@@ -37,6 +37,7 @@ mod secure_file;
 mod session_copies;
 mod session_paths;
 mod session_redact;
+mod shadow;
 mod status;
 pub mod user_config;
 mod verdict_cache;
@@ -54,6 +55,7 @@ use user_config::{AI_HOOK_FAILURE_POLICY_ENV_VAR, AiHookFailurePolicy};
 
 use std::io::Read;
 use std::path::Path;
+use std::time::Instant;
 
 use output::{Emission, HookResult};
 use payload::{EventType, Payload, Tool};
@@ -286,11 +288,14 @@ fn run(stdin_content: &str) -> Result<i32, Error> {
         probe::report("token", &[("source", config.token_source()?)]);
     }
     let exit_zero = config.user.exit_zero;
-    let (emission, outcome) = scan(&config, stdin_content)?;
+    let (emission, outcome, shadow_run) = scan(&config, stdin_content)?;
     probe::report("scanned", &[]);
     let code = apply_exit_zero(output::emit(emission), exit_zero);
     // After the verdict: the agent is not kept waiting on the status file.
     status::record(stdin_content, &outcome);
+    if let Some(run) = &shadow_run {
+        shadow::record(run);
+    }
     Ok(code)
 }
 
@@ -322,14 +327,14 @@ fn apply_exit_zero(code: i32, exit_zero: bool) -> i32 {
 fn scan(
     config: &config::Config,
     stdin_content: &str,
-) -> Result<(Emission, status::Outcome), Error> {
+) -> Result<(Emission, status::Outcome, Option<shadow::Run>), Error> {
     // An empty stdin has no verdict to share: it is rejected below.
     let debounce_hash =
         (!stdin_content.is_empty() && !probe::is_probing()).then(|| debounce::hash(stdin_content));
     if let Some(hash) = &debounce_hash
         && let Some(emission) = debounce::replay(hash)
     {
-        return Ok((emission, status::Outcome::Replayed));
+        return Ok((emission, status::Outcome::Replayed, None));
     }
 
     let mut payloads = payload::parse(stdin_content)?;
@@ -339,6 +344,7 @@ fn scan(
         .filter(|(_, payload)| mcp::is_mcp_activity(payload))
         .map(|(index, payload)| (index, payload.clone()))
         .collect();
+    let started = Instant::now();
     // Both are round trips to the same API, so they overlap. The activity is
     // reported even when the scan blocks.
     let (scanned, verdicts) = std::thread::scope(|scope| {
@@ -358,13 +364,21 @@ fn scan(
         });
         (scanned, verdicts)
     });
+    let latency = started.elapsed();
     let scanned = scanned?;
     let outcome = match scanned {
         Some(_) => status::Outcome::Scanned,
         None => status::Outcome::Skipped,
     };
-    let (index, secrets, valid_elsewhere, command_matches) = scanned.unwrap_or_default();
+    let (index, secrets, valid_elsewhere, command_matches, mut findings) =
+        scanned.unwrap_or_default();
+    findings.other_blocker |= verdicts
+        .iter()
+        .any(|(_, verdict)| matches!(verdict, mcp::Verdict::Refused(_)));
     let payload = &payloads[index];
+    // The event itself. The payloads before it are files it names, without its fields.
+    let event = &payloads[payloads.len() - 1];
+    findings.advisory = !output::can_block(event);
     // Payload by payload, a secret blocks before an MCP policy does.
     let refusal = verdicts
         .iter()
@@ -424,7 +438,17 @@ fn scan(
     if let Some(hash) = &debounce_hash {
         debounce::store(hash, &emission);
     }
-    Ok((emission, outcome))
+    let shadow_run = config
+        .shadow_detector
+        .clone()
+        .filter(|_| outcome == status::Outcome::Scanned)
+        .map(|detector| shadow::Run {
+            detector,
+            event: event.raw.clone(),
+            findings,
+            latency,
+        });
+    Ok((emission, outcome, shadow_run))
 }
 
 /// One payload still waiting for an API answer, and its cache key.
@@ -445,16 +469,23 @@ struct Pending {
 }
 
 /// What `scan_payloads` returns, in its order.
-type Scanned = (usize, Vec<api::Secret>, bool, Option<Vec<String>>);
+type Scanned = (
+    usize,
+    Vec<api::Secret>,
+    bool,
+    Option<Vec<String>>,
+    shadow::Findings,
+);
 
 /// `_scan_payloads()` plus `_scan_contents()`: scan everything the event still
 /// needs scanned, in as few requests as possible.
 ///
 /// Returns the index of the first payload holding secrets (0 when none does, as
 /// the caller only reads that payload for its output contract), its secrets,
-/// whether another payload holds a valid secret, and the matches in the command
-/// the leak notification quotes (`None` when that command was not scanned). `None` when neither the API nor the verdict
-/// cache had anything to answer for.
+/// whether another payload holds a valid secret, the matches in the command the leak
+/// notification quotes (`None` when that command was not scanned), and the shadow
+/// findings. `None` when neither the API nor the verdict cache had anything to answer
+/// for.
 fn scan_payloads(
     config: &config::Config,
     payloads: &mut [Payload],
@@ -566,6 +597,7 @@ fn scan_payloads(
     let mut found: Option<(usize, Vec<api::Secret>)> = None;
     let mut valid_elsewhere = false;
     let mut command_matches = None;
+    let mut findings = shadow::Findings::default();
     let mut failure: Option<Error> = None;
     for chunk in chunks(&pending, max_documents, max_payload_size) {
         // `_collect_results()` reports a failed chunk and carries on with the
@@ -580,6 +612,7 @@ fn scan_payloads(
         ) {
             Ok(results) => results,
             Err(error) => {
+                findings.incomplete = true;
                 failure = failure.or(Some(error));
                 continue;
             }
@@ -587,6 +620,7 @@ fn scan_payloads(
         // /v1/multiscan answers one result per document, in order. Any other
         // count is a degraded answer that cannot be attributed to a document.
         let unambiguous = results.len() == chunk.len();
+        findings.incomplete |= !unambiguous;
         for (item, result) in chunk.iter().zip(results) {
             if item.censor_only {
                 // A break this config ignores is not in `secrets`, so its value
@@ -602,6 +636,7 @@ fn scan_payloads(
                 }
                 continue;
             }
+            findings.merge(&result.shadow);
             if unambiguous && let Some(check) = &verification {
                 check.record(
                     agent,
@@ -634,9 +669,15 @@ fn scan_payloads(
     match (found, failure) {
         // A secret beats a partial failure: blocking on what was found is never
         // worse than failing the whole event open.
-        (Some((index, secrets)), _) => Ok(Some((index, secrets, valid_elsewhere, command_matches))),
+        (Some((index, secrets)), _) => Ok(Some((
+            index,
+            secrets,
+            valid_elsewhere,
+            command_matches,
+            findings,
+        ))),
         (None, Some(failure)) => Err(failure),
-        (None, None) => Ok(Some(Default::default())),
+        (None, None) => Ok(Some((0, Vec::new(), false, None, findings))),
     }
 }
 
@@ -1000,6 +1041,10 @@ mod tests {
         /// How many multiscan requests, from the first, find the detector of
         /// `SECRET` turned off for AI hooks.
         detector_off_scans: usize,
+        /// The `policy_breaks` of every document, instead of what it contains.
+        policy_breaks: Option<&'static [&'static str]>,
+        /// Whether multiscan answers no result at all.
+        no_results: bool,
         /// What `/v1/agent-activity/mcp-activity` answers: whether the call is
         /// allowed and why not, or an error status.
         mcp_verdict: Result<(bool, &'static str), u16>,
@@ -1012,6 +1057,8 @@ mod tests {
                 max_document_size: config::MAXIMUM_DOCUMENT_SIZE,
                 fail_scan: None,
                 detector_off_scans: 0,
+                policy_breaks: None,
+                no_results: false,
                 mcp_verdict: Ok((true, "")),
             }
         }
@@ -1147,7 +1194,14 @@ mod tests {
                     }
                 })
                 .collect();
-            format!("[{}]", results.join(","))
+            match limits.policy_breaks {
+                _ if limits.no_results => "[]".to_string(),
+                Some(breaks) => {
+                    let result = format!(r#"{{"policy_breaks": [{}]}}"#, breaks.join(","));
+                    format!("[{}]", vec![result; documents.len()].join(","))
+                }
+                None => format!("[{}]", results.join(",")),
+            }
         };
         let _ = write!(
             stream,
@@ -1293,9 +1347,10 @@ mod tests {
         p.raw = serde_json::json!({"tool_input": {"command": command}});
         let mut payloads = [p];
 
-        let (index, secrets, _, command_matches) = scan_payloads(&test_config(url), &mut payloads)
-            .expect("scan")
-            .unwrap_or_default();
+        let (index, secrets, _, command_matches, _) =
+            scan_payloads(&test_config(url), &mut payloads)
+                .expect("scan")
+                .unwrap_or_default();
 
         let batches = recorded.batches.lock().expect("lock").clone();
         assert_eq!(batches.len(), 1, "{batches:?}");
@@ -1343,7 +1398,7 @@ mod tests {
         p.raw = serde_json::json!({"tool_input": {"command": command}});
         let mut payloads = [p];
 
-        let (_, secrets, _, command_matches) = scan_payloads(&config, &mut payloads)
+        let (_, secrets, _, command_matches, _) = scan_payloads(&config, &mut payloads)
             .expect("scan")
             .unwrap_or_default();
 
@@ -1373,7 +1428,7 @@ mod tests {
             text_payload("also-clean.txt", "nothing here either"),
         ];
 
-        let (index, secrets, _, _) = scan_payloads(&test_config(url), &mut payloads)
+        let (index, secrets, ..) = scan_payloads(&test_config(url), &mut payloads)
             .expect("scan")
             .unwrap_or_default();
 
@@ -1399,7 +1454,7 @@ mod tests {
             text_payload("mentioned.txt", &format!("key = {VALID_SECRET}")),
         ];
 
-        let (index, secrets, valid_elsewhere, _) =
+        let (index, secrets, valid_elsewhere, ..) =
             scan_payloads(&test_config(url.clone()), &mut payloads)
                 .expect("scan")
                 .unwrap_or_default();
@@ -1408,7 +1463,7 @@ mod tests {
         assert!(valid_elsewhere);
 
         let mut alone = [text_payload("prompt.txt", &format!("key = {SECRET}"))];
-        let (_, _, valid_elsewhere, _) = scan_payloads(&test_config(url), &mut alone)
+        let (_, _, valid_elsewhere, ..) = scan_payloads(&test_config(url), &mut alone)
             .expect("scan")
             .unwrap_or_default();
         assert!(!valid_elsewhere);
@@ -1428,7 +1483,7 @@ mod tests {
             .map(|i| text_payload(&format!("file{i}.txt"), &format!("content {i}")))
             .collect();
 
-        let (_, secrets, _, _) = scan_payloads(&test_config(url), &mut payloads)
+        let (_, secrets, ..) = scan_payloads(&test_config(url), &mut payloads)
             .expect("scan")
             .unwrap_or_default();
 
@@ -1452,7 +1507,7 @@ mod tests {
             .map(|i| text_payload(&format!("file{i}.txt"), &format!("content {i}")))
             .collect();
 
-        let (_, secrets, _, _) = scan_payloads(&test_config(url), &mut payloads)
+        let (_, secrets, ..) = scan_payloads(&test_config(url), &mut payloads)
             .expect("scan")
             .unwrap_or_default();
 
@@ -1480,7 +1535,7 @@ mod tests {
         assert!(big.len() > config::MAXIMUM_DOCUMENT_SIZE);
         let mut payloads = [text_payload("big.txt", &big)];
 
-        let (index, secrets, _, _) = scan_payloads(&test_config(url), &mut payloads)
+        let (index, secrets, ..) = scan_payloads(&test_config(url), &mut payloads)
             .expect("scan")
             .unwrap_or_default();
 
@@ -1510,7 +1565,7 @@ mod tests {
             text_payload("small.txt", &format!("aws_key = {SECRET}")),
         ];
 
-        let (index, secrets, _, _) = scan_payloads(&test_config(url), &mut payloads)
+        let (index, secrets, ..) = scan_payloads(&test_config(url), &mut payloads)
             .expect("scan")
             .unwrap_or_default();
 
@@ -1548,7 +1603,7 @@ mod tests {
                 })
                 .collect();
 
-            let (index, secrets, _, _) = scan_payloads(&test_config(url), &mut payloads)
+            let (index, secrets, ..) = scan_payloads(&test_config(url), &mut payloads)
                 .unwrap_or_else(|e| panic!("fail_scan={fail_scan}: {e:?}"))
                 .unwrap_or_default();
 
@@ -1586,7 +1641,7 @@ mod tests {
                 )
             ),
             "{:?}",
-            outcome.map(|scanned| scanned.map(|(index, secrets, _, _)| (index, secrets.len())))
+            outcome.map(|scanned| scanned.map(|(index, secrets, ..)| (index, secrets.len())))
         );
     }
 
@@ -1664,7 +1719,7 @@ mod tests {
             text_payload("quotes.txt", &quotes),
         ];
 
-        let (_, secrets, _, _) = scan_payloads(&test_config(url), &mut payloads)
+        let (_, secrets, ..) = scan_payloads(&test_config(url), &mut payloads)
             .expect("scan")
             .unwrap_or_default();
 
@@ -1824,11 +1879,11 @@ mod tests {
         let event = claude_bash_event(&format!("aws configure set key {SECRET}"));
 
         let off = scan(&config, &event).expect("detector off");
-        assert_eq!(off, (allowed(&event), status::Outcome::Scanned));
+        assert_eq!(off, (allowed(&event), status::Outcome::Scanned, None));
         assert!(!dir.path().join("ai_hook_verdicts.json").exists());
 
         let replayed = scan(&config, &event).expect("within the window");
-        assert_eq!(replayed, (allowed(&event), status::Outcome::Replayed));
+        assert_eq!(replayed, (allowed(&event), status::Outcome::Replayed, None));
 
         let path = dir.path().join("ai_hook_debounce.json");
         let mut entry: serde_json::Value =
@@ -1836,10 +1891,286 @@ mod tests {
         entry["stored_at"] = (entry["stored_at"].as_i64().expect("stored_at") - 60).into();
         std::fs::write(&path, entry.to_string()).expect("write");
 
-        let (emission, outcome) = scan(&config, &event).expect("after the window");
+        let (emission, outcome, _) = scan(&config, &event).expect("after the window");
         assert_eq!(outcome, status::Outcome::Scanned);
         assert_ne!(emission, allowed(&event));
         assert_eq!(recorded.batches.lock().expect("lock").len(), 2);
+    }
+
+    const SHADOW_DETECTOR: &str = "generic_high_entropy_secret";
+    const GENERIC: &str = r#"{"policy": "Secrets detection", "type": "Generic",
+        "detector_group_name": "generic_high_entropy_secret", "matches": [{"match": "fake-generic-1", "type": "apikey"}]}"#;
+    const GENERIC_KNOWN: &str = r#"{"policy": "Secrets detection", "type": "Generic", "known_secret": true,
+        "detector_group_name": "generic_high_entropy_secret", "matches": [{"match": "fake-generic-2", "type": "apikey"}]}"#;
+    const GENERIC_EXCLUDED: &str = r#"{"policy": "Secrets detection", "type": "Generic", "is_excluded": true,
+        "detector_group_name": "generic_high_entropy_secret", "matches": [{"match": "fake-generic-3", "type": "apikey"}]}"#;
+    const STRIPE_ON_GENERIC: &str = r#"{"policy": "Secrets detection", "type": "Stripe",
+        "detector_group_name": "stripe", "matches": [{"match": "fake-generic-1", "type": "apikey"}]}"#;
+    const NO_GROUP: &str = r#"{"policy": "Secrets detection", "type": "Custom", "detector_group_name": null,
+        "matches": [{"match": "fake-custom", "type": "apikey"}]}"#;
+    const STRIPE_EXCLUDED: &str = r#"{"policy": "Secrets detection", "type": "Stripe", "is_excluded": true,
+        "detector_group_name": "stripe", "matches": [{"match": "fake-stripe", "type": "apikey"}]}"#;
+    const STRIPE_IGNORED: &str = r#"{"policy": "Secrets detection", "type": "Stripe",
+        "detector_group_name": "stripe", "matches": [{"match": "ignored-locally", "type": "apikey"}]}"#;
+
+    fn shadow_config(url: String) -> config::Config {
+        let mut config = test_config(url);
+        config.shadow_detector = Some(SHADOW_DETECTOR.into());
+        config
+    }
+
+    /// What `run` does with an event, short of printing the answer.
+    fn scan_and_count(config: &config::Config, event: &str) -> Emission {
+        let (emission, _, run) = scan(config, event).expect("scan");
+        if let Some(run) = &run {
+            shadow::record(run);
+        }
+        emission
+    }
+
+    /// The counts of `SHADOW_DETECTOR`: scanned, surfaced, excluded, predicted
+    /// unblocked and predicted known positive.
+    fn shadow_counts(dir: &Path) -> [u64; 5] {
+        let raw = std::fs::read_to_string(dir.join("ai_hook_shadow.json")).expect("report");
+        let report: serde_json::Value = serde_json::from_str(&raw).expect("json");
+        [
+            "scanned",
+            "surfaced",
+            "excluded",
+            "predicted_unblocked",
+            "predicted_known_positive",
+        ]
+        .map(|outcome| {
+            report[SHADOW_DETECTOR]["actions"][outcome]
+                .as_u64()
+                .expect("count")
+        })
+    }
+
+    /// GIVEN one action whose findings mix the shadow detector and others
+    /// WHEN it is scanned with the shadow count off, then on
+    /// THEN the answer is the same, and the action counts as unblocked only if every
+    /// other finding was dropped by the dashboard or by a local rule.
+    #[yare::parameterized(
+        clean = { &[], [1, 0, 0, 0, 0] },
+        the_detector_alone = { &[GENERIC], [1, 1, 0, 1, 0] },
+        two_findings_of_the_detector = { &[GENERIC, GENERIC_KNOWN], [1, 1, 0, 1, 1] },
+        another_detector_on_the_same_match = { &[GENERIC, STRIPE_ON_GENERIC], [1, 1, 0, 0, 0] },
+        another_detector_without_a_group = { &[GENERIC, NO_GROUP], [1, 1, 0, 0, 0] },
+        the_other_finding_is_excluded = { &[GENERIC, STRIPE_EXCLUDED], [1, 1, 0, 1, 0] },
+        the_other_finding_is_ignored_locally = { &[GENERIC, STRIPE_IGNORED], [1, 1, 0, 1, 0] },
+        the_detector_is_already_excluded = { &[GENERIC_EXCLUDED], [1, 0, 1, 0, 0] },
+    )]
+    fn the_shadow_count_needs_the_last_blocker(
+        policy_breaks: &'static [&'static str],
+        expected: [u64; 5],
+    ) {
+        let (_guard, dir) = verdict_cache::with_cache_dir();
+        let (url, _) = mock_api(MockLimits {
+            policy_breaks: Some(policy_breaks),
+            ..MockLimits::default()
+        });
+        let ignored = vec!["ignored-locally".to_string()];
+        let mut off = test_config(url.clone());
+        off.user.secret.ignored_matches = ignored.clone();
+        let mut on = shadow_config(url);
+        on.user.secret.ignored_matches = ignored;
+        let event = claude_bash_event("deploy --key placeholder");
+
+        let answer = scan(&off, &event).expect("shadow off");
+        assert!(!dir.path().join("ai_hook_shadow.json").exists());
+        std::fs::remove_file(dir.path().join("ai_hook_debounce.json")).expect("no replay");
+        let _ = std::fs::remove_file(dir.path().join("ai_hook_verdicts.json"));
+
+        assert_eq!(scan_and_count(&on, &event), answer.0);
+        assert_eq!(shadow_counts(dir.path()), expected);
+
+        scan_and_count(&on, &event);
+        assert_eq!(shadow_counts(dir.path()), expected, "a replay is no action");
+
+        let report = std::fs::read_to_string(dir.path().join("ai_hook_shadow.json")).expect("read");
+        for content in [
+            "fake-",
+            "ignored-locally",
+            "deploy",
+            "placeholder",
+            "/tmp",
+            "abc.jsonl",
+        ] {
+            assert!(!report.contains(content), "{content} in {report}");
+        }
+    }
+
+    /// GIVEN a finding of the shadow detector on an event of some agent
+    /// WHEN the event is scanned
+    /// THEN it is surfaced, and counts as unblocked only where the hook can stop the
+    /// call or keep the output from the model.
+    #[yare::parameterized(
+        claude_before_a_call = { r#"{"session_id": "s", "transcript_path": "/x/s.jsonl", "hook_event_name": "PreToolUse",
+            "tool_name": "Bash", "tool_input": {"command": "ls"}}"#, 1 },
+        claude_bash_output = { r#"{"session_id": "s", "transcript_path": "/x/s.jsonl", "hook_event_name": "PostToolUse",
+            "tool_name": "Bash", "tool_input": {"command": "ls"}, "tool_response": {"stdout": "out"}}"#, 1 },
+        claude_file_change = { r#"{"session_id": "s", "transcript_path": "/x/s.jsonl", "hook_event_name": "PostToolUse",
+            "tool_name": "Write", "tool_input": {"file_path": "/x/f"}, "tool_response": {"content": "out"}}"#, 0 },
+        codex_output = { r#"{"session_id": "s", "turn_id": "t", "hook_event_name": "PostToolUse",
+            "tool_name": "Bash", "tool_input": {"command": "ls"}, "tool_response": "out"}"#, 1 },
+        cursor_before_a_call = { r#"{"cursor_version": "1", "hook_event_name": "preToolUse",
+            "tool_name": "Shell", "tool_input": {"command": "ls"}}"#, 1 },
+        cursor_output = { r#"{"cursor_version": "1", "hook_event_name": "postToolUse",
+            "tool_name": "Shell", "tool_input": {"command": "ls"}, "tool_output": "out"}"#, 0 },
+        kiro_before_a_call = { r#"{"session_id": "s", "hook_event_name": "preToolUse",
+            "tool_name": "execute_bash", "tool_input": {"command": "ls"}}"#, 1 },
+        kiro_output = { r#"{"session_id": "s", "hook_event_name": "postToolUse",
+            "tool_name": "execute_bash", "tool_input": {"command": "ls"}, "tool_response": "out"}"#, 0 },
+        kiro_cli_prompt = { r#"{"session_id": "s", "hook_event_name": "userPromptSubmit", "prompt": "hi"}"#, 1 },
+        kiro_ide_prompt = { r#"{"session_id": "s", "hook_event_name": "UserPromptSubmit", "prompt": "hi"}"#, 0 },
+        vscode_before_a_call = { r#"{"session_id": "s", "transcript_path": "/x/GitHub.copilot-chat/s.json",
+            "hook_event_name": "PreToolUse", "tool_name": "run_in_terminal", "tool_input": {"command": "ls"}}"#, 1 },
+        vscode_output = { r#"{"session_id": "s", "transcript_path": "/x/GitHub.copilot-chat/s.json",
+            "hook_event_name": "PostToolUse", "tool_name": "run_in_terminal", "tool_input": {"command": "ls"},
+            "tool_response": "out"}"#, 0 },
+    )]
+    fn only_an_event_the_hook_can_block_counts_as_unblocked(event: &str, unblocked: u64) {
+        let (_guard, dir) = verdict_cache::with_cache_dir();
+        let (url, _) = mock_api(MockLimits {
+            policy_breaks: Some(&[GENERIC]),
+            ..MockLimits::default()
+        });
+
+        scan_and_count(&shadow_config(url), event);
+
+        assert_eq!(shadow_counts(dir.path()), [1, 1, 0, unblocked, 0]);
+    }
+
+    /// GIVEN a Claude Code `cat` of a file that holds a finding of the shadow detector
+    /// WHEN the hooks before and after the call are counted
+    /// THEN they are one action.
+    #[test]
+    fn a_call_that_reads_a_file_is_one_action() {
+        let (_guard, dir) = verdict_cache::with_cache_dir();
+        let (url, _) = mock_api(MockLimits {
+            policy_breaks: Some(&[GENERIC]),
+            ..MockLimits::default()
+        });
+        let file = dir.path().join("notes.txt");
+        std::fs::write(&file, "content").expect("write");
+        let event = |name: &str| {
+            serde_json::json!({
+                "session_id": "s", "transcript_path": "/x/s.jsonl", "tool_use_id": "t",
+                "hook_event_name": name, "tool_name": "Bash",
+                "tool_input": {"command": format!("cat {}", file.display())},
+                "tool_response": {"stdout": "content"},
+            })
+            .to_string()
+        };
+
+        scan_and_count(&shadow_config(url.clone()), &event("PreToolUse"));
+        scan_and_count(&shadow_config(url), &event("PostToolUse"));
+
+        assert_eq!(shadow_counts(dir.path()), [1, 1, 0, 1, 0]);
+    }
+
+    /// GIVEN a Kiro IDE prompt that names a file, which the parser scans on its own
+    /// WHEN the finding is in the file
+    /// THEN it is surfaced only: the IDE sends the prompt anyway.
+    #[test]
+    fn a_kiro_ide_prompt_that_names_a_file_is_not_unblocked() {
+        let (_guard, dir) = verdict_cache::with_cache_dir();
+        let (url, _) = mock_api(MockLimits {
+            policy_breaks: Some(&[GENERIC]),
+            ..MockLimits::default()
+        });
+        std::fs::write(dir.path().join("notes.txt"), "content").expect("write");
+        let event = serde_json::json!({
+            "session_id": "s", "cwd": dir.path(), "hook_event_name": "UserPromptSubmit",
+            "prompt": "read @notes.txt",
+        });
+
+        scan_and_count(&shadow_config(url), &event.to_string());
+
+        assert_eq!(shadow_counts(dir.path()), [1, 1, 0, 0, 0]);
+    }
+
+    /// GIVEN the shadow count
+    /// WHEN an event is scanned
+    /// THEN its answer is ready before the count takes its lock.
+    #[test]
+    fn the_answer_does_not_wait_for_the_shadow_count() {
+        let (_guard, dir) = verdict_cache::with_cache_dir();
+        let (url, _) = mock_api(MockLimits {
+            policy_breaks: Some(&[GENERIC]),
+            ..MockLimits::default()
+        });
+
+        let (.., run) = scan(&shadow_config(url), &claude_bash_event("ls")).expect("scan");
+
+        assert!(run.is_some());
+        assert!(!dir.path().join("ai_hook_shadow.lock").exists());
+    }
+
+    /// GIVEN an MCP call that holds a finding of the shadow detector
+    /// WHEN an MCP policy refuses the call too
+    /// THEN turning the detector off would not unblock it.
+    #[yare::parameterized(
+        allowed_by_the_policies = { (true, ""), [1, 1, 0, 1, 0] },
+        refused_by_a_policy = { (false, "Not allowed"), [1, 1, 0, 0, 0] },
+    )]
+    fn an_mcp_refusal_is_another_blocker(verdict: (bool, &'static str), expected: [u64; 5]) {
+        let (_guard, dir) = verdict_cache::with_cache_dir();
+        cache_discovery();
+        let (url, _) = mock_api(MockLimits {
+            policy_breaks: Some(&[GENERIC]),
+            mcp_verdict: Ok(verdict),
+            ..MockLimits::default()
+        });
+
+        scan_and_count(&shadow_config(url), &claude_mcp_event("a title"));
+
+        assert_eq!(shadow_counts(dir.path()), expected);
+    }
+
+    /// GIVEN an event scanned in two requests, one of which fails
+    /// WHEN the other one finds a secret
+    /// THEN the findings are incomplete, so the event is not counted.
+    #[test]
+    fn a_partly_failed_scan_is_not_counted() {
+        let (_guard, dir) = verdict_cache::with_cache_dir();
+        let (url, _) = mock_api(MockLimits {
+            max_documents_per_scan: 1,
+            fail_scan: Some(1),
+            policy_breaks: Some(&[GENERIC]),
+            ..MockLimits::default()
+        });
+        let mut payloads = [text_payload("a", "one"), text_payload("b", "two")];
+
+        let (.., findings) = scan_payloads(&shadow_config(url), &mut payloads)
+            .expect("scan")
+            .expect("scanned");
+        assert!(findings.surfaced && findings.incomplete);
+
+        shadow::record(&shadow::Run {
+            detector: SHADOW_DETECTOR.into(),
+            event: serde_json::json!({}),
+            findings,
+            latency: std::time::Duration::ZERO,
+        });
+        assert!(!dir.path().join("ai_hook_shadow.json").exists());
+    }
+
+    /// GIVEN an API that answers no result for the document it was sent
+    /// WHEN the event is scanned
+    /// THEN it is not counted as a scanned action.
+    #[test]
+    fn an_answer_without_results_is_not_counted() {
+        let (_guard, dir) = verdict_cache::with_cache_dir();
+        let (url, _) = mock_api(MockLimits {
+            no_results: true,
+            ..MockLimits::default()
+        });
+
+        scan_and_count(&shadow_config(url), &claude_bash_event("ls"));
+
+        assert!(!dir.path().join("ai_hook_shadow.json").exists());
     }
 
     /// GIVEN a stored verdict that cannot be parsed
@@ -2209,7 +2540,7 @@ mod tests {
             });
             let event = claude_mcp_event("a clean title");
 
-            let (emission, _) = scan(&test_config(url), &event).expect("scan");
+            let (emission, ..) = scan(&test_config(url), &event).expect("scan");
 
             let expected = match answer {
                 "refused" => blocked(&event, "GitHub is not approved"),
@@ -2251,7 +2582,7 @@ mod tests {
             ..Default::default()
         });
 
-        let (emission, _) = scan(&test_config(url), &claude_mcp_event(SECRET)).expect("scan");
+        let (emission, ..) = scan(&test_config(url), &claude_mcp_event(SECRET)).expect("scan");
 
         let Emission::Stdout(answer, _) = emission else {
             panic!("no answer: {emission:?}");
@@ -2274,7 +2605,7 @@ mod tests {
             ..Default::default()
         });
 
-        let (emission, _) = scan(&test_config(url), &claude_mcp_event(SECRET)).expect("scan");
+        let (emission, ..) = scan(&test_config(url), &claude_mcp_event(SECRET)).expect("scan");
 
         let Emission::Stdout(answer, _) = emission else {
             panic!("no answer: {emission:?}");

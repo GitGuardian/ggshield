@@ -158,6 +158,25 @@ pub fn can_redact_tool_output(payload: &Payload) -> bool {
         }
 }
 
+/// Whether a finding on this event stops the call, or keeps the output from the model.
+/// A block the agent ignores, or shows as a warning only, does not count.
+pub fn can_block(payload: &Payload) -> bool {
+    match payload.event_type {
+        // The Kiro IDE sends the prompt to the model anyway. It spells the event in
+        // PascalCase, the CLI in camelCase.
+        EventType::UserPrompt => {
+            payload.agent != Agent::Kiro
+                || payload.raw.get("hook_event_name").and_then(Value::as_str)
+                    != Some("UserPromptSubmit")
+        }
+        EventType::PreToolUse => true,
+        // The model never reads the content of a file change, so nothing is withheld.
+        EventType::PostToolUse => can_redact_tool_output(payload) && !payload.is_file_change(),
+        // Carries nothing to scan.
+        EventType::Other => false,
+    }
+}
+
 /// Whether Junie's `updatedToolOutput` replaces all the text the model reads.
 /// Junie 26.12.2 replaces the result's `output` with it, and the model reads
 /// `output` followed by `json`, so a result that carries `json` keeps it.

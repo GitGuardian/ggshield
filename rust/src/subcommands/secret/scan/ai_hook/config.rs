@@ -25,6 +25,7 @@ use crate::config::{Setting, Sources};
 use crate::error::{Cause, Error};
 use crate::subcommands::secret::scan::ai_hook::api::timeout_secs;
 use crate::subcommands::secret::scan::ai_hook::secure_file;
+use crate::subcommands::secret::scan::ai_hook::shadow;
 use crate::subcommands::secret::scan::ai_hook::user_config::{self, UserConfig};
 use crate::tls::{self, TlsError};
 
@@ -268,6 +269,8 @@ pub struct Config {
     pub user: UserConfig,
     pub ca_bundle: Option<String>,
     pub api_timeout: Option<String>,
+    /// The detector group that `shadow` counts for, if any.
+    pub shadow_detector: Option<String>,
     /// Instance limits, resolved at most once per run. The hook's `api` module
     /// owns the resolution order; this is where the answer is memoised.
     pub limits: OnceLock<Limits>,
@@ -371,6 +374,7 @@ impl Config {
             user,
             ca_bundle: None,
             api_timeout: None,
+            shadow_detector: None,
             limits: OnceLock::new(),
             agent: OnceLock::new(),
         }
@@ -493,6 +497,8 @@ pub fn resolve() -> Result<Config, Error> {
     let api_url = ApiUrl::from(instance.clone()).to_string();
     let ca_bundle = ca_bundle(&sources);
     let api_timeout = variable(&sources, "GITGUARDIAN_API_TIMEOUT");
+    let shadow_detector =
+        variable(&sources, shadow::DETECTOR_ENV_VAR).filter(|detector| !detector.is_empty());
 
     let api_key = variable(&sources, "GITGUARDIAN_API_KEY").filter(|token| !token.is_empty());
     let api_key_from_dotenv = api_key.is_some() && from_dotenv(&sources, "GITGUARDIAN_API_KEY");
@@ -515,6 +521,7 @@ pub fn resolve() -> Result<Config, Error> {
         user,
         ca_bundle,
         api_timeout,
+        shadow_detector,
         limits: OnceLock::new(),
         agent: OnceLock::new(),
     };
