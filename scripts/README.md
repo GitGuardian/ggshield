@@ -100,7 +100,10 @@ workflow that uploads an artifact of the same name. A day without a snapshot is 
 and left out. It reads the API only, runs no pull request code and starts no other workflow. The
 token allows about 1,000 calls an hour for the repository, shared with the `CI gate`, so the
 collector stops at 400 remaining and waits for the next window. A day collected costs about one call
-per workflow run, pull request and head; the busiest day since November had 576 runs.
+per workflow run, pull request and head; 2026-12-22 had 1,116 runs, 497 of them in the measured
+workflows. The runs listing returns at most 1,000 runs per query, so the collector halves a window
+until each query is under that cap. Without any snapshot, as when the collection fails, the
+comparison step reports insufficient data and the collection step fails the run.
 
 To reproduce a report, download the snapshots from the workflow's runs and run the same command:
 
