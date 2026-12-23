@@ -1090,10 +1090,20 @@ def test_plan_changes_are_the_merge_times_in_utc(tmp_path: Path):
     assert ci_baseline.plan_changes(str(tmp_path), "main") == ["2026-12-18T08:50:35Z"]
 
 
+def legacy_runs(sha: str, failing: str = "") -> List[Dict[str, Any]]:
+    """The six workflows with every legacy required check, the Docker push skipped as on PRs."""
+    *ci_checks, docker = ci_baseline.LEGACY_CHECKS
+    ci_jobs = [
+        job(name, 0, 5, 100, "failure" if name == failing else "success")
+        for name in ci_checks
+    ]
+    return six_workflows(sha, ci_jobs=ci_jobs) + [
+        run("Docker unstable", sha, 0, [job(docker, 0, None, 0, "skipped")])
+    ]
+
+
 def test_report_fails_on_a_false_green(tmp_path: Path):
-    snap = snapshot(
-        six_workflows("a", ci_jobs=[job("Lint package", 0, 5, 100, "failure")])
-    )
+    snap = snapshot(legacy_runs("a", failing="Lint package"))
     snap["gate"] = {"a": gate_status("success")}
     path = tmp_path / "snap.json"
     path.write_text(json.dumps(snap))
@@ -1102,6 +1112,32 @@ def test_report_fails_on_a_false_green(tmp_path: Path):
     assert ci_baseline.main(["report", str(path), "--fail-on-false-green", at(0)]) == 1
     # A miss reported on an earlier day fails that day's run only
     assert ci_baseline.main(["report", str(path), "--fail-on-false-green", at(1)]) == 0
+
+
+def test_a_false_green_is_found_once_the_gate_is_the_required_check(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+):
+    """
+    GIVEN a snapshot collected when branch protection requires only the gate and the Docker push
+    WHEN a legacy check is red on a revision the gate passed
+    THEN the report still flags it, and times the legacy checks as before the switch
+    """
+    snap = snapshot(
+        legacy_runs("a", failing="Lint package") + legacy_runs("b"),
+        required=(
+            ci_baseline.GATE_CONTEXT,
+            "Push Docker image to Docker Hub and GitHub Packages",
+        ),
+    )
+    snap["gate"] = {"a": gate_status("success"), "b": gate_status("success")}
+    path = tmp_path / "snap.json"
+    path.write_text(json.dumps(snap))
+
+    assert ci_baseline.main(["report", str(path), "--fail-on-false-green", at(0)]) == 1
+    assert "gate green, legacy red 1 (target 0)" in capsys.readouterr().out
+    revs = tmp_path / "revs.json"
+    ci_baseline.main(["report", str(path), "--json", str(revs)])
+    assert [r["required_s"] for r in json.loads(revs.read_text())] == [100, 100]
 
 
 def test_snapshots_come_only_from_the_monitor_runs_on_main():

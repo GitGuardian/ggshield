@@ -40,6 +40,19 @@ RETRIES = 5
 FAILURES = ("failure", "timed_out")
 # The commit status of the candidate gate (ci_gate.py), in shadow mode
 GATE_CONTEXT = "CI passed"
+# The required checks the gate replaces. Branch protection requires the gate itself, so the
+# report compares the gate with this fixed set, and snapshots of any day time the same checks.
+LEGACY_CHECKS = (
+    "Lint package",
+    "Build and Test (windows-2022, 3.9)",
+    "Test GitHub action for `secret scan`",
+    "check-changelog",
+    "Build and Test (ubuntu-22.04, 3.9)",
+    "Build and Test (ubuntu-22.04, 3.10)",
+    "Build and Test (ubuntu-22.04, 3.11)",
+    "Build and Test (ubuntu-22.04, 3.12)",
+    "Push Docker image to Docker Hub and GitHub Packages",
+)
 PLANNER = "scripts/ci/plan_checks.py"
 MONITOR = ".github/workflows/ci-monitor.yml"
 # A rise above this fraction over the baseline window is a regression
@@ -597,7 +610,7 @@ def revisions(snapshot: Dict[str, Any]) -> List[Dict[str, Any]]:
             }
             # A required check that never reported blocks the merge: no number, never a faster one.
             if required and required <= names:
-                # None when only a reporting workflow's skipped job is left to time
+                # None when every required job was skipped
                 rev["required_s"] = max(
                     (
                         seconds(t0, j["completed_at"])
@@ -1147,6 +1160,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         print("Regressions: insufficient data, no snapshot")
         return 0
     snapshot = merge(snapshots)
+    snapshot["required_checks"] = list(LEGACY_CHECKS)
     if args.command == "regressions":
         # Whole revisions, built before the cut: a revision's runs can span the boundary.
         revs = revisions(snapshot)

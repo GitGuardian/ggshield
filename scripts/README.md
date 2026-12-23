@@ -115,10 +115,13 @@ scripts/ci/ci_baseline.py report snapshots/*/*.json --git-dir . --min-sample 10
 The report step fails when the gate is green on a revision of the previous day that the legacy
 checks block, so each miss fails one run. That miss keeps the legacy checks authoritative: compare
 the two on the listed revision, fix the planner or the gate, and add a test for the case before
-going on with the rollout. The comparison step fails each day while a group stays more than 20%
-slower or costlier than the 7 days before or than the 23 days before them, so an unfixed regression
-fails it for about two weeks: find the change that slowed it from the runs of that group, and fix or
-revert it.
+going on with the rollout. The legacy checks are the nine required checks the gate replaces
+(`LEGACY_CHECKS` in `ci_baseline.py`), pinned rather than read from branch protection: protection
+requires the gate itself, and a fixed set keeps snapshots of every day comparable, for the false
+green check and for the required checks times. The comparison step fails each day while a group
+stays more than 20% slower or costlier than the 7 days before or than the 23 days before them, so an
+unfixed regression fails it for about two weeks: find the change that slowed it from the runs of
+that group, and fix or revert it.
 
 Its tests run with the unit tests: `uv run pytest tests/unit/scripts/test_ci_baseline.py`.
 
