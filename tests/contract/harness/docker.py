@@ -25,9 +25,10 @@ registry.
 `secret scan docker-archive` is given `{{tmp}}/images/<name>.tar` directly: its
 tests need no docker, and run everywhere.
 
-The tests of `secret scan docker` need a daemon that runs Linux containers: they are skipped
-elsewhere (macOS and Windows CI runners). A sandboxed HOME hides the docker
-context of the developer, so the daemon's address is passed in DOCKER_HOST.
+The tests of `secret scan docker` need a daemon that runs Linux containers:
+they are skipped elsewhere (macOS and Windows CI runners). A sandboxed HOME
+hides the docker context of the developer, so the daemon's address is passed
+in DOCKER_HOST.
 """
 
 from __future__ import annotations
