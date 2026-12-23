@@ -27,8 +27,9 @@ import plan_checks as pc
 
 CONTEXT = "CI passed"
 PASS, FAIL, PENDING = "pass", "fail", "pending"
-# The label each workflow reads from its event: a change newer than its latest run is pending.
-# Labels set with a GITHUB_TOKEN start no workflow, so their changes do not count.
+# The label each workflow reads from its event, which can only let its check pass: a change
+# newer than its latest run is pending. Labels set with a GITHUB_TOKEN start no workflow, so
+# their changes do not count.
 LABEL_WORKFLOWS = {"changelog-check.yml": "skip-changelog"}
 TOKEN_BOT = "github-actions[bot]"
 # Skipped by ci.yml when the GGSHIELD_CI_DISPATCHER repository variable is `source`.
@@ -94,10 +95,15 @@ def workflow_of(run: dict) -> str:
 
 
 def latest_runs(snapshot: dict, workflows: set) -> Dict[str, dict]:
-    """The newest pull_request run of each workflow for this head and head repository."""
+    """The newest pull_request run of each workflow for this head and head repository.
+
+    Label events in the same second can make the concurrency group of a label workflow keep
+    an older run and cancel the newest: there the newest run not cancelled counts, with the
+    newest run in `superseded_by` when that one is newer.
+    """
     pr = snapshot["pull_request"]
     head_repo = (pr["head"].get("repo") or {}).get("full_name")
-    latest: Dict[str, dict] = {}
+    candidates: Dict[str, List[dict]] = {}
     for run in snapshot["runs"]:
         workflow = workflow_of(run)
         if (
@@ -107,8 +113,16 @@ def latest_runs(snapshot: dict, workflows: set) -> Dict[str, dict]:
             or (run.get("head_repository") or {}).get("full_name") != head_repo
         ):
             continue
-        if workflow not in latest or run["run_number"] > latest[workflow]["run_number"]:
-            latest[workflow] = run
+        candidates.setdefault(workflow, []).append(run)
+    latest: Dict[str, dict] = {}
+    for workflow, runs in candidates.items():
+        newest = max(runs, key=lambda r: r["run_number"])
+        kept = newest
+        if workflow in LABEL_WORKFLOWS:
+            kept = max(
+                runs, key=lambda r: (r["conclusion"] != "cancelled", r["run_number"])
+            )
+        latest[workflow] = kept if kept is newest else dict(kept, superseded_by=newest)
     return latest
 
 
@@ -280,17 +294,34 @@ def evaluate(plan: dict, snapshot: dict) -> dict:
             ),
             default=None,
         )
-        if (
-            workflow in runs
-            and last_label
-            and last_label > runs[workflow]["created_at"]
-        ):
+        run = runs.get(workflow)
+        if not run or not last_label:
+            continue
+        newest = run.get("superseded_by") or run
+        if last_label > newest["created_at"]:
             entries.append(
                 _entry(
                     workflow,
                     "run",
                     PENDING,
                     f"labels changed at {last_label}, after its latest run",
+                )
+            )
+            continue
+        # The kept run may have seen older labels than the cancelled newest one. Only the
+        # label on the pull request now and a passing kept run make that harmless; else
+        # re-running the cancelled run, which keeps the newest labels, settles it.
+        current = {x["name"] for x in pr.get("labels") or []}
+        failed = run["status"] == "completed" and run["conclusion"] != "success"
+        if newest is not run and (label not in current or failed):
+            entries.append(
+                _entry(
+                    workflow,
+                    "run",
+                    FAIL,
+                    f"run #{newest['run_number']} was cancelled and may have seen newer"
+                    f" labels than run #{run['run_number']}: re-run it",
+                    newest["html_url"],
                 )
             )
 

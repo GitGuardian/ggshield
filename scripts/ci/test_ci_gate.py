@@ -270,6 +270,148 @@ def test_superseding_run_in_progress_is_pending():
     assert gate.evaluate(plan(LINT), snap)["state"] == "pending"
 
 
+def same_second_changelog_runs(kept="success", labels=("skip-changelog", "rust")):
+    """Head 6add75fc of PR 1857: three label events, the middle run kept."""
+    runs = [
+        run(
+            "changelog-check.yml",
+            5841,
+            number=5841,
+            conclusion="cancelled",
+            created="2026-12-22T14:59:16Z",
+        ),
+        run(
+            "changelog-check.yml",
+            5842,
+            number=5842,
+            conclusion=kept,
+            created="2026-12-22T14:59:17Z",
+        ),
+        run(
+            "changelog-check.yml",
+            5843,
+            number=5843,
+            conclusion="cancelled",
+            created="2026-12-22T14:59:17Z",
+        ),
+    ]
+    events = [
+        {
+            "event": "labeled",
+            "label": "skip-changelog",
+            "actor": "someone",
+            "created_at": "2026-12-22T14:59:11Z",
+        },
+        {
+            "event": "labeled",
+            "label": "rust",
+            "actor": "someone",
+            "created_at": "2026-12-22T14:59:12Z",
+        },
+    ]
+    return snapshot(
+        runs,
+        {5841: [], 5842: [job("check-changelog", kept)], 5843: []},
+        pr=pull_request(labels=labels),
+        label_events=events,
+    )
+
+
+@pytest.mark.parametrize(
+    "kept, state", [("success", "success"), ("failure", "failure")]
+)
+def test_the_run_a_concurrency_group_kept_counts_not_a_newer_cancelled_one(kept, state):
+    result = gate.evaluate(plan(CHANGELOG), same_second_changelog_runs(kept))
+    assert result["state"] == state
+    assert result["runs"]["changelog-check.yml"]["run_number"] == 5842
+
+
+def test_every_run_cancelled_fails_on_the_newest():
+    snap = same_second_changelog_runs("cancelled")
+    snap["jobs"]["5842"] = [job("check-changelog", "cancelled")]
+    result = gate.evaluate(plan(CHANGELOG), snap)
+    assert result["state"] == "failure"
+    assert result["runs"]["changelog-check.yml"]["run_number"] == 5843
+
+
+@pytest.mark.parametrize(
+    "status, conclusion, state",
+    [("in_progress", None, "pending"), ("completed", "failure", "failure")],
+)
+def test_rerun_of_the_cancelled_newest_run_counts(status, conclusion, state):
+    snap = same_second_changelog_runs()
+    rerun = snap["runs"][2]
+    rerun.update(status=status, conclusion=conclusion, run_attempt=2)
+    snap["jobs"]["5843"] = [job("check-changelog", conclusion, status)]
+    result = gate.evaluate(plan(CHANGELOG), snap)
+    assert result["state"] == state
+    assert result["runs"]["changelog-check.yml"]["run_attempt"] == 2
+
+
+def test_kept_run_may_have_seen_a_removed_skip_label():
+    # Labeled then unlabeled in the same second: the kept run may have seen the label.
+    snap = same_second_changelog_runs(labels=("rust",))
+    snap["label_events"].append(
+        {
+            "event": "unlabeled",
+            "label": "skip-changelog",
+            "actor": "someone",
+            "created_at": "2026-12-22T14:59:12Z",
+        }
+    )
+    result = gate.evaluate(plan(CHANGELOG), snap)
+    assert result["state"] == "failure"
+    entry = [e for e in result["entries"] if e["id"] == "changelog-check.yml"][0]
+    assert "run #5843 was cancelled" in entry["why"]
+    assert entry["url"] == "https://example.invalid/runs/5843"
+
+
+def test_kept_run_that_failed_points_to_the_cancelled_run():
+    # The kept run may have missed the label that the cancelled newest run saw.
+    snap = same_second_changelog_runs("failure")
+    result = gate.evaluate(plan(CHANGELOG), snap)
+    assert result["state"] == "failure"
+    entry = [e for e in result["entries"] if e["id"] == "changelog-check.yml"][0]
+    assert entry["url"] == "https://example.invalid/runs/5843"
+
+
+def test_kept_run_without_skip_label_changes_passes():
+    snap = same_second_changelog_runs(labels=("rust",))
+    snap["label_events"] = snap["label_events"][1:]
+    assert gate.evaluate(plan(CHANGELOG), snap)["state"] == "success"
+
+
+@pytest.mark.parametrize(
+    "labels, state", [(("skip-changelog",), "success"), ((), "failure")]
+)
+def test_label_change_seen_only_by_the_cancelled_run_does_not_wait(labels, state):
+    # No run follows the label change: the cancelled newest run already reacted to it.
+    snap = same_second_changelog_runs(labels=labels)
+    snap["runs"][1]["created_at"] = "2026-12-22T14:59:10Z"
+    assert gate.evaluate(plan(CHANGELOG), snap)["state"] == state
+
+
+def test_label_change_after_the_cancelled_run_waits():
+    snap = same_second_changelog_runs()
+    snap["label_events"][0]["created_at"] = "2026-12-22T14:59:18Z"
+    result = gate.evaluate(plan(CHANGELOG), snap)
+    assert result["state"] == "pending"
+    assert "labels changed" in results(result)["changelog-check.yml"][1]
+
+
+def test_cancelled_newest_run_of_other_workflows_still_fails():
+    snap = snapshot(
+        [
+            run("ci.yml", 10, number=1),
+            run("ci.yml", 11, number=2, conclusion="cancelled"),
+        ],
+        {10: [job("Lint package")], 11: [job("Lint package", "cancelled")]},
+    )
+    result = gate.evaluate(plan(LINT), snap)
+    assert result["state"] == "failure"
+    assert result["runs"]["ci.yml"]["run_number"] == 2
+
+
 @pytest.mark.parametrize(
     "other",
     [
