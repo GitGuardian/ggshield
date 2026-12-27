@@ -564,6 +564,64 @@ class TestInstallHooks:
             assert key in config["hooks"]
 
     @patch("ggshield.verticals.ai.installation.get_user_home_dir")
+    def test_install_claude_global_block_policy_sets_on_failure(
+        self, mock_home: Any, tmp_path: Path
+    ):
+        """Claude Code hooks block if ggshield cannot start when policy is block."""
+        mock_home.return_value = tmp_path
+        code = install_hooks("claude-code", mode="global", failure_policy="block")
+        assert code == 0
+
+        settings_path = tmp_path / ".claude" / "settings.json"
+        config = json.loads(settings_path.read_text())
+        for key in ("PreToolUse", "PostToolUse", "UserPromptSubmit"):
+            for entry in config["hooks"][key]:
+                for hook in entry["hooks"]:
+                    assert hook["onFailure"] == "block"
+
+    @patch("ggshield.verticals.ai.installation.get_user_home_dir")
+    def test_install_claude_global_default_policy_omits_on_failure(
+        self, mock_home: Any, tmp_path: Path
+    ):
+        mock_home.return_value = tmp_path
+        assert install_hooks("claude-code", mode="global") == 0
+
+        config = json.loads((tmp_path / ".claude" / "settings.json").read_text())
+        hooks = [
+            hook
+            for entries in config["hooks"].values()
+            for entry in entries
+            for hook in entry["hooks"]
+        ]
+        assert hooks
+        assert all("onFailure" not in hook for hook in hooks)
+
+    @patch("ggshield.verticals.ai.installation.get_user_home_dir")
+    def test_install_claude_global_block_policy_updates_existing_hook(
+        self, mock_home: Any, tmp_path: Path
+    ):
+        mock_home.return_value = tmp_path
+        assert install_hooks("claude-code", mode="global") == 0
+
+        settings_path = tmp_path / ".claude" / "settings.json"
+        config = json.loads(settings_path.read_text())
+        hooks = [
+            hook
+            for entries in config["hooks"].values()
+            for entry in entries
+            for hook in entry["hooks"]
+        ]
+        assert hooks
+        assert all("onFailure" not in hook for hook in hooks)
+
+        assert install_hooks("claude-code", mode="global", failure_policy="block") == 0
+        config = json.loads(settings_path.read_text())
+        for key in ("PreToolUse", "PostToolUse", "UserPromptSubmit"):
+            for entry in config["hooks"][key]:
+                for hook in entry["hooks"]:
+                    assert hook["onFailure"] == "block"
+
+    @patch("ggshield.verticals.ai.installation.get_user_home_dir")
     def test_install_copilot_global(self, mock_home: Any, tmp_path: Path):
         """Install Copilot hooks globally."""
         mock_home.return_value = tmp_path

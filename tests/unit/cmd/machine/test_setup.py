@@ -203,7 +203,9 @@ class TestMachineSetupCommand:
         )
 
         assert_invoke_ok(result)
-        mock_install.assert_called_once_with(only=(), exclude=())
+        mock_install.assert_called_once_with(
+            only=(), exclude=(), failure_policy="allow"
+        )
         mock_preflight.assert_called_once()
 
     @patch("ggshield.cmd.machine.setup.check_ai_hook_authentication")
@@ -242,7 +244,9 @@ class TestMachineSetupCommand:
         )
 
         assert_invoke_ok(result)
-        mock_install.assert_called_once_with(only=("claude-code",), exclude=())
+        mock_install.assert_called_once_with(
+            only=("claude-code",), exclude=(), failure_policy="allow"
+        )
 
     @patch("ggshield.cmd.machine.setup.check_ai_hook_authentication")
     @patch("ggshield.cmd.machine.setup.install_all_agent_hooks")

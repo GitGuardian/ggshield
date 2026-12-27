@@ -255,6 +255,15 @@ class Claude(Agent):
             return first, first + limit - 1
         return None if first == 1 else (first, None)
 
+    def settings_template_for_policy(self, failure_policy: str) -> Dict[str, Any]:
+        template = self.settings_template
+        if failure_policy == "block":
+            for entries in template["hooks"].values():
+                for entry in entries:
+                    for hook in entry["hooks"]:
+                        hook["onFailure"] = "block"
+        return template
+
     def settings_path(self, mode: Literal["local", "global"]) -> Path:
         return Path(".claude") / "settings.json"
 

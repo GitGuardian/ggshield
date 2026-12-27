@@ -431,6 +431,10 @@ class Agent(ABC):
             }
         }
 
+    def settings_template_for_policy(self, failure_policy: str) -> Dict[str, Any]:
+        """Return the settings template adjusted for the AI hook failure policy."""
+        return self.settings_template
+
     def settings_locate(
         self, candidates: List[Dict[str, Any]], template: Dict[str, Any]
     ) -> Optional[Dict[str, Any]]:
