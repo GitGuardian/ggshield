@@ -233,7 +233,10 @@ def _quote_executable(path: str) -> str:
 
 
 def install_hooks(
-    name: str, mode: Literal["local", "global"], force: bool = False
+    name: str,
+    mode: Literal["local", "global"],
+    force: bool = False,
+    failure_policy: str = "allow",
 ) -> int:
     """Install the hooks for the AI hook.
 
@@ -241,6 +244,7 @@ def install_hooks(
         name: Name of the AI coding tool
         mode: Mode of the hook installation
         force: Whether to force the installation
+        failure_policy: Effective AI hook failure policy ("allow" or "block")
 
     Returns an error code (0 on success, 1 on failure)
     """
@@ -256,7 +260,7 @@ def install_hooks(
         mark_configured(name)
         return 0
 
-    result = build_hook_config(name, mode, force)
+    result = build_hook_config(name, mode, force, failure_policy=failure_policy)
     settings_path = result.settings_path
     new_config = result.new_config
     stats = result.stats
@@ -307,6 +311,7 @@ def build_hook_config(
     mode: Literal["local", "global"],
     force: bool = False,
     settings_path: Optional[Path] = None,
+    failure_policy: str = "allow",
 ) -> BuildConfigResult:
     """Build the hook configuration for the AI hook.
 
@@ -315,6 +320,7 @@ def build_hook_config(
         mode: Mode of the hook installation
         settings_path: Another file to fill, such as the agent's managed settings;
             a .toml one is read as TOML
+        failure_policy: Effective AI hook failure policy ("allow" or "block")
 
     Returns the updated hook configuration and statistics
     """
@@ -377,7 +383,7 @@ def build_hook_config(
     try:
         stats = _fill_dict(
             config=existing_config,
-            template=agent.settings_template,
+            template=agent.settings_template_for_policy(failure_policy),
             command=command,
             overwrite=force,
             stats=stats,
@@ -853,6 +859,7 @@ def install_all_agent_hooks(
     only: Sequence[str] = (),
     exclude: Sequence[str] = (),
     force: bool = False,
+    failure_policy: str = "allow",
 ) -> SetupSummary:
     """Install the ggshield AI hook for every selected agent (user/global scope).
 
@@ -885,7 +892,15 @@ def install_all_agent_hooks(
 
     summary = SetupSummary()
     for agent in agents:
-        if install_hooks(name=agent.name, mode="global", force=force) != 0:
+        if (
+            install_hooks(
+                name=agent.name,
+                mode="global",
+                force=force,
+                failure_policy=failure_policy,
+            )
+            != 0
+        ):
             summary.failed += 1
             continue
         summary.configured += 1

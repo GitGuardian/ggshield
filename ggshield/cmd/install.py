@@ -14,6 +14,7 @@ from ggshield.core import ui
 from ggshield.core.dirs import get_data_dir, get_system_data_dir
 from ggshield.core.errors import UnexpectedError
 from ggshield.utils.git_shell import GitError, check_git_dir, get_git_root, git
+from ggshield.verticals.ai.hooks import resolve_ai_hook_failure_policy
 from ggshield.verticals.ai.installation import (
     AGENTS,
     check_ai_hook_authentication,
@@ -133,9 +134,15 @@ def install_cmd(
             "`ggshield machine setup` to configure the ggshield AI hook for "
             "every detected assistant at once."
         )
-        returncode = install_hooks(name=hook_type, mode=mode, force=force)
+        config = ContextObj.get(ctx).config
+        failure_policy = resolve_ai_hook_failure_policy(
+            config.user_config.secret.ai_hook_failure_policy
+        )
+        returncode = install_hooks(
+            name=hook_type, mode=mode, force=force, failure_policy=failure_policy
+        )
         if returncode == 0:
-            check_ai_hook_authentication(ContextObj.get(ctx).config)
+            check_ai_hook_authentication(config)
         return returncode
 
     return_code = (

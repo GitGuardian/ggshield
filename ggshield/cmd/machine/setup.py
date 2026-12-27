@@ -43,6 +43,7 @@ from ggshield.core.plugin.loader import PluginLoader, enable_installed_plugin
 from ggshield.utils.git_shell import git, git_unavailable_reason
 from ggshield.utils.os import is_root, run_as_user
 from ggshield.verticals.ai.agents import AGENTS
+from ggshield.verticals.ai.hooks import resolve_ai_hook_failure_policy
 from ggshield.verticals.ai.installation import (
     check_ai_hook_authentication,
     hook_executable,
@@ -192,11 +193,19 @@ def _setup_ai_hooks(
     click.echo(click.style("AI hooks", bold=True))
     if is_root():
         return _setup_ai_hooks_for_each_user(agents, exclude_agents, agent_reports)
-    summary = install_all_agent_hooks(only=agents, exclude=exclude_agents)
+    config = ContextObj.get(ctx).config
+    failure_policy = resolve_ai_hook_failure_policy(
+        config.user_config.secret.ai_hook_failure_policy
+    )
+    summary = install_all_agent_hooks(
+        only=agents,
+        exclude=exclude_agents,
+        failure_policy=failure_policy,
+    )
     agent_reports[_get_username()] = summary.agents
     # Run the auth preflight once, and only if we actually configured something.
     if summary.configured and not summary.failed:
-        check_ai_hook_authentication(ContextObj.get(ctx).config)
+        check_ai_hook_authentication(config)
         _warm_notifier()
     return summary.failed == 0
 
