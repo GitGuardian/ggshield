@@ -117,6 +117,9 @@ class UserConfig(FilteredConfig):
     # Registration by `machine setup` and the hostname on hook scans. Can also be
     # turned off with the GGSHIELD_NO_ENDPOINT_REGISTRATION environment variable.
     endpoint_registration: bool = True
+    # Whether to check for a newer ggshield release after a command finishes.
+    # The --check-for-updates/--no-check-for-updates options override this.
+    check_for_updates: bool = True
 
     # If we hit any deprecated syntax when loading a configuration file, we do not
     # display them directly, otherwise the messages would also be shown when running
