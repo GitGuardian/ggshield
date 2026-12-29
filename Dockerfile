@@ -15,7 +15,7 @@
 # Pinned by digest as well as by tag, since a tag can be moved to a different commit.
 FROM ghcr.io/astral-sh/uv:0.14.0@sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f AS uv
 
-FROM rust:1.100.1-slim-trixie@sha256:391b75c3f92c9be38199a8c5b93a4e05394f1b33e288aac99f327706f918a578 AS rust
+FROM rust:1.100.1-slim-trixie@sha256:ad7ede69a91f2774ba938f9beeb7971568f056854f269b7be7b27cfb4d72062e AS rust
 
 # Debian version explicitly specified: should remain the same for the rust
 # and the build layers, to avoid compatibility issues with glibc.
