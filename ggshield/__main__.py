@@ -111,6 +111,10 @@ def cli(
     # Apply instance from command line
     if instance:
         ctx_obj.config.cmdline_instance_name = instance
+    # The config file sets the default; the command-line option overrides it.
+    # Commands where nobody can read the message (pre-receive) still turn the
+    # default off for themselves.
+    ctx_obj.check_for_updates_default = user_config.check_for_updates
 
     if check_for_updates is not None:
         ctx_obj.check_for_updates = check_for_updates
