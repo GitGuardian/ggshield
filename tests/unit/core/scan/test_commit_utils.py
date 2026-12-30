@@ -121,6 +121,12 @@ def test_patch_file_info_from_string(
 +world
 """,
         ),
+        (
+            "@@@ -1,1 -1,1 +1,5 @@@\n- baz\n -bar\n"
+            "++form\ffeed\n++line\u2028- separator\n++crlf\r\n++end\n",
+            "@@ -1,1 +1,5 @@\n-baz\n"
+            "+form\ffeed\n+line\u2028- separator\n+crlf\n+end",
+        ),
     ],
 )
 def test_convert_multi_parent_diff(diff: str, expected: str):
@@ -129,8 +135,8 @@ def test_convert_multi_parent_diff(diff: str, expected: str):
     WHEN convert_multi_parent_diff() is called on it
     THEN it returns the expected result
     """
-    diff = diff.strip()
-    expected = expected.strip()
+    diff = diff.lstrip("\n")
+    expected = expected.strip("\n")
     result = convert_multi_parent_diff(diff)
     assert result == expected
 

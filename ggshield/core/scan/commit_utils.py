@@ -351,7 +351,11 @@ def convert_multi_parent_diff(content: str) -> str:
     ggshield output handlers currently do not work with multi-parent diffs, so convert
     them into single-parent diffs
     """
-    lines = content.splitlines()
+    # Split on "\n" only, like git does: str.splitlines() also splits on characters like
+    # form feeds, and the rest of the line would then lose its first characters.
+    lines = re.split(r"\r?\n", content)
+    if not lines[-1]:
+        lines.pop()
 
     # Process header
     hunk_header, parent_count = process_multi_parent_hunk_header(lines.pop(0))
