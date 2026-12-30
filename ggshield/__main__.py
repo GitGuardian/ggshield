@@ -2,6 +2,7 @@
 import logging
 import multiprocessing
 import os
+import stat
 import sys
 from io import TextIOWrapper
 from pathlib import Path
@@ -144,12 +145,25 @@ def _warn_about_repository_settings(config: Config) -> None:
         )
 
 
+def _stdout_is_regular_file() -> bool:
+    """Return True if stdout is redirected to a regular file.
+
+    CI systems capture output through a pipe, which they render with colors,
+    while a regular file is read back as plain text, where ANSI codes only
+    get in the way.
+    """
+    try:
+        return stat.S_ISREG(os.fstat(sys.stdout.fileno()).st_mode)
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
 def _set_color(ctx: click.Context):
     """
     Helper function to override the default click default output color setting.
         If NO_COLOR is set, we disable color output (see https://no-color.org/).
     If we are in a CI environment, certain variables are set, and we enable colors for
-    the logs.
+    the logs, unless the output is redirected to a file.
     """
     ci_env_vars = [
         "CI",  # Often set to indicate a generic CI environment
@@ -164,10 +178,10 @@ def _set_color(ctx: click.Context):
         "BUILD_BUILDID",  # Azure Pipelines
     ]
 
-    if os.getenv("NO_COLOR"):
+    if "NO_COLOR" in os.environ:
         ctx.color = False
     elif any(os.getenv(env) for env in ci_env_vars):
-        ctx.color = True
+        ctx.color = not _stdout_is_regular_file()
 
 
 def _display_deprecation_message(cfg: Config) -> None:
