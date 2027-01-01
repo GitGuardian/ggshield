@@ -157,6 +157,8 @@ def test_hmsl_decrypt_no_location_returned(
     [
         pytest.param("foo\n", id="no-separator"),
         pytest.param("not-a-hash:foo\n", id="invalid-hash"),
+        pytest.param(f"{hash_string('bar')[:40]}\n", id="truncated-hash"),
+        pytest.param(f"{hash_string('bar')[:40]}:bar\n", id="truncated-hash-with-name"),
     ],
 )
 def test_hmsl_decrypt_invalid_mapping(
