@@ -157,6 +157,8 @@ def test_hmsl_decrypt_no_location_returned(
     [
         pytest.param("foo\n", id="no-separator"),
         pytest.param("not-a-hash:foo\n", id="invalid-hash"),
+        pytest.param(f"{hash_string('bar')[:40]}\n", id="truncated-hash"),
+        pytest.param(f"{hash_string('bar')[:40]}:bar\n", id="truncated-hash-with-name"),
     ],
 )
 def test_hmsl_decrypt_invalid_mapping(
@@ -230,3 +232,24 @@ def test_hmsl_decrypt_invalid_payload(
     assert_invoke_exited_with(result, ExitCode.UNEXPECTED_ERROR)
     assert result.exception is None or isinstance(result.exception, SystemExit)
     assert "Invalid payload on line 2 of input file." in result.output
+
+
+def test_hmsl_decrypt_mapping_without_names(
+    cli_fs_runner: CliRunner, tmp_path: Path
+) -> None:
+    """
+    GIVEN a mapping file written by `fingerprint --naming-strategy none`
+    WHEN running the decrypt command
+    THEN the secrets are decrypted and named by their hash
+    """
+    mapping_path = tmp_path / "mapping.txt"
+    mapping_path.write_text(f"{hash_string('foo')}\n")
+    results_path = tmp_path / "results.txt"
+    results_path.write_text(RESULTS_CONTENT)
+
+    result = cli_fs_runner.invoke(
+        cli, ["hmsl", "decrypt", "-m", str(mapping_path), str(results_path)]
+    )
+    assert_invoke_ok(result)
+    assert result.output.count("> Secret ") == 1
+    assert f'Secret name: "{hash_string("foo")}"' in result.output
