@@ -151,7 +151,7 @@ def test_urljoin_empty_segment_is_skipped():
 
 def test_urljoin_strips_duplicate_slashes_between_segments():
     """
-    GIVEN intermediate path segments with trailing slashes
+    GIVEN path segments with leading or trailing slashes
     WHEN urljoin() is called
     THEN segments are joined with a single slash
     """
@@ -163,3 +163,5 @@ def test_urljoin_strips_duplicate_slashes_between_segments():
         urljoin("http://somesite.com/path1/", "/path2/", "/path3")
         == "http://somesite.com/path1/path2/path3"
     )
+    assert urljoin("http://a.com/p", "x/", "//y") == "http://a.com/p/x/y"
+    assert urljoin("http://a.com/p", "/") == "http://a.com/p/"
