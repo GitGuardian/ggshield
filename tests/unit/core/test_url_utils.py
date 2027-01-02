@@ -15,6 +15,11 @@ from ggshield.core.url_utils import (
         ["https://api.gitguardian.com", "https://dashboard.gitguardian.com"],
         ["https://api.gitguardian.com/", "https://dashboard.gitguardian.com"],
         ["https://api.gitguardian.com/v1", "https://dashboard.gitguardian.com"],
+        # Several trailing slashes, before or after /v1
+        ["https://api.gitguardian.com//", "https://dashboard.gitguardian.com"],
+        ["https://api.gitguardian.com/v1///", "https://dashboard.gitguardian.com"],
+        ["https://api.gitguardian.com//v1/", "https://dashboard.gitguardian.com"],
+        ["https://example.com/exposed//v1//", "https://example.com"],
         [
             "https://api.gitguardian.com/?foo=bar",
             "https://dashboard.gitguardian.com?foo=bar",
@@ -55,6 +60,7 @@ def test_api_to_dashboard_url(api_url, dashboard_url):
     [
         ["https://dashboard.gitguardian.com", "https://api.gitguardian.com"],
         ["https://dashboard.gitguardian.com/", "https://api.gitguardian.com"],
+        ["https://dashboard.gitguardian.com///", "https://api.gitguardian.com"],
         [
             "https://dashboard.gitguardian.com/?foo=bar",
             "https://api.gitguardian.com?foo=bar",
