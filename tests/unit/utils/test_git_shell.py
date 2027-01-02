@@ -13,6 +13,7 @@ import pytest
 from ggshield.core.tar_utils import tar_from_ref_and_filepaths
 from ggshield.utils import git_shell
 from ggshield.utils.git_shell import (
+    GitError,
     GitExecutableNotFound,
     GitTooOldError,
     InvalidGitRefError,
@@ -784,6 +785,7 @@ def test_get_default_branch_passes_remote_after_end_of_options(tmp_path):
 def test_get_default_branch_without_remote(tmp_path):
     # GIVEN a repository without a remote
     local_repository = Repository.create(tmp_path / "remote", initial_branch="foo")
+    local_repository.create_commit()
     local_repository.git("config", "--local", "init.defaultBranch", "foo")
 
     # WHEN getting the default branch
@@ -791,6 +793,70 @@ def test_get_default_branch_without_remote(tmp_path):
 
     # THEN the default branch is the initial branch
     assert default_branch == "foo"
+
+
+def test_get_default_branch_without_remote_from_user_git_config(tmp_path, monkeypatch):
+    """
+    GIVEN a repository without a remote
+    AND a user git config which sets init.defaultBranch
+    WHEN getting the default branch
+    THEN it is the one of the user git config
+    """
+    local_repository = Repository.create(tmp_path / "repo", initial_branch="foo")
+    local_repository.create_commit()
+    user_git_config = tmp_path / "gitconfig"
+    user_git_config.write_text("[init]\n\tdefaultBranch = foo\n")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(user_git_config))
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+
+    default_branch = get_default_branch(local_repository.path)
+
+    assert default_branch == "foo"
+
+
+def test_get_default_branch_without_remote_nor_init_default_branch(
+    tmp_path, monkeypatch
+):
+    """
+    GIVEN a repository without a remote
+    AND no git config setting init.defaultBranch
+    WHEN getting the default branch
+    THEN it is `master`, the name git gives to the first branch in this case
+    """
+    local_repository = Repository.create(tmp_path / "repo", initial_branch="master")
+    local_repository.create_commit()
+    user_git_config = tmp_path / "gitconfig"
+    user_git_config.touch()
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(user_git_config))
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+
+    default_branch = get_default_branch(local_repository.path)
+
+    assert default_branch == "master"
+
+
+@pytest.mark.parametrize(
+    ("user_config", "guessed_branch"),
+    (("", "master"), ("[init]\n\tdefaultBranch = foo\n", "foo")),
+)
+def test_get_default_branch_without_remote_missing_branch(
+    tmp_path, monkeypatch, user_config, guessed_branch
+):
+    """
+    GIVEN a repository without a remote, whose only branch is `main`
+    AND a user git config which leads to another default branch
+    WHEN getting the default branch
+    THEN it fails instead of returning a branch which does not exist
+    """
+    local_repository = Repository.create(tmp_path / "repo", initial_branch="main")
+    local_repository.create_commit()
+    user_git_config = tmp_path / "gitconfig"
+    user_git_config.write_text(user_config)
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(user_git_config))
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+
+    with pytest.raises(GitError, match=f"branch '{guessed_branch}' does not exist"):
+        get_default_branch(local_repository.path)
 
 
 def test_git_ls_unstaged(tmp_path):

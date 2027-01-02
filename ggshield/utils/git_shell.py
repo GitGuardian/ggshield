@@ -572,7 +572,10 @@ def get_default_branch(wd: Optional[Union[str, Path]] = None) -> str:
     Return the default branch of the repository.
 
     Try to get the default branch from a remote, either origin or the first remote,
-    otherwise return the config init.defaultBranch.
+    otherwise return the config init.defaultBranch, or `master` if it is not set.
+
+    Raise GitError if the branch guessed without a remote does not exist: a commit
+    range based on it would be empty, and nothing would be scanned.
     """
     if not wd:
         wd = Path.cwd()
@@ -595,7 +598,20 @@ def get_default_branch(wd: Optional[Union[str, Path]] = None) -> str:
                 break
 
     if default_branch is None:
-        return git(["config", "init.defaultBranch"], cwd=wd).strip()
+        # init.defaultBranch is usually set in the user git config, so read it. When
+        # it is not set, `git config` fails, and git names the first branch `master`.
+        init_default_branch = git(
+            ["config", "init.defaultBranch"],
+            cwd=wd,
+            check=False,
+            ignore_git_config=False,
+        ).strip()
+        default_branch = init_default_branch or "master"
+        if not is_valid_git_commit_ref(default_branch, wd=wd):
+            raise GitError(
+                f"Cannot determine the default branch: branch '{default_branch}' does"
+                " not exist. Add a remote or set init.defaultBranch."
+            )
 
     return default_branch
 
