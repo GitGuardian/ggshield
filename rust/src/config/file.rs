@@ -12,7 +12,7 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_yaml_ng::{Error as YamlError, Mapping, Value, from_str, from_value, to_string};
 
-use crate::config::{ConfigError, WrittenApiUrl};
+use crate::config::{ConfigError, WrittenApiUrl, yaml_bool};
 use crate::error::Error;
 
 const FILE_NAMES: [&str; 3] = [".gitguardian", ".gitguardian.yml", ".gitguardian.yaml"];
@@ -147,7 +147,13 @@ impl ConfigFile {
     }
 
     pub fn flag(&self, key: &str) -> Option<bool> {
-        self.get(key)?.as_bool()
+        match self.get(key)? {
+            Value::Bool(flag) => Some(*flag),
+            // YAML 1.1 boolean words, which the Python version reads as
+            // booleans and `serde_yaml_ng` leaves as text.
+            Value::String(text) => yaml_bool(text),
+            _ => None,
+        }
     }
 
     pub fn list<T: DeserializeOwned>(&self, key: &str) -> Result<Vec<T>, Error> {
@@ -623,6 +629,27 @@ mod tests {
 
         assert_eq!(file.flag("secret.ignore_known_secrets"), expected);
         assert_eq!(file.flag("ignore_known_secrets"), None);
+    }
+
+    /// GIVEN a version 2 config file that writes a flag with a YAML 1.1 boolean
+    /// word, as the Python version reads it
+    /// WHEN it is read
+    /// THEN the flag has that value, and a word that is not a boolean is unset.
+    #[parameterized(
+        no = { "no", Some(false) },
+        off = { "off", Some(false) },
+        n = { "n", Some(false) },
+        yes = { "yes", Some(true) },
+        on = { "on", Some(true) },
+        y = { "y", Some(true) },
+        upper_no = { "NO", Some(false) },
+        not_a_boolean = { "maybe", None },
+    )]
+    fn flags_accept_yaml_1_1_boolean_words(word: &str, expected: Option<bool>) {
+        let file =
+            read(&format!("version: 2\nendpoint_registration: {word}\n")).expect("version 2");
+
+        assert_eq!(file.flag("endpoint_registration"), expected);
     }
 
     /// GIVEN a version 2 config file with keys written with dashes, at the root, nested,

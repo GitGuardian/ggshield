@@ -17,7 +17,7 @@ use serde_yaml_ng::Error as YamlError;
 use tracing::level_filters::LevelFilter;
 
 use crate::cli::GGShield;
-pub use crate::config::boolish::Boolish;
+pub use crate::config::boolish::{Boolish, deserialize_yaml_bool, yaml_bool};
 use crate::config::config_parameter::ConfigParameterValue::{
     CommandArg, DotEnv, Enrollment, ProcessEnv,
 };
