@@ -6,6 +6,7 @@ from ggshield.core.url_utils import (
     dashboard_to_api_url,
     is_saas_netloc,
     urljoin,
+    validate_instance_url,
 )
 
 
@@ -147,3 +148,67 @@ def test_urljoin_empty_segment_is_skipped():
     THEN the empty segment is skipped (not an IndexError)
     """
     assert urljoin("http://example.com", "", "path") == "http://example.com/path"
+
+
+def test_saas_url_swap_only_replaces_leading_label():
+    """
+    GIVEN a prefixed SaaS host whose suffix also contains 'api' or 'dashboard'
+    WHEN converting between dashboard and API URLs
+    THEN only the leading label is replaced
+    """
+    api_url = "https://api-rapid.gitguardian.com"
+    dashboard_url = "https://dashboard-rapid.gitguardian.com"
+    assert api_to_dashboard_url(api_url) == dashboard_url
+    assert dashboard_to_api_url(dashboard_url) == api_url
+
+    api_url = "https://api-mydashboard.gitguardian.com"
+    dashboard_url = "https://dashboard-mydashboard.gitguardian.com"
+    assert api_to_dashboard_url(api_url) == dashboard_url
+    assert dashboard_to_api_url(dashboard_url) == api_url
+
+
+def test_saas_url_already_converted_is_unchanged():
+    """
+    GIVEN a prefixed SaaS host which is already in the target form
+    WHEN converting between dashboard and API URLs
+    THEN the host is not changed
+    """
+    dashboard_url = "https://dashboard-rapid.gitguardian.com"
+    assert api_to_dashboard_url(dashboard_url) == dashboard_url
+
+    api_url = "https://api-mydashboard.gitguardian.com"
+    assert dashboard_to_api_url(api_url) == api_url
+
+
+@pytest.mark.parametrize("host", ["localhost", "127.0.0.1"])
+def test_http_is_allowed_for_loopback_hosts(host):
+    """
+    GIVEN a plain HTTP URL to a loopback host, with or without a port
+    WHEN it is converted or validated
+    THEN it is accepted
+    """
+    assert api_to_dashboard_url(f"http://{host}/exposed") == f"http://{host}"
+    assert api_to_dashboard_url(f"http://{host}:8000/exposed") == f"http://{host}:8000"
+    assert dashboard_to_api_url(f"http://{host}:8000") == f"http://{host}:8000/exposed"
+
+
+@pytest.mark.parametrize(
+    "netloc",
+    [
+        "example.com",
+        "127.0.0.1.example.com",
+        "127.0.0.1@example.com",
+        "localhost.example.com",
+        "localhost:80@example.com",
+    ],
+)
+def test_http_is_rejected_for_other_hosts(netloc):
+    """
+    GIVEN a plain HTTP URL to a host which is not a loopback host
+    WHEN it is converted or validated
+    THEN it is rejected, even if the URL starts like a loopback one
+    """
+    with pytest.raises(UsageError, match="expected HTTPS"):
+        api_to_dashboard_url(f"http://{netloc}/exposed")
+    with pytest.raises(UsageError, match="expected HTTPS"):
+        validate_instance_url(f"http://{netloc}")
