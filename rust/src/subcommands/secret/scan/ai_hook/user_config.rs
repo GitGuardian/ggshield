@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 use gg_url::{ApiUrl, DashboardUrl};
 use serde::Deserialize;
 
-use crate::config::ConfigError;
+use crate::config::{ConfigError, deserialize_yaml_bool};
 use crate::error::Error;
 pub use crate::scan_pipeline::AiHookFailurePolicy;
 
@@ -102,17 +102,34 @@ pub struct UserConfig {
 #[serde(default)]
 struct RawUserConfig {
     instance: Option<String>,
-    #[serde(alias = "exit-zero")]
+    #[serde(
+        alias = "exit-zero",
+        deserialize_with = "deserialize_yaml_bool",
+        default
+    )]
     exit_zero: Option<bool>,
     /// `_fix_allow_self_signed()`: the v1 spelling is the same setting.
-    #[serde(alias = "allow_self_signed", alias = "allow-self-signed")]
+    #[serde(
+        alias = "allow_self_signed",
+        alias = "allow-self-signed",
+        deserialize_with = "deserialize_yaml_bool",
+        default
+    )]
     insecure: Option<bool>,
     api_timeout: Option<u64>,
-    #[serde(alias = "endpoint-registration")]
+    #[serde(
+        alias = "endpoint-registration",
+        deserialize_with = "deserialize_yaml_bool",
+        default
+    )]
     endpoint_registration: Option<bool>,
     /// `_fix_ignore_known_secrets()`: originally accepted at the root, where it
     /// still works unless `secret` gives its own value.
-    #[serde(alias = "ignore-known-secrets")]
+    #[serde(
+        alias = "ignore-known-secrets",
+        deserialize_with = "deserialize_yaml_bool",
+        default
+    )]
     ignore_known_secrets: Option<bool>,
     secret: RawSecretConfig,
 }
@@ -126,11 +143,23 @@ struct RawSecretConfig {
     ignored_detectors: BTreeSet<String>,
     #[serde(alias = "ignored-paths")]
     ignored_paths: Vec<String>,
-    #[serde(alias = "ignore-known-secrets")]
+    #[serde(
+        alias = "ignore-known-secrets",
+        deserialize_with = "deserialize_yaml_bool",
+        default
+    )]
     ignore_known_secrets: Option<bool>,
-    #[serde(alias = "all-secrets")]
+    #[serde(
+        alias = "all-secrets",
+        deserialize_with = "deserialize_yaml_bool",
+        default
+    )]
     all_secrets: Option<bool>,
-    #[serde(alias = "filename-only")]
+    #[serde(
+        alias = "filename-only",
+        deserialize_with = "deserialize_yaml_bool",
+        default
+    )]
     filename_only: Option<bool>,
     #[serde(alias = "ai-hook-failure-policy")]
     ai_hook_failure_policy: Option<AiHookFailurePolicy>,
@@ -158,9 +187,17 @@ struct V1Config {
     paths_ignore: Vec<String>,
     #[serde(alias = "api-url")]
     api_url: Option<String>,
-    #[serde(alias = "allow-self-signed")]
+    #[serde(
+        alias = "allow-self-signed",
+        deserialize_with = "deserialize_yaml_bool",
+        default
+    )]
     allow_self_signed: Option<bool>,
-    #[serde(alias = "exit-zero")]
+    #[serde(
+        alias = "exit-zero",
+        deserialize_with = "deserialize_yaml_bool",
+        default
+    )]
     exit_zero: Option<bool>,
     instance: Option<String>,
 }
@@ -417,6 +454,10 @@ mod tests {
         assert!(!opt_out("version: 2\nendpoint_registration: true\n"));
         assert!(opt_out("version: 2\nendpoint_registration: false\n"));
         assert!(opt_out("version: 2\nendpoint-registration: false\n"));
+        // YAML 1.1 boolean words, which the Python version reads as booleans.
+        assert!(opt_out("version: 2\nendpoint_registration: no\n"));
+        assert!(opt_out("version: 2\nendpoint_registration: off\n"));
+        assert!(!opt_out("version: 2\nendpoint_registration: yes\n"));
     }
 
     /// GIVEN `secret.ignored_paths`, in v2 and in the v1 `paths_ignore` spelling
