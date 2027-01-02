@@ -122,8 +122,6 @@ def urljoin(url: str, *args: str) -> str:
     for url_part in args:
         if not url_part:
             continue
-        if url_part[0] != "/":
-            url_part = "/" + url_part
-        url += url_part
+        url = url.rstrip("/") + "/" + url_part.lstrip("/")
 
     return url

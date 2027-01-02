@@ -147,3 +147,21 @@ def test_urljoin_empty_segment_is_skipped():
     THEN the empty segment is skipped (not an IndexError)
     """
     assert urljoin("http://example.com", "", "path") == "http://example.com/path"
+
+
+def test_urljoin_strips_duplicate_slashes_between_segments():
+    """
+    GIVEN path segments with leading or trailing slashes
+    WHEN urljoin() is called
+    THEN segments are joined with a single slash
+    """
+    assert (
+        urljoin("http://somesite.com/path1", "path2/", "path3")
+        == "http://somesite.com/path1/path2/path3"
+    )
+    assert (
+        urljoin("http://somesite.com/path1/", "/path2/", "/path3")
+        == "http://somesite.com/path1/path2/path3"
+    )
+    assert urljoin("http://a.com/p", "x/", "//y") == "http://a.com/p/x/y"
+    assert urljoin("http://a.com/p", "/") == "http://a.com/p/"
