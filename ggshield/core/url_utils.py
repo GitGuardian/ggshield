@@ -37,13 +37,13 @@ def clean_url(url: str, warn: bool = False) -> ParseResult:
     (optionally with a warning).
     """
     parsed_url = urlparse(url)
-    if parsed_url.path.endswith("/"):
-        parsed_url = parsed_url._replace(path=parsed_url.path.rstrip("/"))
-    if parsed_url.path.endswith("/v1"):
-        parsed_url = parsed_url._replace(path=parsed_url.path[:-3])
+    path = parsed_url.path.rstrip("/")
+    if path.endswith("/v1"):
+        # Removing /v1 can expose other trailing slashes
+        path = path[: -len("/v1")].rstrip("/")
         if warn:
             ui.display_warning("Unexpected /v1 path in your URL configuration")
-    return parsed_url
+    return parsed_url._replace(path=path)
 
 
 def validate_instance_url(url: str, warn: bool = False) -> ParseResult:

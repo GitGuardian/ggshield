@@ -15,6 +15,11 @@ from ggshield.core.url_utils import (
         ["https://api.gitguardian.com", "https://dashboard.gitguardian.com"],
         ["https://api.gitguardian.com/", "https://dashboard.gitguardian.com"],
         ["https://api.gitguardian.com/v1", "https://dashboard.gitguardian.com"],
+        # Several trailing slashes, before or after /v1
+        ["https://api.gitguardian.com//", "https://dashboard.gitguardian.com"],
+        ["https://api.gitguardian.com/v1///", "https://dashboard.gitguardian.com"],
+        ["https://api.gitguardian.com//v1/", "https://dashboard.gitguardian.com"],
+        ["https://example.com/exposed//v1//", "https://example.com"],
         [
             "https://api.gitguardian.com/?foo=bar",
             "https://dashboard.gitguardian.com?foo=bar",
@@ -55,6 +60,7 @@ def test_api_to_dashboard_url(api_url, dashboard_url):
     [
         ["https://dashboard.gitguardian.com", "https://api.gitguardian.com"],
         ["https://dashboard.gitguardian.com/", "https://api.gitguardian.com"],
+        ["https://dashboard.gitguardian.com///", "https://api.gitguardian.com"],
         [
             "https://dashboard.gitguardian.com/?foo=bar",
             "https://api.gitguardian.com?foo=bar",
@@ -147,23 +153,3 @@ def test_urljoin_empty_segment_is_skipped():
     THEN the empty segment is skipped (not an IndexError)
     """
     assert urljoin("http://example.com", "", "path") == "http://example.com/path"
-
-
-def test_clean_url_strips_multiple_trailing_slashes():
-    """
-    GIVEN a URL with multiple trailing slashes (with or without /v1)
-    WHEN converting between API and dashboard URLs
-    THEN all trailing slashes and /v1 are removed
-    """
-    assert (
-        api_to_dashboard_url("https://api.gitguardian.com//")
-        == "https://dashboard.gitguardian.com"
-    )
-    assert (
-        api_to_dashboard_url("https://api.gitguardian.com/v1///")
-        == "https://dashboard.gitguardian.com"
-    )
-    assert (
-        dashboard_to_api_url("https://dashboard.gitguardian.com///")
-        == "https://api.gitguardian.com"
-    )
