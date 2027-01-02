@@ -129,9 +129,13 @@ def _check_tar_content(archive: Path) -> None:
             path = Path(info.name)
             if _is_bad_path(path):
                 unsafe_archive.add_bad_path(path)
-            elif info.issym() or info.islnk():
+            elif info.issym():
                 target = Path(info.linkname)
                 if _is_bad_link(path, target):
+                    unsafe_archive.add_bad_link(path, target)
+            elif info.islnk():
+                target = Path(info.linkname)
+                if _is_bad_path(target):
                     unsafe_archive.add_bad_link(path, target)
 
     if unsafe_archive.has_fails():
