@@ -1,3 +1,4 @@
+import tarfile
 from pathlib import Path
 from typing import Optional
 from zipfile import ZipFile
@@ -102,8 +103,6 @@ def test_check_tar_content_rejects_escaping_hardlink_from_subdir(tmp_path: Path)
     WHEN check_archive_content() is called
     THEN it raises UnsafeArchive because tar hardlink targets are resolved from the archive root
     """
-    import tarfile
-
     archive = tmp_path / "hardlink_escape.tar"
     with tarfile.open(archive, "w") as tf:
         info = tarfile.TarInfo(name="a/b/evil-hardlink")
